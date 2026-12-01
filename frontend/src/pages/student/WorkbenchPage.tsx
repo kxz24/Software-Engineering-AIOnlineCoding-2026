@@ -5,6 +5,7 @@ import { Icon } from "../../components/Icon";
 import { CodeEditor, LanguageOptions, languageForPath } from "../../components/CodeEditor";
 import { MarkdownText } from "../../components/MarkdownText";
 import { ProjectWorkspaceActions, ProjectWorkspacePanel } from "../../components/ProjectWorkspacePanel";
+import { WorkbenchLayout } from "../../components/WorkbenchLayout";
 import { SampleRunPanel } from "../../components/SampleRunPanel";
 import { toast } from "../../components/Toast";
 import { Routes } from "../../api/urls";
@@ -888,9 +889,8 @@ export function WorkbenchPage() {
                     </div>
                 </div>
 
-                <div className="main">
-                    {/* 左侧：题目文件树 + 提交时间线 */}
-                    <aside className="sidebar-left">
+                <WorkbenchLayout
+                    workspace={<aside className="sidebar-left">
                         <div className="panel-head">
                             <div className="panel-title">工作区</div>
                             <button type="button"
@@ -980,11 +980,8 @@ export function WorkbenchPage() {
                                 </div>
                             ))}
                         </div>
-                    </aside>
-
-                    {/* 中间：题目 / 编辑器 / 终端 */}
-                    <section className="center">
-                        <div className="problem">
+                    </aside>}
+                    problem={<div className="problem">
                             <div className="tabs">
                                 {ProblemTabs.map(tab => (
                                     <div key={tab.key}
@@ -1078,9 +1075,8 @@ export function WorkbenchPage() {
                                     ))}
                                 </div>
                             )}
-                        </div>
-
-                        <div className="editor">
+                        </div>}
+                    editor={<div className="editor">
                             {projectProblem && problem ? (
                                 <>
                                     <div className="project-workspace-materials">
@@ -1134,12 +1130,8 @@ export function WorkbenchPage() {
                                                 code={currentCode} finished={finished}/>
                             )}
                             </>}
-                        </div>
-
-                    </section>
-
-                    {/* 右侧：Coding Agent（演示） */}
-                    <aside className="agent">
+                        </div>}
+                    agent={<aside className="agent">
                         <div className="agent-head">
                             <div className="agent-brand">
                                 <div className="agent-logo">
@@ -1349,8 +1341,8 @@ export function WorkbenchPage() {
                                 对话会留痕，可供学习过程分析
                             </div>
                         </div>
-                    </aside>
-                </div>
+                    </aside>}
+                />
 
                 {/* 底部状态栏 */}
                 <footer className="statusbar">
