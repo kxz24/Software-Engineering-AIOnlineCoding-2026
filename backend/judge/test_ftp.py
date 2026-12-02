@@ -9,7 +9,7 @@ from django.test import override_settings
 from exam.models import ExamProblem, Submission
 from exam.tests import ExamBaseTestCase
 from judge.sandbox import SandboxResult
-from judge.tasks import judge_submission, run_sample_tests
+from judge.tasks import judge_submission
 
 
 def project_zip(entries):
@@ -20,10 +20,7 @@ def project_zip(entries):
     return buffer.getvalue()
 
 
-@override_settings(JUDGE_ENQUEUE_ENABLED=False, CACHES={
-    "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
-    "sample_runs": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "project-tests"},
-})
+@override_settings(JUDGE_ENQUEUE_ENABLED=False)
 class CourseProjectTests(ExamBaseTestCase):
     public = b'def grade(project):\n    return [{"name":"public", "points":10, "max_points":20}]\n'
     hidden = b'def grade(project):\n    return [{"name":"secret", "points":30, "max_points":30, "feedback":"private detail"}]\n'
@@ -56,22 +53,10 @@ class CourseProjectTests(ExamBaseTestCase):
         self.assertEqual(response.status_code, 400)
         self.assertFalse(Submission.objects.filter(exam_id=self.exam_id).exists())
 
-    @override_settings(JUDGE_ENQUEUE_ENABLED=True)
-    @patch("judge.project_scoring.run_script_sandbox")
-    @patch("exam.views.run_sample_tests.apply_async")
-    def test_only_public_code_downloads_and_runs(self, enqueue, sandbox):
+    def test_only_public_code_downloads(self):
         self.assertEqual(self.client.get(self.url + "/project-files/public.py").content, self.public)
         self.assertEqual(self.client.get(self.url + "/project-files/starter.zip").content, self.archive)
         self.assertEqual(self.client.get(self.url + "/project-files/hidden.py").status_code, 404)
-        response = self.upload("sample-runs", self.archive)
-        self.assertEqual(response.status_code, 202, response.content)
-        poll = self.url + "/sample-runs/" + response.json()["runId"]
-        self.assertEqual(self.client.get(poll).json(), {"status": "queued"})
-        sandbox.return_value = SandboxResult("", [{"name": "public", "points": 10, "max_points": 20}])
-        run_sample_tests.run(*enqueue.call_args.kwargs["args"])
-        self.assertEqual(sandbox.call_args.args[:2], ({"src/main.py": b"print(1)"}, self.public.decode()))
-        self.assertEqual(self.client.get(poll).json()["cases"][0]["earnedPoints"], 10)
-        self.assertFalse(Submission.objects.filter(exam_id=self.exam_id).exists())
 
     @patch("judge.project_scoring.run_script_sandbox")
     def test_formal_score_uses_snapshot_and_hides_private_details(self, sandbox):
@@ -98,10 +83,7 @@ class CourseProjectTests(ExamBaseTestCase):
         self.assertEqual(teacher["cases"][1]["errorExcerpt"], "private detail")
         self.assertEqual(self.client.patch(detail_url + "/project-review", {}, format="json").status_code, 404)
 
-    @override_settings(JUDGE_ENQUEUE_ENABLED=True)
-    @patch("judge.project_scoring.run_script_sandbox")
-    @patch("exam.views.run_sample_tests.apply_async")
-    def test_web_workspace_persists_and_freezes_uploaded_template(self, enqueue, sandbox):
+    def test_web_workspace_persists_and_freezes_uploaded_template(self):
         self.problem2.project_template = project_zip({"src/main.py": "print(0)", "data.bin": b"\x00\xff"})
         self.problem2.save(update_fields=["project_template"])
         url = self.url + "/project-workspace"
@@ -126,14 +108,6 @@ class CourseProjectTests(ExamBaseTestCase):
         self.auth(other_token)
         self.assertEqual(self.client.get(url).json()["files"], starting["files"])
         self.auth(self.student_token)
-
-        preview = self.client.post(self.url + "/sample-runs", revision(saved), format="json")
-        self.assertEqual(preview.status_code, 202, preview.content)
-        sandbox.return_value = SandboxResult("", [{"name": "public", "points": 1, "max_points": 1}])
-        run_sample_tests.run(*enqueue.call_args.kwargs["args"])
-        self.assertEqual(sandbox.call_args.args[0]["src/main.py"], b"print(42)")
-        self.assertEqual(sandbox.call_args.args[0]["data.bin"], b"\x00\xff")
-        self.assertFalse(Submission.objects.filter(exam_id=self.exam_id).exists())
 
         response = self.client.post(self.url + "/submissions", revision(saved), format="json")
         self.assertEqual(response.status_code, 201, response.content)

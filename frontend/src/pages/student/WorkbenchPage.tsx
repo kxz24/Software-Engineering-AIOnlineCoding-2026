@@ -6,7 +6,7 @@ import { CodeEditor, LanguageOptions, languageForPath } from "../../components/C
 import { MarkdownText } from "../../components/MarkdownText";
 import { ProjectWorkspaceActions, ProjectWorkspacePanel } from "../../components/ProjectWorkspacePanel";
 import { WorkbenchLayout } from "../../components/WorkbenchLayout";
-import { SampleRunPanel } from "../../components/SampleRunPanel";
+import { TerminalPanel } from "../../components/TerminalPanel";
 import { toast } from "../../components/Toast";
 import { Routes } from "../../api/urls";
 import { formatCountdown, secondsUntil } from "../../api/format";
@@ -1126,8 +1126,10 @@ export function WorkbenchPage() {
                                 )}
                             </div>
                             {problem && (
-                                <SampleRunPanel examId={detail.id} problem={problem}
-                                                code={currentCode} finished={finished}/>
+                                <TerminalPanel examId={detail.id} problem={problem}
+                                                code={problem.publicFiles ? { files: Object.fromEntries(Object.keys(problem.publicFiles).map(name => [
+                                                    name, contents[`p${problem.problemId}/${name}`] ?? problem.publicFiles![name],
+                                                ])) } : currentCode} finished={finished}/>
                             )}
                             </>}
                         </div>}

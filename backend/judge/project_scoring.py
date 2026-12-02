@@ -35,16 +35,6 @@ def grade_script(files, script, memory_limit_mb):
     return cases
 
 
-def project_preview(files, script, memory_limit_mb):
-    cases = grade_script(files, script, memory_limit_mb)
-    return {"status": "completed", "compileOk": True, "compileOutput": "", "cases": [
-        {"index": index, "name": row["name"], "verdict": row["verdict"], "timeMs": 0,
-         "expectedOutput": "", "outputExcerpt": "", "errorExcerpt": row["error_excerpt"],
-         "earnedPoints": row["earned_points"], "maxPoints": row["max_points"]}
-        for index, row in enumerate(cases, 1)
-    ]}
-
-
 def judge_project(submission, project):
     files = read_project(bytes(project.archive))
     cases = [

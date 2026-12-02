@@ -39,8 +39,8 @@ class RegisterAPITestCase(TestCase):
         self.assertEqual(user.password, encrypt_password("secret6"))
         self.assertNotEqual(user.password, "secret6")
 
-    def test_register_teacher(self):
-        """显式指定教师角色"""
+    def test_register_teacher_rejected(self):
+        """公开注册拒绝教师角色，且不创建账号"""
         resp = self.client.post(
             "/api/v1/register",
             {
@@ -51,8 +51,8 @@ class RegisterAPITestCase(TestCase):
             },
             format="json",
         )
-        self.assertEqual(resp.status_code, 201)
-        self.assertEqual(resp.json()["role"], "teacher")
+        self.assertEqual(resp.status_code, 400)
+        self.assertFalse(User.objects.filter(username="liu_teacher").exists())
 
     def test_register_admin_rejected(self):
         """管理员不开放注册"""

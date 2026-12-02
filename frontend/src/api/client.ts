@@ -86,8 +86,7 @@ export async function login(username: string, password: string): Promise<LoginRe
 export async function register(
     username: string,
     password: string,
-    nickname: string,
-    role: Role
+    nickname: string
 ): Promise<RegisterResponse> {
     const response = await fetch(Urls.register, {
         "method": "POST",
@@ -95,7 +94,7 @@ export async function register(
         "headers": {
             "Content-Type": "application/json",
         },
-        body: JSON.stringify({ username, password, nickname, role })
+        body: JSON.stringify({ username, password, nickname })
     });
     const json = await readJson(response);
 
@@ -714,23 +713,6 @@ export interface SubmissionCase {
     errorExcerpt?: string;
 }
 
-export interface SampleRunCase {
-    earnedPoints?: number;
-    maxPoints?: number;
-    index: number;
-    name: string;
-    verdict: string;
-    timeMs: number;
-    expectedOutput: string;
-    outputExcerpt: string;
-    errorExcerpt: string;
-}
-
-export type SampleRunResult =
-    | { status: "queued" | "running" }
-    | { status: "completed"; compileOk: boolean; compileOutput: string; cases: SampleRunCase[] }
-    | { status: "failed"; message: string };
-
 export interface ProjectWorkspace {
     files: { path: string; content: string; revision: number }[];
     fixedFiles: string[];
@@ -753,16 +735,8 @@ export function saveProjectWorkspace(examId: number, problemId: number, files: R
     return request(Urls.projectWorkspace(examId, problemId), { method: "PUT", body: { files, ...source } });
 }
 
-export function startSampleRun(
-    examId: number, problemId: number, code: SubmissionSource, signal: AbortSignal
-): Promise<{ runId: string }> {
-    return request(Urls.sampleRuns(examId, problemId), { method: "POST", body: submissionBody(code), signal });
-}
-
-export function fetchSampleRun(
-    examId: number, problemId: number, runId: string, signal: AbortSignal
-): Promise<SampleRunResult> {
-    return request(`${Urls.sampleRuns(examId, problemId)}/${runId}`, { signal });
+export function terminalRequest(url: string, method: string, body?: SubmissionSource | object): Promise<any> {
+    return request(url, { method, body: body instanceof File || typeof body === "string" ? submissionBody(body) : body });
 }
 
 /** 单条提交详情（含用例结果） */
