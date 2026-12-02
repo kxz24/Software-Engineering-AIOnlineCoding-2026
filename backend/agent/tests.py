@@ -678,7 +678,7 @@ class SessionAndMessageTests(AgentBaseTestCase):
             def review(self, question, answer):
                 return {"allowed": True, "feedback": "", "user_attack": False,
                         "attack_evidence": "", "usage": {}}
-        with override_settings(AGENT_PROVIDER="deepseek"), \
+        with override_settings(AGENT_PROVIDER="deepseek", AGENT_GUARD_ENABLED=True), \
                 patch.object(service, "get_provider", return_value=provider), \
                 patch.object(service, "configured_reviewer", return_value=Reviewer()):
             response = self.client.post(
@@ -710,7 +710,7 @@ class SessionAndMessageTests(AgentBaseTestCase):
                 reviewed.append(answer)
                 return {"allowed": True, "feedback": "", "user_attack": False,
                         "attack_evidence": "", "usage": {}}
-        with override_settings(AGENT_PROVIDER="deepseek"), \
+        with override_settings(AGENT_PROVIDER="deepseek", AGENT_GUARD_ENABLED=True), \
                 patch.object(service, "get_provider", return_value=provider), \
                 patch.object(service, "configured_reviewer", return_value=Reviewer()):
             response = self.client.post(

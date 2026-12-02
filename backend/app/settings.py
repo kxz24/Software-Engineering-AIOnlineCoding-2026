@@ -240,6 +240,8 @@ DEEPSEEK_API_KEY = os.environ.get("DEEPSEEK_API_KEY", "")
 DEEPSEEK_BASE_URL = os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com")
 AGENT_MODEL = os.environ.get("AGENT_MODEL", "deepseek-chat")
 AGENT_GUARD_ENABLED = os.environ.get("AGENT_GUARD_ENABLED", "1") == "1"
+# 审查/报告可以用独立的千问 Key；未设置时回退到主模型 Key
+AGENT_GUARD_API_KEY = os.environ.get("AGENT_GUARD_API_KEY", "")
 AGENT_SCOPE_GUARD_ENABLED = os.environ.get("AGENT_SCOPE_GUARD_ENABLED", "1") == "1"
 AGENT_PROJECT_HARNESS_ENABLED = os.environ.get("AGENT_PROJECT_HARNESS_ENABLED", "0") == "1"
 AGENT_HARNESS_MODEL = os.environ.get("AGENT_HARNESS_MODEL", AGENT_MODEL)

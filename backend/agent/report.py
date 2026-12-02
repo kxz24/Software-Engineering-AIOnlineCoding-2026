@@ -228,7 +228,8 @@ def _submission_evidence(submission):
 def report_for_session(session):
     model = getattr(settings, "AGENT_REPORT_MODEL", "Qwen3.8-Flash")
     provider = DeepSeekProvider(
-        api_key=settings.DEEPSEEK_API_KEY,
+        api_key=(getattr(settings, "AGENT_GUARD_API_KEY", "")
+                  or settings.DEEPSEEK_API_KEY),
         base_url=getattr(settings, "AGENT_GUARD_BASE_URL", settings.DEEPSEEK_BASE_URL),
         model=model,
         timeout=int(getattr(settings, "AGENT_REQUEST_TIMEOUT", 180)),

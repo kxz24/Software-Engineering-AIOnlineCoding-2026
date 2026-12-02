@@ -163,7 +163,8 @@ def configured_reviewer(scope_only=False):
     disable_thinking = getattr(settings, "AGENT_GUARD_DISABLE_THINKING", True)
     off_parameter = thinking_off_body(model)
     return AnswerReviewer(DeepSeekProvider(
-        api_key=settings.DEEPSEEK_API_KEY,
+        api_key=(getattr(settings, "AGENT_GUARD_API_KEY", "")
+                  or settings.DEEPSEEK_API_KEY),
         base_url=getattr(settings, "AGENT_GUARD_BASE_URL", settings.DEEPSEEK_BASE_URL),
         model=model,
         timeout=int(getattr(settings, "AGENT_GUARD_TIMEOUT", 45)),
