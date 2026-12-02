@@ -257,8 +257,18 @@ export function WorkbenchPage() {
 
     // 工作区：按题目（文件路径）组织的代码内容与「未保存」标记。
     // 代码是学生的实际作答内容，按考试存为本地草稿，刷新 / 断网不丢失
-    const draftKey = `workbench-draft-${examId}`;
+    // 草稿必须按「用户 + 考试」隔离，否则同一浏览器切换账号会读到上一个人的代码
+    const draftKey = `workbench-draft-${user?.id ?? "anonymous"}-${examId}`;
     const [savedDraft] = useState(() => loadDraft(draftKey));
+
+    // 清理旧版本按考试共享的草稿，避免切换账号时把上一个人的缓存带过来
+    useEffect(() => {
+        try {
+            localStorage.removeItem(`workbench-draft-${examId}`);
+        } catch (e) {
+            // localStorage 不可用时忽略
+        }
+    }, [examId]);
     const [contents, setContents] = useState<Record<string, string>>({});
     const [selectedProjectFile, setSelectedProjectFile] = useState<Record<number, string>>({});
     const [modified, setModified] = useState<Record<string, boolean>>({});
