@@ -71,6 +71,7 @@ python manage.py shell -c "from user.models import User; from utils.jwt import e
 | `/api/v1/audit` | GET | 管理员 | 最近 100 条审计日志 |
 | `/api/v1/problems` | GET / POST | 教师 / 管理员 | 题库列表（`keyword` / `type` / `language` 筛选）、创建题目 |
 | `/api/v1/problems/:id` | GET / PATCH / DELETE | 教师 / 管理员 | 题目详情、编辑（`samples` 缺省不改用例）、删除（级联删用例） |
+| `/api/v1/problems/samples/import` | POST | 教师 / 管理员 | 批量导入测试用例（CSV / TSV / JSON，multipart `file`；默认隐藏用例，最多 500 条） |
 | `/api/v1/exams` | GET / POST | 教师 / 管理员 | 考试列表（`status` 筛选）、创建考试（保存为草稿） |
 | `/api/v1/exams/:id` | GET / PATCH / DELETE | 教师 / 管理员 | 考试详情、编辑（开始后冻结、归档后锁定）、删除（仅草稿） |
 | `/api/v1/exams/:id/problems` | PUT | 教师 / 管理员 | 组卷：整体替换题目与分值，顺序即题序 |
@@ -119,7 +120,9 @@ python manage.py shell -c "from user.models import User; from utils.jwt import e
   依赖镜像（预留字段，当前统一使用 `JUDGE_IMAGE`）、
   单用例时限（默认 2000ms）、内存上限（默认 256MB）、输出上限（默认 1024KB）、创建人。
 - `problem.TestSample`：所属题目、名称、输入、期望输出、是否样例；
-  **样例对学生可见，隐藏用例仅判分使用**，编辑题目时用例整体替换（≤100 条）。
+  **样例对学生可见，隐藏用例仅判分使用**，编辑题目时用例整体替换（≤500 条）。
+  题库编辑器支持用 CSV / TSV / JSON 批量导入用例；CSV 表头可用 `name,input,expected,isSample`
+  或中文 `用例名称,输入,期望输出,是否样例`，未标注 `isSample` 的条目默认按隐藏用例导入。
 - `exam.Exam`：考试名称、课程、开始 / 结束时间、时长、每题提交上限、AI 策略
   （limited / open / closed）、状态机 draft → published → archived、创建人；
   开考后配置冻结，归档需已结束。
