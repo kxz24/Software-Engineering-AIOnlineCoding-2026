@@ -20,6 +20,7 @@ export const Urls = {
     projectImport: "/api/v1/problems/import-project", // POST ZIP
     projectPrepare: (problemId: number) => `/api/v1/problems/${problemId}/prepare`,
     problemDetail: (problemId: number) => `/api/v1/problems/${problemId}`, // GET / PATCH / DELETE
+    problemSampleImport: "/api/v1/problems/samples/import", // POST multipart 批量用例
 
     exams: "/api/v1/exams", // GET 教师 / POST 创建
     examDetail: (examId: number) => `/api/v1/exams/${examId}`, // GET / PATCH / DELETE

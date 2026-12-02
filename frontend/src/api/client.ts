@@ -495,6 +495,31 @@ export function deleteProblem(problemId: number): Promise<{ message: string }> {
     return request(Urls.problemDetail(problemId), { method: "DELETE" });
 }
 
+/** 批量解析用例文件（CSV / TSV / JSON）；默认导入为隐藏用例 */
+export async function importProblemSamples(file: File): Promise<{
+    samples: SamplePayload[];
+    count: number;
+    format: string;
+}> {
+    const form = new FormData();
+    form.append("file", file);
+    let response: Response;
+    try {
+        response = await fetch(Urls.problemSampleImport, {
+            method: "POST",
+            headers: { "Authorization": getToken() || "" },
+            body: form,
+        });
+    } catch (e) {
+        throw new ApiError(NetworkErrorMessage, 0);
+    }
+    const json = await readJson(response);
+    if (!response.ok) {
+        throw new ApiError(json.message || "用例文件导入失败。", response.status);
+    }
+    return json as { samples: SamplePayload[]; count: number; format: string };
+}
+
 // ---------------------------------------------------------------------------
 // 考试管理（教师 / 管理端）
 // ---------------------------------------------------------------------------

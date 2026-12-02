@@ -8,6 +8,7 @@ import {
     deleteProblem,
     fetchProblem,
     fetchProblems,
+    importProblemSamples,
     importProject,
     retryProjectPreparation,
     ProblemSummary,
@@ -129,6 +130,8 @@ export function ProblemBankPage() {
     const [form, setForm] = useState<ProblemForm | null>(null);
     const [formError, setFormError] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
+    const [importingSamples, setImportingSamples] = useState(false);
+    const sampleInputRef = useRef<HTMLInputElement>(null);
     const [uploading, setUploading] = useState(false);
 
     const loadProblems = (search: string) => {
@@ -300,6 +303,36 @@ export function ProblemBankPage() {
                 { name: `${prefix} ${count}`, input: "", expected: "", isSample },
             ],
         });
+    };
+
+    /** 批量导入 CSV / TSV / JSON 用例；未标注 isSample 的条目默认作为隐藏用例 */
+    const handleSampleImport = (file: File) => {
+        if (!form || importingSamples) {
+            return;
+        }
+        setImportingSamples(true);
+        importProblemSamples(file)
+            .then(result => {
+                setForm(current => current ? {
+                    ...current,
+                    samples: [...current.samples, ...result.samples],
+                } : current);
+                toast(`已导入 ${result.count} 条用例（默认隐藏，可逐条调整）`, "success");
+            })
+            .catch((e: ApiError) => toast(e.message, "warning"))
+            .finally(() => setImportingSamples(false));
+    };
+
+    const downloadSampleTemplate = () => {
+        const csv = "name,input,expected,isSample\n隐藏 1,1 2,3,false\n";
+        const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
+
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "测试用例模板.csv";
+        link.click();
+        URL.revokeObjectURL(url);
     };
 
     return (
@@ -533,6 +566,27 @@ export function ProblemBankPage() {
                                 </div>
                             </div>
                             <div className="table-tools">
+                                <input ref={sampleInputRef}
+                                       type="file"
+                                       accept=".csv,.tsv,.json,text/csv,application/json"
+                                       style={{ display: "none" }}
+                                       onChange={event => {
+                                           const file = event.target.files && event.target.files[0];
+                                           event.target.value = "";
+                                           if (file) {
+                                               handleSampleImport(file);
+                                           }
+                                       }}/>
+                                <button type="button" className="btn btn-secondary btn-sm"
+                                        disabled={importingSamples}
+                                        title="支持 CSV / TSV / JSON；未标注 isSample 的条目按隐藏用例导入"
+                                        onClick={() => sampleInputRef.current?.click()}>
+                                    <Icon name="file" size={12}/>{importingSamples ? "导入中…" : "批量导入用例"}
+                                </button>
+                                <button type="button" className="btn btn-ghost btn-sm"
+                                        onClick={downloadSampleTemplate}>
+                                    <Icon name="download" size={12}/>下载模板
+                                </button>
                                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => addSample(true)}>
                                     <Icon name="plus" size={12}/>添加样例
                                 </button>
