@@ -44,6 +44,16 @@ function RequireRole({ roles, children }: { roles: Role[]; children: React.React
     return <>{children}</>;
 }
 
+/**
+ * 工作台按用户 ID 重新挂载。
+ * 同一标签页切换账号时，WorkbenchPage 若复用实例会保留旧用户的草稿 state；
+ * key 变化会强制卸载重建，彻底避免串账号。
+ */
+function StudentWorkbenchRoute() {
+    const user = useSelector((s: Store) => s.user);
+    return <WorkbenchPage key={user?.id ?? "anonymous"}/>;
+}
+
 /** 根路径：按角色跳到对应首页 */
 function HomeRedirect() {
     const user = useSelector((s: Store) => s.user);
@@ -122,7 +132,7 @@ export function App() {
             <Route exact path="/exams/:examId/precheck"
                    render={() => <RequireRole roles={["student"]}><PrecheckPage/></RequireRole>}/>
             <Route exact path="/exams/:examId/workbench"
-                   render={() => <RequireRole roles={["student"]}><WorkbenchPage/></RequireRole>}/>
+                   render={() => <RequireRole roles={["student"]}><StudentWorkbenchRoute/></RequireRole>}/>
             <Route exact path="/exams/:examId/result"
                    render={() => <RequireRole roles={["student"]}><ResultPage/></RequireRole>}/>
             <Route exact path="/exams/:examId/report"
