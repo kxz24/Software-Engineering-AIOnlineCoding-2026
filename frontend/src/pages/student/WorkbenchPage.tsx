@@ -695,9 +695,9 @@ export function WorkbenchPage() {
             return;
         }
         const projectFiles = problem.publicFiles ? Object.fromEntries(
-            Object.keys(problem.publicFiles).map(name => [
-                name, contents[`p${problem.problemId}/${name}`] ?? "",
-            ])
+            Object.entries(problem.publicFiles).map(([name, initial]) => [
+                name, contents[`p${problem.problemId}/${name}`] ?? initial,
+            ]).filter(([name, content]) => content !== problem.publicFiles![name])
         ) : undefined;
         if (projectProblem && !projectWorkspace.current) return;
         const confirmed = window.confirm(
