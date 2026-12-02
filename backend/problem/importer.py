@@ -178,3 +178,59 @@ def parse_sample_upload(upload, file_format=None):
     if len(samples) > MAX_SAMPLES:
         raise SampleImportError(f"用例数量过多（单次最多 {MAX_SAMPLES} 条）")
     return samples, fmt
+
+
+def _signature(input_value, expected_value):
+    """用例去重指纹：忽略换行风格和首尾空白。"""
+    def normalize(value):
+        return str(value if value is not None else "").replace(
+            "\r\n", "\n"
+        ).replace("\r", "\n").strip()
+
+    return normalize(input_value), normalize(expected_value)
+
+
+def detect_duplicates(samples, existing_samples=None):
+    """
+    检测导入文件内部重复，以及与题目已有用例重复。
+
+    返回 (duplicates, unique_count)。duplicates 中 index 是在 samples 里的下标，
+    reason 为 file（文件内重复）或 existing（与题库已有用例重复）。
+    """
+    existing_map = {}
+    for index, item in enumerate(existing_samples or []):
+        if isinstance(item, dict):
+            input_value = item.get("input", item.get("input_data", ""))
+            expected_value = item.get("expected", item.get("expected_output", ""))
+            name = item.get("name", "")
+        else:
+            input_value = getattr(item, "input_data", "")
+            expected_value = getattr(item, "expected_output", "")
+            name = getattr(item, "name", "")
+        existing_map.setdefault(_signature(input_value, expected_value), {
+            "name": name or f"已有用例 {index + 1}",
+            "index": index,
+        })
+
+    seen = {}
+    duplicates = []
+    for index, sample in enumerate(samples):
+        signature = _signature(sample.get("input"), sample.get("expected"))
+        if signature in existing_map:
+            duplicates.append({
+                "index": index,
+                "name": sample.get("name", ""),
+                "reason": "existing",
+                "duplicateOf": existing_map[signature]["name"],
+            })
+            continue
+        if signature in seen:
+            duplicates.append({
+                "index": index,
+                "name": sample.get("name", ""),
+                "reason": "file",
+                "duplicateOf": seen[signature],
+            })
+            continue
+        seen[signature] = sample.get("name", "")
+    return duplicates, len(samples) - len(duplicates)

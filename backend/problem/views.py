@@ -17,7 +17,12 @@ from exam.project_workspace import validate_template
 from judge.project import MAX_ARCHIVE_BYTES, read_project
 
 from . import controllers
-from .importer import MAX_SAMPLES, SampleImportError, parse_sample_upload
+from .importer import (
+    MAX_SAMPLES,
+    SampleImportError,
+    detect_duplicates,
+    parse_sample_upload,
+)
 from .models import Problem, ProjectBundle
 from .project_package import ProjectPackageError, parse_package, MAX_ARCHIVE_BYTES as MAX_PACKAGE_BYTES
 
@@ -340,8 +345,30 @@ class ProblemSampleImportView(APIView):
             )
         except SampleImportError as exc:
             return Response({"message": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        existing = None
+        problem_id = request.data.get("problemId") if hasattr(request.data, "get") else None
+        if problem_id not in (None, ""):
+            try:
+                problem_id = int(problem_id)
+            except (TypeError, ValueError):
+                return Response({"message": "problemId 必须是整数"},
+                                status=status.HTTP_400_BAD_REQUEST)
+            problem = Problem.objects.filter(id=problem_id).first()
+            if problem is None:
+                return Response({"message": "题目不存在"},
+                                status=status.HTTP_404_NOT_FOUND)
+            existing = list(problem.samples.values("name", "input_data", "expected_output"))
+        duplicates, unique_count = detect_duplicates(samples, existing)
         return Response(
-            {"samples": samples, "count": len(samples), "format": fmt},
+            {
+                "samples": samples,
+                "count": len(samples),
+                "format": fmt,
+                "duplicates": duplicates,
+                "duplicateCount": len(duplicates),
+                "uniqueCount": unique_count,
+            },
             status=status.HTTP_200_OK,
         )
 

@@ -518,3 +518,65 @@ class ProblemSampleImportTests(TestCase):
         resp = self.post_file("too-many.csv", "\n".join(rows))
         self.assertEqual(resp.status_code, 400)
         self.assertIn("500", resp.json()["message"])
+
+
+class ProblemSampleDuplicateTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.teacher = User.objects.create(
+            username="teacher-dup", password=encrypt_password("secret6"),
+            nickname="刘老师", role=User.ROLE_TEACHER,
+        )
+        self.client.credentials(
+            HTTP_AUTHORIZATION=self.client.patch(
+                "/api/v1/login",
+                {"username": "teacher-dup", "password": "secret6"},
+                format="json",
+            ).json()["jwt"]
+        )
+        self.problem = Problem.objects.create(
+            title="去重题", type=Problem.TYPE_ALGORITHM,
+            created_by=self.teacher,
+        )
+        self.problem.samples.create(
+            name="已有", input_data="1 2\n", expected_output="3\n", is_sample=True
+        )
+
+    def upload(self, content, problem_id=None):
+        data = {
+            "file": SimpleUploadedFile(
+                "cases.csv", content.encode("utf-8"), content_type="text/csv"
+            )
+        }
+        if problem_id is not None:
+            data["problemId"] = str(problem_id)
+        return self.client.post(
+            "/api/v1/problems/samples/import", data, format="multipart"
+        )
+
+    def test_duplicate_inside_file(self):
+        resp = self.upload(
+            "name,input,expected\n"
+            "A,1 2,3\n"
+            "B,1 2,3\n"
+            "C,4 5,9\n"
+        )
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["count"], 3)
+        self.assertEqual(body["duplicateCount"], 1)
+        self.assertEqual(body["uniqueCount"], 2)
+        self.assertEqual(body["duplicates"][0]["reason"], "file")
+
+    def test_duplicate_with_existing_problem_samples(self):
+        resp = self.upload(
+            "name,input,expected\n"
+            "A,1 2,3\n"
+            "B,7 8,15\n",
+            problem_id=self.problem.id,
+        )
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["duplicateCount"], 1)
+        self.assertEqual(body["duplicates"][0]["reason"], "existing")
+        self.assertEqual(body["uniqueCount"], 1)
