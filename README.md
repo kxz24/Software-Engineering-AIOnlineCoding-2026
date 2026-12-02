@@ -42,6 +42,7 @@
 
 - 需求规格说明书：[docs/requirements/requirements_v2.tex](docs/requirements/requirements_v2.tex)（XeLaTeX + ctex 编译）
 - 用户故事地图：[docs/requirements/storymap.png](docs/requirements/storymap.png)
+- 会议记录：[docs/meetings/](docs/meetings/)
 - 产品原型说明：[docs/prototype/README.md](docs/prototype/README.md)
 - 工程题上传与测评：[docs/project-bundles/README.md](docs/project-bundles/README.md)
 - 墨刀在线原型：[https://modao.cc/proto/FgnsjqSBtnggwtjPrLH0B5/sharing](https://modao.cc/proto/FgnsjqSBtnggwtjPrLH0B5/sharing)
