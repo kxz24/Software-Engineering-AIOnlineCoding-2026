@@ -7,7 +7,7 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 
 from problem.models import Problem
-from user.models import User
+from user.models import Notification, User
 from utils.jwt import encrypt_password
 
 from .models import PracticeSubmission, ProblemComment
@@ -272,3 +272,115 @@ class PracticeCommentTests(PracticeBaseTestCase):
             self.client.delete(f"/api/v1/practice/comments/{comment.id}").status_code, 200
         )
         self.assertFalse(ProblemComment.objects.filter(id=comment.id).exists())
+
+
+class PracticeCommentPaginationTests(PracticeBaseTestCase):
+    def test_comments_page_includes_replies_and_metadata(self):
+        for index in range(12):
+            ProblemComment.objects.create(
+                problem=self.problem, author=self.student, content=f"顶层 {index}"
+            )
+        top = ProblemComment.objects.filter(
+            problem=self.problem, parent__isnull=True
+        ).order_by("-created", "-id").first()
+        ProblemComment.objects.create(
+            problem=self.problem, author=self.other, content="回复", parent=top
+        )
+        self.auth()
+        body = self.client.get(
+            f"/api/v1/practice/problems/{self.problem.id}/comments?page=1&pageSize=5"
+        ).json()
+        self.assertEqual(len([c for c in body["comments"] if not c["parentId"]]), 5)
+        self.assertEqual(body["pagination"]["total"], 12)
+        self.assertEqual(body["commentTotal"], 13)
+        self.assertEqual(body["comments"][0]["id"], top.id)
+        self.assertEqual(body["comments"][0]["replyCount"], 1)
+
+    def test_submissions_are_paginated(self):
+        for _index in range(12):
+            PracticeSubmission.objects.create(
+                problem=self.problem, student=self.student, code="print(1)"
+            )
+        self.auth()
+        body = self.client.get(
+            f"/api/v1/practice/problems/{self.problem.id}/submissions"
+            "?page=2&pageSize=5"
+        ).json()
+        self.assertEqual(len(body["submissions"]), 5)
+        self.assertEqual(body["pagination"]["total"], 12)
+        self.assertEqual(body["pagination"]["page"], 2)
+
+
+class PracticeCommentLikeReportTests(PracticeBaseTestCase):
+    def test_like_toggle_and_notification(self):
+        comment = ProblemComment.objects.create(
+            problem=self.problem, author=self.student, content="值得点赞"
+        )
+        self.auth(self.other_token)
+        first = self.client.post(f"/api/v1/practice/comments/{comment.id}/like").json()
+        self.assertTrue(first["likedByMe"])
+        self.assertEqual(first["likeCount"], 1)
+        self.assertTrue(
+            Notification.objects.filter(
+                user=self.student, type=Notification.TYPE_LIKE
+            ).exists()
+        )
+        second = self.client.post(f"/api/v1/practice/comments/{comment.id}/like").json()
+        self.assertFalse(second["likedByMe"])
+        self.assertEqual(second["likeCount"], 0)
+
+    def test_report_create_and_moderator_delete_comment(self):
+        comment = ProblemComment.objects.create(
+            problem=self.problem, author=self.student, content="不当内容"
+        )
+        self.auth(self.other_token)
+        resp = self.client.post(
+            f"/api/v1/practice/comments/{comment.id}/report",
+            {"reason": "spam", "detail": "广告"}, format="json",
+        )
+        self.assertEqual(resp.status_code, 201)
+        self.assertTrue(resp.json()["created"])
+        self.assertTrue(
+            Notification.objects.filter(
+                user=self.teacher, type=Notification.TYPE_REPORT
+            ).exists()
+        )
+
+        duplicate = self.client.post(
+            f"/api/v1/practice/comments/{comment.id}/report",
+            {"reason": "abuse"}, format="json",
+        )
+        self.assertEqual(duplicate.status_code, 200)
+        self.assertFalse(duplicate.json()["created"])
+
+        self.auth(self.teacher_token)
+        reports = self.client.get("/api/v1/practice/comment-reports?status=pending").json()
+        self.assertEqual(reports["reports"][0]["commentId"], comment.id)
+        handled = self.client.patch(
+            f"/api/v1/practice/comment-reports/{reports['reports'][0]['id']}",
+            {"action": "delete", "note": "已删除"}, format="json",
+        )
+        self.assertEqual(handled.status_code, 200)
+        self.assertFalse(ProblemComment.objects.filter(id=comment.id).exists())
+        self.assertTrue(
+            Notification.objects.filter(
+                user=self.other, type=Notification.TYPE_REPORT_RESULT
+            ).exists()
+        )
+
+    def test_cannot_report_own_comment(self):
+        comment = ProblemComment.objects.create(
+            problem=self.problem, author=self.student, content="自己的"
+        )
+        self.auth()
+        resp = self.client.post(
+            f"/api/v1/practice/comments/{comment.id}/report",
+            {"reason": "spam"}, format="json",
+        )
+        self.assertEqual(resp.status_code, 400)
+
+    def test_student_cannot_list_reports(self):
+        self.auth()
+        self.assertEqual(
+            self.client.get("/api/v1/practice/comment-reports").status_code, 403
+        )

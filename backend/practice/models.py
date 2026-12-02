@@ -83,3 +83,88 @@ class ProblemComment(models.Model):
 
     def __str__(self):
         return f"{self.author.username}@{self.problem_id}"
+
+
+class CommentLike(models.Model):
+    """评论点赞；同一用户对同一条评论只能点赞一次。"""
+
+    comment = models.ForeignKey(
+        ProblemComment, on_delete=models.CASCADE, related_name="likes"
+    )
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="comment_likes"
+    )
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["comment", "user"], name="unique_comment_like"),
+        ]
+        indexes = [models.Index(fields=["comment", "-created"])]
+        verbose_name = "评论点赞"
+        verbose_name_plural = "评论点赞"
+
+    def __str__(self):
+        return f"{self.user.username} liked #{self.comment_id}"
+
+
+class CommentReport(models.Model):
+    """评论举报；教师 / 管理员可在举报列表里处理。"""
+
+    REASON_SPAM = "spam"
+    REASON_ABUSE = "abuse"
+    REASON_INAPPROPRIATE = "inappropriate"
+    REASON_OTHER = "other"
+
+    REASON_CHOICES = [
+        (REASON_SPAM, "垃圾广告"),
+        (REASON_ABUSE, "人身攻击"),
+        (REASON_INAPPROPRIATE, "不当内容"),
+        (REASON_OTHER, "其他"),
+    ]
+
+    STATUS_PENDING = "pending"
+    STATUS_RESOLVED = "resolved"
+    STATUS_DISMISSED = "dismissed"
+
+    STATUS_CHOICES = [
+        (STATUS_PENDING, "待处理"),
+        (STATUS_RESOLVED, "已处理"),
+        (STATUS_DISMISSED, "已驳回"),
+    ]
+
+    comment = models.ForeignKey(
+        ProblemComment, on_delete=models.CASCADE, related_name="reports"
+    )
+    reporter = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="comment_reports"
+    )
+    reason = models.CharField(max_length=24, choices=REASON_CHOICES)
+    detail = models.TextField(blank=True, default="")
+    status = models.CharField(
+        max_length=16, choices=STATUS_CHOICES, default=STATUS_PENDING
+    )
+    handled_by = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="handled_comment_reports",
+    )
+    handled_at = models.DateTimeField(null=True, blank=True)
+    resolution_note = models.TextField(blank=True, default="")
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created", "-id"]
+        indexes = [
+            models.Index(fields=["status", "-created"]),
+            models.Index(fields=["comment", "reporter"]),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["comment", "reporter"], name="unique_comment_reporter"
+            ),
+        ]
+        verbose_name = "评论举报"
+        verbose_name_plural = "评论举报"
+
+    def __str__(self):
+        return f"{self.reporter.username} -> comment #{self.comment_id}"
