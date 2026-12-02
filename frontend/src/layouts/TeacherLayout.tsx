@@ -5,6 +5,7 @@ import { Store } from "../store";
 import { Brand } from "../components/Brand";
 import { BackButton } from "../components/BackButton";
 import { Icon } from "../components/Icon";
+import { NotificationBell } from "../components/NotificationBell";
 import { Routes } from "../api/urls";
 import { roleLabel } from "../roles";
 import { logout, removeToken } from "../api/client";
@@ -51,6 +52,9 @@ export function TeacherLayout({ breadcrumb, children }: Props) {
                     <NavLink to={Routes.proctorHome} className="side-link" activeClassName="active">
                         <Icon name="monitor" size={16}/>监考中心
                     </NavLink>
+                    <NavLink to={Routes.commentReports} className="side-link" activeClassName="active">
+                        <Icon name="flag" size={16}/>评论举报
+                    </NavLink>
                     <NavLink to={Routes.account} className="side-link" activeClassName="active">
                         <Icon name="settings" size={16}/>个人中心
                     </NavLink>
@@ -95,6 +99,7 @@ export function TeacherLayout({ breadcrumb, children }: Props) {
                         </div>
                     </div>
                     <div className="topbar-actions">
+                        <NotificationBell/>
                         <div className="avatar sm">{(user?.nickname || "师").slice(0, 1)}</div>
                     </div>
                 </header>

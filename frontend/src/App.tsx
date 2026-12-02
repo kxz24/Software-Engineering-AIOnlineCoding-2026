@@ -7,6 +7,7 @@ import { Routes } from "./api/urls";
 import { Role, roleHome } from "./roles";
 import { LoginPage } from "./pages/LoginPage";
 import { RegisterPage } from "./pages/RegisterPage";
+import { ForgotPasswordPage } from "./pages/ForgotPasswordPage";
 import { ExamListPage } from "./pages/student/ExamListPage";
 import { PrecheckPage } from "./pages/student/PrecheckPage";
 import { WorkbenchPage } from "./pages/student/WorkbenchPage";
@@ -22,6 +23,7 @@ import { ProblemConfigPage } from "./pages/teacher/ProblemConfigPage";
 import { ProctorPage } from "./pages/teacher/ProctorPage";
 import { ProblemBankPage } from "./pages/teacher/ProblemBankPage";
 import { AccountsPage } from "./pages/teacher/AccountsPage";
+import { CommentReportsPage } from "./pages/teacher/CommentReportsPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { ToastHost } from "./components/Toast";
 
@@ -107,6 +109,7 @@ export function App() {
         <Switch>
             <Route exact path={Routes.login} component={LoginPage}/>
             <Route exact path={Routes.register} component={RegisterPage}/>
+            <Route exact path={Routes.forgotPassword} component={ForgotPasswordPage}/>
             <Route exact path="/" component={HomeRedirect}/>
 
             <Route exact path={Routes.examList}
@@ -142,6 +145,8 @@ export function App() {
                    render={() => <RequireRole roles={["teacher", "admin"]}><ProctorPage/></RequireRole>}/>
             <Route exact path={Routes.problemBank}
                    render={() => <RequireRole roles={["teacher", "admin"]}><ProblemBankPage/></RequireRole>}/>
+            <Route exact path={Routes.commentReports}
+                   render={() => <RequireRole roles={["teacher", "admin"]}><CommentReportsPage/></RequireRole>}/>
             <Route exact path={Routes.accounts}
                    render={() => <RequireRole roles={["admin"]}><AccountsPage/></RequireRole>}/>
 

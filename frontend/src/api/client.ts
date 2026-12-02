@@ -87,7 +87,8 @@ export async function register(
     username: string,
     password: string,
     nickname: string,
-    role: Role
+    role: Role,
+    email: string = ""
 ): Promise<RegisterResponse> {
     const response = await fetch(Urls.register, {
         "method": "POST",
@@ -95,7 +96,7 @@ export async function register(
         "headers": {
             "Content-Type": "application/json",
         },
-        body: JSON.stringify({ username, password, nickname, role })
+        body: JSON.stringify({ username, password, nickname, role, email })
     });
     const json = await readJson(response);
 
@@ -207,6 +208,36 @@ export function changePassword(
     return request(Urls.profilePassword, {
         method: "PATCH",
         body: { oldPassword, newPassword },
+    });
+}
+
+export interface ForgotPasswordResult {
+    message: string;
+    delivery: "email" | "none" | "unavailable";
+    debugCode?: string;
+    retryAfter?: number;
+}
+
+/** 申请找回密码验证码；账号与邮箱不匹配时后端也返回同样的提示。 */
+export function forgotPassword(
+    username: string,
+    email: string
+): Promise<ForgotPasswordResult> {
+    return request(Urls.passwordForgot, {
+        method: "POST",
+        body: { username, email },
+    });
+}
+
+/** 用邮箱验证码设置新密码。 */
+export function resetPassword(
+    username: string,
+    code: string,
+    newPassword: string
+): Promise<{ message: string }> {
+    return request(Urls.passwordReset, {
+        method: "POST",
+        body: { username, code, newPassword },
     });
 }
 
@@ -496,13 +527,26 @@ export function deleteProblem(problemId: number): Promise<{ message: string }> {
 }
 
 /** 批量解析用例文件（CSV / TSV / JSON）；默认导入为隐藏用例 */
-export async function importProblemSamples(file: File): Promise<{
+export interface SampleImportDuplicate {
+    index: number;
+    name: string;
+    reason: "file" | "existing";
+    duplicateOf: string;
+}
+
+export async function importProblemSamples(file: File, problemId?: number | null): Promise<{
     samples: SamplePayload[];
     count: number;
     format: string;
+    duplicates: SampleImportDuplicate[];
+    duplicateCount: number;
+    uniqueCount: number;
 }> {
     const form = new FormData();
     form.append("file", file);
+    if (problemId != null) {
+        form.append("problemId", String(problemId));
+    }
     let response: Response;
     try {
         response = await fetch(Urls.problemSampleImport, {
@@ -517,7 +561,14 @@ export async function importProblemSamples(file: File): Promise<{
     if (!response.ok) {
         throw new ApiError(json.message || "用例文件导入失败。", response.status);
     }
-    return json as { samples: SamplePayload[]; count: number; format: string };
+    return json as {
+        samples: SamplePayload[];
+        count: number;
+        format: string;
+        duplicates: SampleImportDuplicate[];
+        duplicateCount: number;
+        uniqueCount: number;
+    };
 }
 
 // ---------------------------------------------------------------------------

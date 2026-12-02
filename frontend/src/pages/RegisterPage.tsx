@@ -18,6 +18,7 @@ export function RegisterPage() {
     const [role, setRole] = useState<Role>("student");
     const [username, setUsername] = useState("");
     const [nickname, setNickname] = useState("");
+    const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [confirm, setConfirm] = useState("");
     const [error, setError] = useState<string | null>(null);
@@ -46,11 +47,15 @@ export function RegisterPage() {
             setError("两次输入的密码不一致。");
             return;
         }
+        if (email.trim() && (!email.includes("@") || !email.split("@")[1].includes("."))) {
+            setError("邮箱格式不正确。");
+            return;
+        }
         setSubmitting(true);
         setError(null);
 
         // 与登录一致：后端没起来时 fetch 直接抛异常，统一转成界面提示
-        const result = await register(name, password, display, role).catch(() => null);
+        const result = await register(name, password, display, role, email.trim()).catch(() => null);
         setSubmitting(false);
 
         if (result === null) {
@@ -114,6 +119,15 @@ export function RegisterPage() {
                                value={nickname}
                                placeholder={role === "teacher" ? "如 刘老师" : "如 李同学"}
                                onChange={e => setNickname(e.target.value)}/>
+                    </div>
+                    <div className="field">
+                        <div className="label">邮箱（可选，用于找回密码）</div>
+                        <input className="input"
+                               type="email"
+                               value={email}
+                               autoComplete="email"
+                               placeholder="name@example.com"
+                               onChange={e => setEmail(e.target.value)}/>
                     </div>
                     <div className="field">
                         <div className="label">密码</div>

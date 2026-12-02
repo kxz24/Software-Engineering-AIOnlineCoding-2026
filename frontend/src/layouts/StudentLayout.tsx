@@ -5,6 +5,7 @@ import { Store } from "../store";
 import { Brand } from "../components/Brand";
 import { BackButton } from "../components/BackButton";
 import { Icon } from "../components/Icon";
+import { NotificationBell } from "../components/NotificationBell";
 import { Routes } from "../api/urls";
 import { roleLabel } from "../roles";
 import { logout, removeToken } from "../api/client";
@@ -60,6 +61,7 @@ export function StudentLayout({ active, children }: Props) {
                     </nav>
                 </div>
                 <div className="student-nav-right">
+                    <NotificationBell/>
                     <div className="user-inline">
                         <div className="avatar sm">{(user?.nickname || "考").slice(0, 1)}</div>
                         <div>

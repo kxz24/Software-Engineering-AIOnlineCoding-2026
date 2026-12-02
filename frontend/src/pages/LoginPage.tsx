@@ -126,6 +126,10 @@ export function LoginPage() {
                                 </svg>}
                             </span>记住我
                         </span>
+                        <span className="link" style={{ fontSize: 10.5 }}
+                              onClick={() => history.push(Routes.forgotPassword)}>
+                            忘记密码？
+                        </span>
                     </div>
 
                     {error && (
