@@ -13,6 +13,9 @@ import { WorkbenchPage } from "./pages/student/WorkbenchPage";
 import { ResultPage } from "./pages/student/ResultPage";
 import { ReportPage } from "./pages/student/ReportPage";
 import { ReportsPage } from "./pages/student/ReportsPage";
+import { PracticeListPage } from "./pages/student/PracticeListPage";
+import { PracticePage } from "./pages/student/PracticePage";
+import { AccountPage } from "./pages/AccountPage";
 import { ExamManagePage } from "./pages/teacher/ExamManagePage";
 import { ExamCreatePage } from "./pages/teacher/ExamCreatePage";
 import { ProblemConfigPage } from "./pages/teacher/ProblemConfigPage";
@@ -39,6 +42,16 @@ function RequireRole({ roles, children }: { roles: Role[]; children: React.React
         return <Redirect to={roleHome(user.role)}/>;
     }
     return <>{children}</>;
+}
+
+/**
+ * 工作台按用户 ID 重新挂载。
+ * 同一标签页切换账号时，WorkbenchPage 若复用实例会保留旧用户的草稿 state；
+ * key 变化会强制卸载重建，彻底避免串账号。
+ */
+function StudentWorkbenchRoute() {
+    const user = useSelector((s: Store) => s.user);
+    return <WorkbenchPage key={user?.id ?? "anonymous"}/>;
 }
 
 /** 根路径：按角色跳到对应首页 */
@@ -110,10 +123,16 @@ export function App() {
                    render={() => <RequireRole roles={["student"]}><ExamListPage/></RequireRole>}/>
             <Route exact path={Routes.reports}
                    render={() => <RequireRole roles={["student"]}><ReportsPage/></RequireRole>}/>
+            <Route exact path={Routes.account}
+                   render={() => <RequireRole roles={["student", "teacher", "admin"]}><AccountPage/></RequireRole>}/>
+            <Route exact path={Routes.practice}
+                   render={() => <RequireRole roles={["student"]}><PracticeListPage/></RequireRole>}/>
+            <Route exact path="/practice/:problemId"
+                   render={() => <RequireRole roles={["student"]}><PracticePage/></RequireRole>}/>
             <Route exact path="/exams/:examId/precheck"
                    render={() => <RequireRole roles={["student"]}><PrecheckPage/></RequireRole>}/>
             <Route exact path="/exams/:examId/workbench"
-                   render={() => <RequireRole roles={["student"]}><WorkbenchPage/></RequireRole>}/>
+                   render={() => <RequireRole roles={["student"]}><StudentWorkbenchRoute/></RequireRole>}/>
             <Route exact path="/exams/:examId/result"
                    render={() => <RequireRole roles={["student"]}><ResultPage/></RequireRole>}/>
             <Route exact path="/exams/:examId/report"

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { TeacherLayout } from "../../layouts/TeacherLayout";
 import { Icon } from "../../components/Icon";
 import { toast } from "../../components/Toast";
@@ -8,6 +8,8 @@ import {
     deleteProblem,
     fetchProblem,
     fetchProblems,
+    importProject,
+    retryProjectPreparation,
     ProblemSummary,
     SamplePayload,
     updateProblem,
@@ -22,7 +24,7 @@ const TypeLabels: Record<string, string> = {
 /** 表单里的题型选项：直接标出当前是否支持自动判题 */
 const TypeOptionLabels: Record<string, string> = {
     algorithm: "算法题（自动判题）",
-    engineering: "工程题（暂不支持自动判题）",
+    engineering: "工程题",
 };
 
 const LanguageLabels: Record<string, string> = {
@@ -47,19 +49,26 @@ const DifficultyBadge: Record<string, string> = {
 /** 表单里的用例（提交时去掉本地 id 之外的额外字段） */
 type SampleForm = SamplePayload;
 
+/** 用例 JSON 导入上限，与后端校验保持一致 */
+const MAX_SAMPLES = 100;
+const MAX_IMPORT_BYTES = 1024 * 1024;
+
 /** 编辑器表单：id 为空表示新建 */
 interface ProblemForm {
     id: number | null;
+    hasProjectBundle?: boolean;
     title: string;
     type: string;
     language: string;
     difficulty: string;
     image: string;
+    projectFiles: Partial<Record<"starterArchive" | "workspaceTemplate" | "publicScript" | "hiddenScript", boolean>>;
     description: string;
     starterCode: string;
     timeLimitMs: number;
     memoryLimitMb: number;
     outputLimitKb: number;
+    practiceEnabled: boolean;
     samples: SampleForm[];
 }
 
@@ -70,11 +79,13 @@ const EmptyForm: ProblemForm = {
     language: "python",
     difficulty: "medium",
     image: "",
+    projectFiles: {},
     description: "",
     starterCode: "",
     timeLimitMs: 2000,
     memoryLimitMb: 256,
     outputLimitKb: 1024,
+    practiceEnabled: true,
     samples: [],
 };
 
@@ -112,14 +123,18 @@ const SmallAreaStyle: React.CSSProperties = {
  * 隐藏测试仅用于判分；接口见 /api/v1/problems。
  */
 export function ProblemBankPage() {
+    const projectInput = useRef<HTMLInputElement>(null);
     const [problems, setProblems] = useState<ProblemSummary[]>([]);
     const [keyword, setKeyword] = useState("");
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
+    const [projectUploads, setProjectUploads] = useState<Partial<Record<"starterArchive" | "workspaceTemplate" | "publicScript" | "hiddenScript", File>>>({});
     const [form, setForm] = useState<ProblemForm | null>(null);
     const [formError, setFormError] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
+    const [uploading, setUploading] = useState(false);
+    const [showHelp, setShowHelp] = useState(false);
 
     const loadProblems = (search: string) => {
         setLoading(true);
@@ -140,27 +155,45 @@ export function ProblemBankPage() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
+    const preparing = problems.some(problem =>
+        problem.preparationStatus === "pending" || problem.preparationStatus === "preparing"
+    );
+    useEffect(() => {
+        if (!preparing) return;
+        const timer = window.setInterval(() => {
+            fetchProblems(keyword ? { keyword } : {})
+                .then(result => setProblems(result.problems))
+                .catch((e: ApiError) => setError(e.message));
+        }, 5000);
+        return () => window.clearInterval(timer);
+    }, [preparing, keyword]);
+
     const openCreate = () => {
+        setProjectUploads({});
         setForm({ ...EmptyForm, samples: [] });
         setFormError(null);
     };
 
     const openEdit = (problemId: number) => {
+        setProjectUploads({});
         setFormError(null);
         fetchProblem(problemId)
             .then(detail => {
                 setForm({
                     id: detail.id,
+                    hasProjectBundle: detail.hasProjectBundle,
                     title: detail.title,
                     type: detail.type,
                     language: detail.language,
                     difficulty: detail.difficulty,
                     image: detail.image,
+                    projectFiles: detail.projectFiles || {},
                     description: detail.description,
                     starterCode: detail.starterCode,
                     timeLimitMs: detail.timeLimitMs,
                     memoryLimitMb: detail.memoryLimitMb,
                     outputLimitKb: detail.outputLimitKb,
+                    practiceEnabled: detail.practiceEnabled !== false,
                     samples: detail.samples.map(sample => ({
                         name: sample.name,
                         input: sample.input,
@@ -190,7 +223,13 @@ export function ProblemBankPage() {
                 return;
             }
         }
-        if (form.samples.some(sample => !sample.name.trim())) {
+        if (form.type === "engineering" && !form.hasProjectBundle && (["publicScript", "hiddenScript"] as const).some(
+            key => !projectUploads[key] && !form.projectFiles[key]
+        )) {
+            setFormError("请上传公开和隐藏评分脚本。");
+            return;
+        }
+        if (form.type === "algorithm" && form.samples.some(sample => !sample.name.trim())) {
             setFormError("每个测试用例都需要名称。");
             return;
         }
@@ -203,18 +242,22 @@ export function ProblemBankPage() {
             language: form.language,
             difficulty: form.difficulty,
             image: form.image.trim(),
+            judgeProfile: form.type === "engineering" ? "script" : "",
             starterCode: form.starterCode,
             timeLimitMs: Number(form.timeLimitMs),
             memoryLimitMb: Number(form.memoryLimitMb),
             outputLimitKb: Number(form.outputLimitKb),
-            samples: form.samples,
+            practiceEnabled: form.practiceEnabled,
+            samples: form.type === "algorithm" ? form.samples : [],
         };
         try {
             if (form.id == null) {
-                await createProblem(payload);
+                await createProblem(payload, form.type === "engineering" ? projectUploads : undefined);
                 toast("题目已创建", "success");
             } else {
-                await updateProblem(form.id, payload);
+                await updateProblem(form.id, form.hasProjectBundle ? {
+                    title: payload.title, description: payload.description, difficulty: payload.difficulty,
+                } : payload, form.type === "engineering" && !form.hasProjectBundle ? projectUploads : undefined);
                 toast("题目已保存", "success");
             }
             setForm(null);
@@ -264,18 +307,114 @@ export function ProblemBankPage() {
         });
     };
 
+    const handleImportFile = (event: React.ChangeEvent<HTMLInputElement>) => {
+        const file = event.target.files && event.target.files[0];
+        event.target.value = "";
+        if (!file || !form) {
+            return;
+        }
+        if (file.size > MAX_IMPORT_BYTES) {
+            toast("用例文件不能超过 1 MB", "warning");
+            return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+            try {
+                const parsed = JSON.parse(String(reader.result || ""));
+                if (!Array.isArray(parsed)) {
+                    throw new Error("not array");
+                }
+                if (form.samples.length + parsed.length > MAX_SAMPLES) {
+                    toast(`用例总数不能超过 ${MAX_SAMPLES} 条`, "warning");
+                    return;
+                }
+                let totalBytes = 0;
+                const imported: SampleForm[] = parsed.map((item: any, index: number) => {
+                    const name = String((item && item.name) || "").trim()
+                        || `导入用例 ${form.samples.length + index + 1}`;
+                    const input = String((item && item.input) ?? "");
+                    const expected = String((item && item.expected) ?? "");
+                    if (name.length > 64) {
+                        throw new Error("用例名称过长");
+                    }
+                    const bytes = new Blob([input, expected]).size;
+                    if (bytes > 128 * 1024) {
+                        throw new Error("单个用例过大");
+                    }
+                    totalBytes += bytes;
+                    return {
+                        name,
+                        input,
+                        expected,
+                        isSample: !(item && item.isSample === false),
+                    };
+                });
+                if (totalBytes > 2 * 1024 * 1024) {
+                    toast("用例文件总大小不能超过 2 MB", "warning");
+                    return;
+                }
+                setForm({ ...form, samples: [...form.samples, ...imported] });
+                toast(`已导入 ${imported.length} 条用例`, "success");
+            } catch (e) {
+                toast("用例文件格式不正确，需为 JSON 数组", "warning");
+            }
+        };
+        reader.readAsText(file, "utf-8");
+    };
+
+    const downloadTemplate = () => {
+        const template = [
+            { name: "样例 1", input: "1 2", expected: "3", isSample: true },
+            { name: "隐藏 1", input: "10 20", expected: "30", isSample: false },
+        ];
+        const blob = new Blob(
+            [JSON.stringify(template, null, 2)],
+            { type: "application/json;charset=utf-8" }
+        );
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "testcases-template.json";
+        link.click();
+        URL.revokeObjectURL(url);
+    };
+
     return (
         <TeacherLayout breadcrumb={["工作台", "题库管理"]}>
             <div className="page-head">
                 <div>
                     <div className="page-title">题库管理</div>
                     <div className="page-sub">
-                        共 {problems.length} 道题 · 样例测试对考生可见，隐藏测试仅用于判分
+                        共 {problems.length} 道题 · 多文件工程题通过 ZIP 导入并自动试跑教师参考提交
                     </div>
                 </div>
                 <div className="page-actions">
+                    <input ref={projectInput} type="file" accept=".zip,application/zip" style={{ display: "none" }}
+                           onChange={event => {
+                               const file = event.target.files && event.target.files[0];
+                               if (!file) return;
+                               if (file.size > 8 * 1024 * 1024) {
+                                   setError("工程题 ZIP 不能超过 8 MB");
+                                   event.target.value = "";
+                                   return;
+                               }
+                               setUploading(true);
+                               importProject(file)
+                                   .then(result => {
+                                       toast(result.preparationStatus === "ready" ? "工程题已导入" :
+                                           "工程题已上传，正在准备环境并试跑参考提交", "success");
+                                       loadProblems(keyword);
+                                   })
+                                   .catch((e: ApiError) => setError(e.message))
+                                   .finally(() => setUploading(false));
+                               event.target.value = "";
+                           }}/>
+                    <button type="button" className="btn btn-secondary" style={{ whiteSpace: "nowrap" }} disabled={uploading}
+                            onClick={() => projectInput.current?.click()}>
+                        {uploading ? "上传中…" : "导入工程题 ZIP"}
+                    </button>
                     <input className="input"
-                           style={SmallInputStyle}
+                           style={{ ...SmallInputStyle, width: 176, flex: "0 0 176px" }}
                            placeholder="搜索标题 / 题面"
                            value={keyword}
                            onChange={event => setKeyword(event.target.value)}
@@ -284,14 +423,31 @@ export function ProblemBankPage() {
                                    loadProblems(keyword.trim());
                                }
                            }}/>
-                    <button type="button" className="btn btn-secondary" onClick={() => loadProblems(keyword.trim())}>
+                    <button type="button" className="btn btn-secondary" style={{ whiteSpace: "nowrap" }} onClick={() => loadProblems(keyword.trim())}>
                         <Icon name="search" size={13}/>搜索
                     </button>
-                    <button type="button" className="btn btn-primary" onClick={openCreate}>
+                    <button type="button" className="btn btn-secondary" style={{ whiteSpace: "nowrap" }} onClick={() => setShowHelp(true)}>
+                        <Icon name="book-open" size={13}/>使用说明
+                    </button>
+                    <button type="button" className="btn btn-primary" style={{ whiteSpace: "nowrap" }} onClick={openCreate}>
                         <Icon name="plus" size={13}/>新建题目
                     </button>
                 </div>
             </div>
+
+            <details className="card" style={{ marginBottom: 14 }}>
+                <summary style={{ cursor: "pointer", padding: "11px 16px", fontSize: 12, fontWeight: 600, color: "#334155" }}>
+                    多文件工程题怎么准备？展开查看题包清单
+                </summary>
+                <div className="card-body" style={{ borderTop: "1px solid #eef2f7", fontSize: 12, color: "#475569", lineHeight: 1.7 }}>
+                    <div>① <strong>public/</strong> 放学生可编辑文件；<strong>private/</strong> 放评分脚本和隐藏测试。</div>
+                    <div>② <strong>private/selfcheck/</strong> 放可用的参考提交，路径与 public/ 对应。</div>
+                    <div>③ 在 <strong>project.json</strong> 写题面、评分命令和 Debian/Python 依赖；三项直接放在 ZIP 顶层。</div>
+                    <div style={{ marginTop: 6, color: "#64748b" }}>
+                        上传后平台会构建环境并试跑参考提交。自检通过后即可组卷；有特殊工具链时可在 private/Dockerfile 配置。
+                    </div>
+                </div>
+            </details>
 
             {error && (
                 <div className="card" style={{ borderColor: "#fecaca", marginBottom: 14 }}>
@@ -344,6 +500,7 @@ export function ProblemBankPage() {
                                 <select className="select"
                                         style={SmallInputStyle}
                                         value={form.type}
+                                        disabled={form.hasProjectBundle}
                                         onChange={event => setForm({ ...form, type: event.target.value })}>
                                     {Object.keys(TypeOptionLabels).map(key => (
                                         <option key={key} value={key}>{TypeOptionLabels[key]}</option>
@@ -355,7 +512,11 @@ export function ProblemBankPage() {
                                 <select className="select"
                                         style={SmallInputStyle}
                                         value={form.language}
+                                        disabled={form.hasProjectBundle}
                                         onChange={event => setForm({ ...form, language: event.target.value })}>
+                                    {form.hasProjectBundle && !LanguageLabels[form.language] && (
+                                        <option value={form.language}>{form.language}</option>
+                                    )}
                                     {Object.keys(LanguageLabels).map(key => (
                                         <option key={key} value={key}>{LanguageLabels[key]}</option>
                                     ))}
@@ -371,6 +532,16 @@ export function ProblemBankPage() {
                                         <option key={key} value={key}>{DifficultyLabels[key]}</option>
                                     ))}
                                 </select>
+                            </div>
+                            <div className="field">
+                                <div className="label">自由练习</div>
+                                <label className="muted"
+                                       style={{ display: "flex", alignItems: "center", gap: 6, height: 30, fontSize: 11.5 }}>
+                                    <input type="checkbox"
+                                           checked={form.practiceEnabled}
+                                           onChange={event => setForm({ ...form, practiceEnabled: event.target.checked })}/>
+                                    开放给学生自主练习
+                                </label>
                             </div>
                             <div className="field">
                                 <div className="label">单用例时限（毫秒）</div>
@@ -410,7 +581,8 @@ export function ProblemBankPage() {
                             </div>
                         ) : (
                             <div className="card-sub" style={{ marginTop: 8 }}>
-                                工程题暂不支持自动判题，提交后会标记为「需人工复核」。
+                                {form.hasProjectBundle ? "学生提交题包中的全部公开文件，平台按题包评分。" :
+                                    "学生提交源码包，平台按公开和隐藏脚本自动计分。"}
                             </div>
                         )}
 
@@ -422,6 +594,7 @@ export function ProblemBankPage() {
                                       placeholder="任务背景、要求与验收标准"
                                       onChange={event => setForm({ ...form, description: event.target.value })}/>
                         </div>
+                        {form.type === "algorithm" ? <>
                         <div className="field" style={{ marginTop: 10 }}>
                             <div className="label">初始代码 / 仓库说明</div>
                             <textarea className="input"
@@ -445,6 +618,16 @@ export function ProblemBankPage() {
                                 </button>
                                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => addSample(false)}>
                                     <Icon name="lock" size={12}/>添加隐藏用例
+                                </button>
+                                <label className="btn btn-secondary btn-sm" style={{ cursor: "pointer" }}>
+                                    <Icon name="file-text" size={12}/>导入用例文件
+                                    <input type="file"
+                                           accept=".json,application/json"
+                                           style={{ display: "none" }}
+                                           onChange={handleImportFile}/>
+                                </label>
+                                <button type="button" className="btn btn-secondary btn-sm" onClick={downloadTemplate}>
+                                    <Icon name="download" size={12}/>下载模板
                                 </button>
                             </div>
                         </div>
@@ -494,6 +677,38 @@ export function ProblemBankPage() {
                             </div>
                         ))}
 
+                        </> : !form.hasProjectBundle && (
+                            <fieldset className="field" style={{ marginTop: 12 }}>
+                                <legend className="label">工程题附件</legend>
+                                {([
+                                    ["workspaceTemplate", "在线工作区模板（学生打开题目时自动加载）", ".zip", "16 MB"],
+                                    ["starterArchive", "课程资料包（可选，学生可下载）", ".zip", "16 MB"],
+                                    ["publicScript", "公开评分脚本（学生可下载和试运行）", ".py", "256 KB"],
+                                    ["hiddenScript", "隐藏评分脚本（仅正式评分）", ".py", "256 KB"],
+                                ] as const).map(([key, label, accept, limit]) => (
+                                    <label className="field" key={key}>
+                                        <span className="label">{label}</span>
+                                        <input type="file" accept={accept}
+                                               onChange={event => setProjectUploads(current => ({
+                                                   ...current, [key]: event.target.files?.[0],
+                                               }))}/>
+                                        <small className="muted">{projectUploads[key]?.name
+                                            || (form.projectFiles[key] ? "已有附件，选新文件替换" : `上限 ${limit}`)}</small>
+                                    </label>
+                                ))}
+                                <details>
+                                    <summary>评分脚本格式与示例</summary>
+                                    <p>每个脚本定义 grade(project)，返回评分项。两份脚本的得分之和除以满分之和，再按本题分值换算。</p>
+                                    <pre>{`def grade(project):
+    result = project.run(["python3", "main.py"], stdin="2 3\\n")
+    passed = result["status"] == 0 and result["output"].strip() == "5"
+    return [{"name": "正常输入", "points": 10 if passed else 0,
+             "max_points": 10, "feedback": "" if passed else "结果不符"}]`}</pre>
+                                    <p>服务类题目可用 project.start 启动学生程序，再通过本地回环与其交互。用 project.run 运行学生代码。</p>
+                                </details>
+                            </fieldset>
+                        )}
+
                         {formError && (
                             <div className="login-error" style={{ marginTop: 8 }}>
                                 <Icon name="alert-triangle" size={12}/>{formError}
@@ -520,20 +735,22 @@ export function ProblemBankPage() {
                         <th>标题</th>
                         <th>题型</th>
                         <th>语言</th>
+                        <th>环境自检</th>
                         <th>难度</th>
                         <th>样例</th>
                         <th>隐藏</th>
+                        <th>练习</th>
                         <th>更新时间</th>
                         <th>操作</th>
                     </tr>
                     </thead>
                     <tbody>
                     {loading && (
-                        <tr><td colSpan={8} style={{ color: "#94a3b8" }}>加载中…</td></tr>
+                        <tr><td colSpan={10} style={{ color: "#94a3b8" }}>加载中…</td></tr>
                     )}
                     {!loading && problems.length === 0 && (
                         <tr>
-                            <td colSpan={8} style={{ color: "#94a3b8" }}>
+                            <td colSpan={10} style={{ color: "#94a3b8" }}>
                                 题库还是空的，点击右上角「新建题目」开始命题
                             </td>
                         </tr>
@@ -544,15 +761,48 @@ export function ProblemBankPage() {
                             <td><span className="badge blue">{TypeLabels[problem.type] || problem.type}</span></td>
                             <td>{LanguageLabels[problem.language] || problem.language}</td>
                             <td>
+                                {problem.hasProjectBundle ? (
+                                    <>
+                                        <span className={"badge " + (problem.preparationStatus === "ready" ? "green" :
+                                            problem.preparationStatus === "failed" ? "red" : "gray")}>
+                                            {problem.preparationStatus === "ready" ? "已通过" :
+                                                problem.preparationStatus === "failed" ? "失败" : "准备中"}
+                                        </span>
+                                        {problem.preparationMessage && (
+                                            <div style={{ maxWidth: 240, marginTop: 4, fontSize: 11, lineHeight: 1.4,
+                                                color: problem.preparationStatus === "failed" ? "#b91c1c" : "#64748b",
+                                                overflowWrap: "anywhere" }}>
+                                                {problem.preparationMessage}
+                                            </div>
+                                        )}
+                                        {problem.preparationStatus === "failed" && (
+                                            <button type="button" className="link" style={{ marginTop: 4 }}
+                                                    onClick={() => retryProjectPreparation(problem.id)
+                                                        .then(() => { toast("已重新开始准备", "success"); loadProblems(keyword); })
+                                                        .catch((e: ApiError) => setError(e.message))}>
+                                                重试自检
+                                            </button>
+                                        )}
+                                    </>
+                                ) : "—"}
+                            </td>
+                            <td>
                                 <span className={DifficultyBadge[problem.difficulty] || "badge gray"}>
                                     {DifficultyLabels[problem.difficulty] || problem.difficulty}
                                 </span>
                             </td>
-                            <td>{problem.sampleCount}</td>
-                            <td>{problem.hiddenCount}</td>
+                            <td>{problem.hasProjectBundle ? "题包内" : problem.sampleCount}</td>
+                            <td>{problem.hasProjectBundle ? "题包内" : problem.hiddenCount}</td>
+                            <td>
+                                <span className={"badge " + (problem.practiceEnabled ? "green" : "gray")}>
+                                    {problem.practiceEnabled ? "开放" : "关闭"}
+                                </span>
+                            </td>
                             <td>{formatTime(problem.updated)}</td>
                             <td>
-                                <span className="link" onClick={() => openEdit(problem.id)}>编辑</span>
+                                <span className="link" onClick={() => openEdit(problem.id)}>
+                                    {problem.hasProjectBundle ? "编辑题面" : "编辑"}
+                                </span>
                                 <span style={{ color: "#e2e8f0", margin: "0 6px" }}>|</span>
                                 <span className="link" style={{ color: "#dc2626" }} onClick={() => handleDelete(problem)}>
                                     删除
@@ -564,9 +814,81 @@ export function ProblemBankPage() {
                 </table>
                 <div className="table-footer">
                     <span>共 {problems.length} 道题</span>
-                    <span className="muted">隐藏测试仅在判题沙箱运行，不会挂载到考生容器</span>
+                    <span className="muted">隐藏测试不在学生浏览器展示，仅在隔离判题容器中使用</span>
                 </div>
             </div>
+
+            {showHelp && (
+                <div
+                    style={{
+                        position: "fixed", inset: 0, zIndex: 1000,
+                        background: "rgba(15, 23, 42, .45)",
+                        display: "flex", alignItems: "center", justifyContent: "center",
+                        padding: 20,
+                    }}
+                    onClick={() => setShowHelp(false)}>
+                    <div className="card"
+                         style={{ width: "min(760px, 94vw)", maxHeight: "86vh", overflow: "auto" }}
+                         onClick={event => event.stopPropagation()}>
+                        <div className="card-head">
+                            <div>
+                                <div className="card-title">出题使用说明</div>
+                                <div className="card-sub">算法题与工程题的配置方式、用例语义和发布流程</div>
+                            </div>
+                            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowHelp(false)}>
+                                关闭
+                            </button>
+                        </div>
+                        <div className="card-body" style={{ fontSize: 12, lineHeight: 1.9 }}>
+                            <div className="card-title" style={{ fontSize: 13 }}>1. 算法题</div>
+                            <ol style={{ margin: "4px 0 0 18px", padding: 0 }}>
+                                <li>填写标题、题面、判题语言，设置单用例时限、内存上限、输出上限。</li>
+                                <li>添加测试用例：
+                                    <ul style={{ margin: "4px 0 0 18px", padding: 0 }}>
+                                        <li><strong>样例</strong>：学生作答页可见，用于自测。</li>
+                                        <li><strong>隐藏</strong>：学生不可见，仅用于判分；建议至少一条。</li>
+                                        <li>点击用例右侧的「样例可见 / 隐藏」徽章可以随时切换类型。</li>
+                                    </ul>
+                                </li>
+                                <li>可点「导入用例文件」批量导入 JSON，格式见下；也可「下载模板」。</li>
+                                <li>保存后到「考试管理」组卷、设置分值并发布。</li>
+                            </ol>
+                            <pre style={{
+                                background: "#f8fafc", border: "1px solid #e2e8f0",
+                                borderRadius: 6, padding: 10, fontSize: 11,
+                                whiteSpace: "pre-wrap", wordBreak: "break-all",
+                            }}>{`[
+  {"name": "样例 1", "input": "1 2", "expected": "3", "isSample": true},
+  {"name": "隐藏 1", "input": "10 20", "expected": "30", "isSample": false}
+]`}</pre>
+                            <p className="muted" style={{ fontSize: 11 }}>
+                                导入后仍可逐条修改内容和样例/隐藏类型；总数上限 100 条，文件上限 1 MB。
+                            </p>
+
+                            <div className="card-title" style={{ fontSize: 13, marginTop: 14 }}>2. 工程题</div>
+                            <p>
+                                工程题通过 ZIP 题包导入：<code>public/</code> 放学生可编辑文件，
+                                <code>private/</code> 放评分脚本和隐藏测试，<code>project.json</code>
+                                写题面、评分命令和依赖。上传后平台会自动构建环境并试跑参考提交。
+                            </p>
+                            <p>
+                                题库页右上角「导入工程题 ZIP」上传题包；自检通过后即可在考试中组卷。
+                                隐藏评分脚本不会出现在学生浏览器，只在隔离判题容器中使用。
+                            </p>
+
+                            <div className="card-title" style={{ fontSize: 13, marginTop: 14 }}>3. 发布流程</div>
+                            <p>
+                                题库保存/导入题目 → 考试管理创建考试（设置时间窗口、提交次数）→
+                                组卷并设置每题分值 → 发布考试。学生登录后即可在「我的考试」看到并作答。
+                            </p>
+                            <p className="muted" style={{ fontSize: 11 }}>
+                                安全提示：隐藏用例和隐藏评分脚本只保存在服务端，判题在隔离容器中执行；
+                                上传文件会校验路径、数量和大小。
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            )}
         </TeacherLayout>
     );
 }

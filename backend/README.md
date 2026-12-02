@@ -18,7 +18,7 @@ cd backend
 #建议使用conda
 pip install -r requirements.txt
 
-python manage.py makemigrations user problem exam agent   # 迁移文件被 .gitignore 忽略，需各自本地生成
+python manage.py makemigrations user problem exam agent practice   # 迁移文件被 .gitignore 忽略，需各自本地生成
 python manage.py migrate
 python manage.py runserver 127.0.0.1:8000
 ```
@@ -45,6 +45,7 @@ python manage.py shell -c "from user.models import User; from utils.jwt import e
 ├── problem/       题库：题目与测试样例 CRUD
 ├── exam/          考场：考试管理（创建 / 组卷 / 名单 / 发布 / 撤回 / 归档）与学生作答闭环
 ├── agent/         AI 助教：分级会话、SSE 对话、工具调用与用量记录
+├── practice/     自由练习：练习提交、判题任务与题目评论区
 ├── utils/         jwt.py（令牌 + login_required / role_required 装饰器）
 ├── nginx/         生产环境反向代理配置
 ├── docker-compose.yml / Dockerfile / Makefile
@@ -62,6 +63,8 @@ python manage.py shell -c "from user.models import User; from utils.jwt import e
 | `/api/v1/login` | PATCH | — | 登录，返回 JWT 与角色 |
 | `/api/v1/logout` | PATCH | 已登录 | 登出（无状态，无操作） |
 | `/api/v1/user` | GET | 已登录 | 当前登录用户信息 |
+| `/api/v1/profile` | GET / PATCH | 已登录 | 个人中心：账号状态、使用概况、本人操作记录 / 修改姓名与邮箱 |
+| `/api/v1/profile/password` | PATCH | 已登录 | 修改密码（校验原密码，新密码 6-64 位） |
 | `/api/v1/users` | GET / POST | 管理员 | 账号列表（`role` / `keyword` 筛选）、创建账号 |
 | `/api/v1/users/import` | POST | 管理员 | CSV 批量导入，逐行返回明细 |
 | `/api/v1/users/:id` | GET / PATCH | 管理员 | 编辑账号（姓名 / 角色 / 邮箱 / 重置密码） |
@@ -79,6 +82,12 @@ python manage.py shell -c "from user.models import User; from utils.jwt import e
 | `/api/v1/my/exams/:id/submissions` | GET | 学生 | 我在本场考试的提交记录 |
 | `/api/v1/my/exams/:id/problems/:pid/submissions` | GET / POST | 学生 | 某题提交历史（含代码）/ 提交答卷（发布时段内、按题限次，异步判题） |
 | `/api/v1/submissions/:id` | GET | 本人 / 教师 / 管理员 | 单条提交详情、得分与用例判定（隐藏用例不返回输入/期望/输出） |
+| `/api/v1/practice/problems` | GET | 学生 | 开放自由练习的算法题列表 |
+| `/api/v1/practice/problems/:id` | GET | 学生 | 题面 + 公开样例 + 初始代码（隐藏用例不下发） |
+| `/api/v1/practice/problems/:id/submissions` | GET / POST | 学生 | 我的练习提交历史 / 提交代码（异步判题） |
+| `/api/v1/practice/submissions/:id` | GET | 本人 | 单次练习提交的状态与逐用例结果 |
+| `/api/v1/practice/problems/:id/comments` | GET / POST | 已登录 | 题目评论区：列表 / 发布（可附带代码、用 `parentId` 回复） |
+| `/api/v1/practice/comments/:id` | DELETE | 作者 / 教师 / 管理员 | 删除评论（回复一并删除） |
 | `/api/v1/agent/capabilities` | GET | 学生 | 本场考试的 AI 级别、可用工具与剩余额度（`closed` 返回 403） |
 | `/api/v1/agent/sessions` | POST | 学生 | 创建或取回某题会话（每场考试每题一个） |
 | `/api/v1/agent/sessions/:id/messages` | GET / POST | 学生 | 对话历史 / 发消息（SSE：delta、tool_call、change、usage、done） |
@@ -120,6 +129,17 @@ python manage.py shell -c "from user.models import User; from utils.jwt import e
   异步判题回填 verdict / score / 通过数 / 耗时 / 内存 / 编译输出 / 需人工复核等字段。
 - `exam.SubmissionCase`：单用例判定结果（样例名、是否样例、verdict、耗时、内存、摘要）；
   隐藏用例不保存实际输出与错误信息。
+- `practice.PracticeSubmission`：自由练习提交（与考试提交独立），状态 / verdict / 通过数与逐用例结果。
+- `practice.ProblemComment`：题目评论（作者、内容、可选附带代码与语言）。
+
+## 自由练习
+
+教师可在题库中勾选「开放自由练习」，学生端「自由练习」页只展示 `practice_enabled=True` 的算法题。
+练习提交走与考试相同的 Docker 沙箱和 Celery 队列，但使用独立的 `PracticeSubmission`，
+不占用考试次数、不计入成绩；结果接口对隐藏用例只返回判定与耗时，不含输入输出。
+
+每道练习题有评论区，学生可以讨论思路并附带代码，也可以回复其他评论（两级展示，回复的回复归到顶层）。
+评论按时间倒序返回，作者可删除自己的评论，教师 / 管理员可删除任意评论；删除顶层评论会一并删除回复。
 
 ## 判题（Celery + Redis + Docker）
 
@@ -174,7 +194,7 @@ python manage.py judge_requeue
 ## 测试
 
 ```bash
-python manage.py test user problem exam judge agent   # 含判题与 AI 助教的分级、SSE、工具权限测试
+python manage.py test user problem exam judge agent practice   # 含判题、AI 助教与自由练习测试
 python manage.py test judge                     # 仅判题相关
 manage.py check
 ```
@@ -185,28 +205,60 @@ manage.py check
 JUDGE_INTEGRATION=1 python manage.py test judge.tests.JudgeTaskTests
 ```
 
-## 部署（docker-compose）
 
-```bash
-# 先构建判题沙箱镜像（只需在镜像变更时执行）
-docker compose --profile build build judge-base
-# 再启动 redis / app / judge / nginx / mysql
-docker compose up -d --build
+
+### 工程题评分脚本
+
+教师在题库选择「工程题」，填写任务和源码目录约定，上传公开和隐藏两份 Python 评分脚本。可另传两个附件。在线工作区模板预置每位学生的工程文件，课程资料包供下载。学生直接在工作台新建和编辑多文件，保存后的版本供公开试运行和正式提交使用。模板中非文本或超过 256 KB 的文件作为只读附件进入评测快照。公开脚本可下载。试运行不计入正式提交次数。隐藏脚本由独立评测容器运行，学生可以查看得分和通过情况。
+
+每份脚本定义 `grade(project)`，返回评分项列表。每项包含 `name`、`points`、`max_points`，可带 `feedback`。分值使用整数，单项满分为 1–1000 分，每份脚本可返回 1–100 项。两份脚本的实得分之和除以满分之和，再乘本题分值。公开与隐藏权重由各自的满分之和决定。
+
+```python
+def grade(project):
+    result = project.run(["python3", "src/main.py"], stdin="2 3\n")
+    passed = result["status"] == 0 and result["output"].strip() == "5"
+    return [{
+        "name": "基础输入",
+        "points": 10 if passed else 0,
+        "max_points": 10,
+        "feedback": "" if passed else "输出不符合要求",
+    }]
 ```
 
-拓扑：`nginx（宿主机 8000）→ app（gunicorn，settings_prod）→ mysql`；
-`app ──Redis──> judge worker ──docker.sock──> 一次性沙箱容器`。
+`project.run` 在学生容器中运行命令，返回退出状态与输出。可用 `cwd` 指定相对源码子目录，`timeout` 指定 1–30 秒的运行时限。服务类题目可使用 `with project.start([...]):` 启动学生程序，参考对端经回环连接它。两份脚本分别使用全新的源码副本。评分脚本通过 `project.run` 和 `project.start` 执行学生代码，测试数据可放于 `project.private`（仅评分容器访问）或 `project.shared`（两端可访问）。
 
-- `judge` 服务挂载 `/var/run/docker.sock`，等价宿主机 root 权限，只能放在受信任的判题服务中；
-- 沙箱容器本身禁用网络、丢弃全部 capabilities、非 root、只读根文件系统，判完即删；
-- `settings.py` 里的 `JWT_SECRET` 与 `settings_prod.py` 里的 MySQL 口令目前是课程模板的占位值，
-  正式部署前改为环境变量注入；
-- 前端构建产物由 nginx 直接托管，`/api` 反向代理到 app 容器（见 `nginx/app.conf`）。
+起始项目和提交包上限为 16 MB，单份评分脚本上限为 256 KB。更新此功能后执行数据库迁移并重建应用镜像。旧工程题可在题库重新编辑并上传两份评分脚本。
+
+## Docker 部署
+
+在装有 Docker 和 Compose 的 Linux 服务器上，从仓库根目录执行：
+
+```bash
+cd backend
+umask 077
+test -f .env || cp .env.example .env
+nano .env
+```
+
+按 `.env.example` 的说明填写密钥和密码。每项用 `openssl rand -hex 32` 单独生成，实际配置保存在服务器的 `.env` 中。
+
+```bash
+docker compose config --quiet
+docker compose --profile build build judge-base
+docker compose up -d --build
+docker compose ps -a
+curl -I http://127.0.0.1:8000
+```
+
+- `migrate` 显示 `Exited (0)` 表示数据库迁移和 Django 静态文件收集完成。应用和判题服务在此之后启动。
+- Nginx 托管前端并转发后端请求，默认监听宿主机的 `127.0.0.1:8000`。通过宿主机的加密反向代理提供域名访问时，按模板填写域名并启用安全 Cookie。上游反向代理需要保留请求的主机名和协议，并关闭流式响应缓冲。
+- MySQL 使用新的 Docker 数据卷。若旧部署曾使用宿主机目录存放数据库，先备份现有数据，再单独导入。
+- 判题服务通过 `/var/run/docker.sock` 请求宿主机启动一次性沙箱容器，部署时使用受信任的宿主机。
 
 ## 约定
 
 - 迁移文件（`**/migrations/*.py`）与 `db.sqlite3` 被 .gitignore 忽略（课程模板约定），
-  拉取代码后先 `makemigrations user problem exam agent` 再 `migrate`。
+  拉取代码后先 `makemigrations user problem exam agent practice` 再 `migrate`。
 - 接口返回 JSON 的键用 camelCase（`userId`、`sampleCount`、`isSample`…），
   与前端 TypeScript 类型一一对应。
 - 新增接口时：先在应用 `controllers.py` 写业务函数，`views.py` 只做校验与响应组装，

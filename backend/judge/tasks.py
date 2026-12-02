@@ -1,13 +1,15 @@
 # -*- coding: utf-8 -*-
 """异步判题任务。"""
 
+import json
 import logging
 
 from celery import shared_task
+from django.core.cache import caches
 from django.db import transaction
 from django.utils import timezone
 
-from exam.models import ExamProblem, Submission, SubmissionCase
+from exam.models import ExamProblem, ProjectSubmission, Submission, SubmissionCase
 from judge.constants import (
     STATUS_FAILED,
     STATUS_JUDGED,
@@ -15,16 +17,47 @@ from judge.constants import (
     STATUS_PENDING,
     VERDICT_SYSTEM_ERROR,
 )
+from judge.ftp import judge_ftp
+from judge.project import read_project
+from judge.project_scoring import judge_project, project_preview
 from judge.languages import normalize_language
 from judge.sandbox import CaseSpec, run_sandbox
 from judge.scoring import summarize
-from problem.models import Problem
+from judge.project_sandbox import run_project_sandbox
+from problem.models import Problem, ProjectBundle
 from user.controllers import record_audit
 
 logger = logging.getLogger(__name__)
 
 COMPILE_OUTPUT_LIMIT = 8192
 EXCERPT_LIMIT = 2048
+SAMPLE_RUN_QUEUE_TIMEOUT = 60
+SAMPLE_RUN_RESULT_TTL = 300
+SAMPLE_RUN_LOCK_TTL = SAMPLE_RUN_QUEUE_TIMEOUT + 10
+SAMPLE_RUN_EXECUTION_TTL = 130
+
+
+@shared_task(bind=True, time_limit=600, soft_time_limit=570)
+def prepare_project_bundle(self, bundle_id):
+    """Build a teacher-declared image and verify the private reference submission."""
+    bundle = ProjectBundle.objects.get(pk=bundle_id)
+    bundle.preparation_status = "preparing"
+    bundle.preparation_message = "正在准备工具并试跑参考提交"
+    bundle.save(update_fields=["preparation_status", "preparation_message"])
+    try:
+        from .project_environment import prepare_environment
+
+        image, message = prepare_environment(bundle)
+    except Exception as exc:
+        logger.exception("工程题环境准备失败 bundle=%s", bundle_id)
+        bundle.preparation_status = "failed"
+        bundle.preparation_message = str(exc)[:1000]
+        bundle.prepared_image = ""
+    else:
+        bundle.preparation_status = "ready"
+        bundle.preparation_message = message
+        bundle.prepared_image = image
+    bundle.save(update_fields=["preparation_status", "preparation_message", "prepared_image"])
 
 
 def _truncate(value, limit):
@@ -73,9 +106,20 @@ def _build_case_specs(samples):
 
 def _judge(submission):
     """执行一次判题；异常由调用方转成 failed 状态。"""
+    project = ProjectSubmission.objects.filter(submission=submission).first()
+    if project is not None:
+        if project.profile == Problem.JUDGE_SCRIPT:
+            judge_project(submission, project)
+        else:
+            judge_ftp(submission, project)
+        record_audit(submission.student, "submission.judged", f"{submission.id} 工程题评测完成")
+        return
+
     problem = submission.problem
     if problem.type == Problem.TYPE_ENGINEERING:
-        raise RuntimeError("工程题暂不支持自动判题，请教师人工复核")
+        if not hasattr(problem, "project_bundle"):
+            raise RuntimeError("工程题没有导入评分包，请教师人工复核")
+        return _judge_project(submission)
 
     samples = list(problem.samples.all().order_by("id"))
     if not samples:
@@ -171,7 +215,60 @@ def _judge(submission):
     )
 
 
-@shared_task(bind=True, acks_late=True)
+def _judge_project(submission):
+    """Score a multi-file submission using its teacher-owned package."""
+    bundle = submission.problem.project_bundle
+    try:
+        files = json.loads(submission.code)["files"]
+    except (ValueError, KeyError, TypeError) as exc:
+        raise RuntimeError("工程题提交快照无效") from exc
+    result = run_project_sandbox(bundle, files)
+    items = result["items"]
+    maximum = bundle.max_score
+    raw_score = float(result["score"])
+    if not 0 <= raw_score <= maximum:
+        raise RuntimeError("工程题评分超出范围")
+    exam_item = ExamProblem.objects.filter(
+        exam=submission.exam, problem=submission.problem
+    ).first()
+    possible = exam_item.score if exam_item else 0
+    score = round(possible * raw_score / maximum)
+    pending = bool(result.get("needsReview"))
+    if raw_score >= maximum and not pending:
+        verdict = "accepted"
+    elif raw_score > 0:
+        verdict = "partial"
+    else:
+        verdict = "wrong_answer"
+    passed = sum(1 for item in items if item.get("score") == item.get("maxScore"))
+    visible = [item for item in items if item.get("visible")]
+    with transaction.atomic():
+        Submission.objects.filter(id=submission.id).update(
+            status=STATUS_JUDGED, verdict=verdict, score=score,
+            passed_count=passed, total_count=len(items),
+            sample_passed=sum(1 for item in visible if item.get("score") == item.get("maxScore")),
+            sample_total=len(visible), hidden_passed=passed - sum(
+                1 for item in visible if item.get("score") == item.get("maxScore")
+            ), hidden_total=len(items) - len(visible),
+            needs_review=pending, judge_error="", compile_output="",
+            judged_at=timezone.now(),
+        )
+        SubmissionCase.objects.filter(submission_id=submission.id).delete()
+        SubmissionCase.objects.bulk_create([
+            SubmissionCase(
+                submission=submission, case_index=index,
+                is_sample=bool(item.get("visible")),
+                name=str(item.get("name") if item.get("visible") else f"隐藏评分项 #{index}")[:64],
+                verdict="accepted" if item.get("score") == item.get("maxScore") else "wrong_answer",
+                output_excerpt=str(item.get("feedback") or "")[:EXCERPT_LIMIT]
+                if item.get("visible") else "",
+            ) for index, item in enumerate(items, 1)
+        ])
+    record_audit(submission.student, "submission.judged",
+                 f"{submission.id} project {score}分，待复核={pending}")
+
+
+@shared_task(bind=True, acks_late=True, soft_time_limit=155, time_limit=165)
 def judge_submission(self, submission_id):
     """
     判题任务入口。
@@ -195,6 +292,57 @@ def judge_submission(self, submission_id):
         _judge(submission)
     except Exception as exc:  # noqa: BLE001 - 判题失败要落状态，不能让任务静默
         logger.exception("判题失败 submission=%s", submission_id)
-        _mark_failed(submission, str(exc))
+        _mark_failed(submission, "工程评分脚本运行失败，请联系教师核对配置"
+                     if submission.problem.type == Problem.TYPE_ENGINEERING else str(exc))
 
     return {"submissionId": submission_id}
+
+
+@shared_task(ignore_result=True, acks_late=False)
+def run_sample_tests(run_key, lock_key, problem_id, code):
+    """仅运行公开样例，把预览结果写入短期缓存。"""
+    cache = caches["sample_runs"]
+    queued = cache.get(run_key)
+    if not queued:
+        return
+
+    cache.touch(lock_key, SAMPLE_RUN_EXECUTION_TTL)
+    cache.set(run_key, {"status": "running"}, SAMPLE_RUN_EXECUTION_TTL)
+    try:
+        problem = Problem.objects.get(pk=problem_id)
+        if "archive" in queued:
+            outcome = project_preview(read_project(queued["archive"]), queued["script"], problem.memory_limit_mb)
+            cache.set(run_key, outcome, SAMPLE_RUN_RESULT_TTL)
+            cache.delete(lock_key)
+            return
+        specs = _build_case_specs(problem.samples.filter(is_sample=True).order_by("id"))
+        result = run_sandbox(
+            language_key=problem.language,
+            code=code,
+            cases=specs,
+            time_limit_ms=problem.time_limit_ms,
+            memory_limit_mb=problem.memory_limit_mb,
+            output_limit_kb=problem.output_limit_kb,
+            compile_only=not specs,
+        )
+        cases = [{
+            "index": spec.index,
+            "name": spec.name,
+            "verdict": item["verdict"],
+            "timeMs": item["time_ms"],
+            "expectedOutput": _truncate(spec.expected_output, EXCERPT_LIMIT),
+            "outputExcerpt": _truncate(item.get("output_excerpt"), EXCERPT_LIMIT),
+            "errorExcerpt": _truncate(item.get("error_excerpt"), EXCERPT_LIMIT),
+        } for spec, item in zip(specs, sorted(result.cases, key=lambda item: item["index"]))]
+        outcome = {
+            "status": "completed",
+            "compileOk": result.compile_ok,
+            "compileOutput": _truncate(result.compile_output, COMPILE_OUTPUT_LIMIT),
+            "cases": cases,
+        }
+    except Exception:
+        logger.exception("公开样例运行失败 problem=%s", problem_id)
+        outcome = {"status": "failed", "message": "运行服务暂时不可用，请稍后重试。"}
+
+    cache.set(run_key, outcome, SAMPLE_RUN_RESULT_TTL)
+    cache.delete(lock_key)

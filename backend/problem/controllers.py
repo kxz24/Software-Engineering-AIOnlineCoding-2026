@@ -40,11 +40,16 @@ def problem_summary(problem):
         "language": problem.language,
         "difficulty": problem.difficulty,
         "image": problem.image,
+        "judgeProfile": problem.judge_profile,
         "timeLimitMs": problem.time_limit_ms,
         "memoryLimitMb": problem.memory_limit_mb,
         "outputLimitKb": problem.output_limit_kb,
+        "practiceEnabled": problem.practice_enabled,
         "sampleCount": problem.samples.filter(is_sample=True).count(),
         "hiddenCount": problem.samples.filter(is_sample=False).count(),
+        "hasProjectBundle": hasattr(problem, "project_bundle"),
+        "preparationStatus": problem.project_bundle.preparation_status if hasattr(problem, "project_bundle") else None,
+        "preparationMessage": problem.project_bundle.preparation_message if hasattr(problem, "project_bundle") else "",
         "updated": problem.updated,
     }
 
@@ -55,6 +60,13 @@ def problem_detail(problem):
         **problem_summary(problem),
         "description": problem.description,
         "starterCode": problem.starter_code,
+        "projectFiles": {
+            "starterArchive": bool(problem.project_starter),
+            "workspaceTemplate": bool(problem.project_template),
+            "publicScript": bool(problem.project_public),
+            "hiddenScript": bool(problem.project_hidden),
+        },
+        "publicFiles": problem.project_bundle.public_files if hasattr(problem, "project_bundle") else None,
         "createdBy": problem.created_by.username if problem.created_by else "",
         "samples": [
             {

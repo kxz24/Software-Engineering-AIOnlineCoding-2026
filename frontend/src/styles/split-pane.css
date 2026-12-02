@@ -1,0 +1,19 @@
+.split-pane { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
+.split-pane--vertical { flex-direction: column; }
+.split-pane-content { display: flex; min-width: 0; min-height: 0; overflow: hidden; flex-basis: 0; }
+.split-pane-content[hidden] { display: none; }
+.split-pane-content > * { flex: 1; min-width: 0; min-height: 0; }
+.split-pane-handle { display: flex; align-items: center; justify-content: center; flex: 0 0 8px;
+    background: #eef2f7; cursor: col-resize; touch-action: none; user-select: none; }
+.split-pane--vertical > .split-pane-handle { cursor: row-resize; }
+.split-pane-handle > span { width: 2px; height: 28px; border-radius: 2px; background: #94a3b8; }
+.split-pane--vertical > .split-pane-handle > span { width: 28px; height: 2px; }
+.split-pane-handle:hover, .split-pane-handle:focus-visible { background: #bfdbfe; outline: 2px solid #2563eb; outline-offset: -2px; }
+.workbench-layout { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
+.workbench-layout-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+    padding: 4px 12px; background: #fff; border-bottom: 1px solid #e2e8f0; color: #475569; font-size: 12px; }
+.workbench-layout-toolbar button { min-height: 32px; padding: 0 10px; border: 1px solid #cbd5e1;
+    border-radius: 5px; background: #fff; color: #334155; cursor: pointer; }
+.workbench-layout-toolbar button[aria-pressed="true"] { background: #eff6ff; border-color: #93c5fd; color: #1d4ed8; }
+.workbench-layout-toolbar button:hover { background: #e2e8f0; }
+.workbench-layout-toolbar button:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }

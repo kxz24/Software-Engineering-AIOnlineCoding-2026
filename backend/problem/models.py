@@ -19,6 +19,9 @@ class Problem(models.Model):
         (TYPE_ALGORITHM, "算法题"),
     ]
 
+    JUDGE_FTP = "ftp"
+    JUDGE_SCRIPT = "script"
+
     LANGUAGE_PYTHON = "python"
     LANGUAGE_CPP = "cpp"
     LANGUAGE_C = "c"
@@ -49,9 +52,8 @@ class Problem(models.Model):
     )
     language = models.CharField(
         max_length=16,
-        choices=LANGUAGE_CHOICES,
         default=LANGUAGE_PYTHON,
-        verbose_name="判题语言",
+        verbose_name="语言标签（算法题限四种语言）",
     )
     difficulty = models.CharField(
         max_length=16,
@@ -61,12 +63,19 @@ class Problem(models.Model):
     )
     # 工程题为初始代码 / 仓库说明，算法题为函数骨架
     starter_code = models.TextField(blank=True, default="", verbose_name="初始代码")
+    judge_profile = models.CharField(max_length=16, blank=True, default="", verbose_name="工程评测方案")
+    project_starter = models.BinaryField(null=True)
+    project_template = models.BinaryField(null=True)
+    project_public = models.TextField(blank=True, default="")
+    project_hidden = models.TextField(blank=True, default="")
     # 依赖镜像名（预留字段；当前判题统一使用 settings.JUDGE_IMAGE）
     image = models.CharField(max_length=128, blank=True, default="", verbose_name="依赖镜像")
     # 判题资源限制（每个测试用例）
     time_limit_ms = models.PositiveIntegerField(default=2000, verbose_name="单用例时限（毫秒）")
     memory_limit_mb = models.PositiveIntegerField(default=256, verbose_name="内存上限（MB）")
     output_limit_kb = models.PositiveIntegerField(default=1024, verbose_name="输出上限（KB）")
+    # 是否开放给学生在「自由练习」中作答（部分题目开放，不要求全部）
+    practice_enabled = models.BooleanField(default=True, verbose_name="开放自由练习")
     created_by = models.ForeignKey(
         User,
         null=True,
@@ -107,3 +116,21 @@ class TestSample(models.Model):
 
     def __str__(self):
         return f"{self.problem.title} · {self.name}"
+
+
+class ProjectBundle(models.Model):
+    """Teacher-owned engineering package. Private grader files never enter student APIs."""
+
+    problem = models.OneToOneField(
+        Problem, on_delete=models.CASCADE, related_name="project_bundle"
+    )
+    archive = models.BinaryField()
+    public_files = models.JSONField(default=dict)
+    runtime = models.CharField(max_length=64)
+    grader_command = models.JSONField(default=list)
+    max_score = models.PositiveIntegerField(default=100)
+    environment = models.JSONField(null=True, blank=True)
+    prepared_image = models.CharField(max_length=128, blank=True, default="")
+    preparation_status = models.CharField(max_length=16, default="ready")
+    preparation_message = models.TextField(blank=True, default="")
+    self_check_min_score = models.FloatField(default=1)

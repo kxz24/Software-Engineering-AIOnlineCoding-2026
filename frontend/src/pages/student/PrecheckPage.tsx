@@ -155,6 +155,9 @@ export function PrecheckPage() {
                     <Link className="btn btn-ghost" to={Routes.examList}>
                         <Icon name="arrow-left" size={14}/>返回我的考试
                     </Link>
+                    <Link className="btn btn-secondary" to={Routes.examResult(examId)}>
+                        <Icon name="file-text" size={14}/>查看提交记录
+                    </Link>
                 </div>
             </div>
 
@@ -202,7 +205,7 @@ export function PrecheckPage() {
                                 <div className="card-title">环境自检</div>
                                 <div className="card-sub">
                                     浏览器端真实检测{lastCheck ? ` · 最近检测 ${lastCheck}` : ""}
-                                    {" · 判题在后台独立容器中执行 · Agent 运行环境随下一迭代接入"}
+                                    {" · 判题在后台独立容器中执行 · AI 对话通过服务端提供"}
                                 </div>
                             </div>
                             {checking

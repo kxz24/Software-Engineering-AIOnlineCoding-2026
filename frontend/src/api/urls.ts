@@ -8,6 +8,8 @@ export const Urls = {
     login: "/api/v1/login", // PATCH
     logout: "/api/v1/logout", // PATCH
     user: "/api/v1/user", // GET
+    profile: "/api/v1/profile", // GET / PATCH 个人中心
+    profilePassword: "/api/v1/profile/password", // PATCH 修改密码
 
     users: "/api/v1/users", // GET 管理员列表 / POST 创建
     usersImport: "/api/v1/users/import", // POST 批量导入
@@ -15,6 +17,8 @@ export const Urls = {
     audit: "/api/v1/audit", // GET 管理员
 
     problems: "/api/v1/problems", // GET 教师列表 / POST 创建
+    projectImport: "/api/v1/problems/import-project", // POST ZIP
+    projectPrepare: (problemId: number) => `/api/v1/problems/${problemId}/prepare`,
     problemDetail: (problemId: number) => `/api/v1/problems/${problemId}`, // GET / PATCH / DELETE
 
     exams: "/api/v1/exams", // GET 教师 / POST 创建
@@ -30,6 +34,12 @@ export const Urls = {
     myExamSubmissions: (examId: number) => `/api/v1/my/exams/${examId}/submissions`, // GET
     mySubmission: (examId: number, problemId: number) =>
         `/api/v1/my/exams/${examId}/problems/${problemId}/submissions`, // GET / POST
+    projectWorkspace: (examId: number, problemId: number) =>
+        `/api/v1/my/exams/${examId}/problems/${problemId}/project-workspace`,
+    projectAsset: (examId: number, problemId: number, asset: string) =>
+        `/api/v1/my/exams/${examId}/problems/${problemId}/project-files/${asset}`,
+    sampleRuns: (examId: number, problemId: number) =>
+        `/api/v1/my/exams/${examId}/problems/${problemId}/sample-runs`,
 
     submissionDetail: (submissionId: number) =>
         `/api/v1/submissions/${submissionId}`, // GET 单条提交详情（轮询判题结果）
@@ -53,6 +63,11 @@ export const Routes = {
     examReport: (examId: string | number) => `/exams/${examId}/report`,
     /** 成绩报告首页：列出可查看报告的考试 */
     reports: "/reports",
+    /** 个人中心（学生 / 教师 / 管理员） */
+    account: "/account",
+    /** 学生端自由练习 */
+    practice: "/practice",
+    practiceProblem: (problemId: string | number) => `/practice/${problemId}`,
 
     examManage: "/manage",
     examCreate: "/manage/new",
