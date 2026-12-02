@@ -49,6 +49,10 @@ const DifficultyBadge: Record<string, string> = {
 /** 表单里的用例（提交时去掉本地 id 之外的额外字段） */
 type SampleForm = SamplePayload;
 
+/** 用例 JSON 导入上限，与后端校验保持一致 */
+const MAX_SAMPLES = 100;
+const MAX_IMPORT_BYTES = 1024 * 1024;
+
 /** 编辑器表单：id 为空表示新建 */
 interface ProblemForm {
     id: number | null;
@@ -130,6 +134,7 @@ export function ProblemBankPage() {
     const [formError, setFormError] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
     const [uploading, setUploading] = useState(false);
+    const [showHelp, setShowHelp] = useState(false);
 
     const loadProblems = (search: string) => {
         setLoading(true);
@@ -302,6 +307,78 @@ export function ProblemBankPage() {
         });
     };
 
+    const handleImportFile = (event: React.ChangeEvent<HTMLInputElement>) => {
+        const file = event.target.files && event.target.files[0];
+        event.target.value = "";
+        if (!file || !form) {
+            return;
+        }
+        if (file.size > MAX_IMPORT_BYTES) {
+            toast("用例文件不能超过 1 MB", "warning");
+            return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+            try {
+                const parsed = JSON.parse(String(reader.result || ""));
+                if (!Array.isArray(parsed)) {
+                    throw new Error("not array");
+                }
+                if (form.samples.length + parsed.length > MAX_SAMPLES) {
+                    toast(`用例总数不能超过 ${MAX_SAMPLES} 条`, "warning");
+                    return;
+                }
+                let totalBytes = 0;
+                const imported: SampleForm[] = parsed.map((item: any, index: number) => {
+                    const name = String((item && item.name) || "").trim()
+                        || `导入用例 ${form.samples.length + index + 1}`;
+                    const input = String((item && item.input) ?? "");
+                    const expected = String((item && item.expected) ?? "");
+                    if (name.length > 64) {
+                        throw new Error("用例名称过长");
+                    }
+                    const bytes = new Blob([input, expected]).size;
+                    if (bytes > 128 * 1024) {
+                        throw new Error("单个用例过大");
+                    }
+                    totalBytes += bytes;
+                    return {
+                        name,
+                        input,
+                        expected,
+                        isSample: !(item && item.isSample === false),
+                    };
+                });
+                if (totalBytes > 2 * 1024 * 1024) {
+                    toast("用例文件总大小不能超过 2 MB", "warning");
+                    return;
+                }
+                setForm({ ...form, samples: [...form.samples, ...imported] });
+                toast(`已导入 ${imported.length} 条用例`, "success");
+            } catch (e) {
+                toast("用例文件格式不正确，需为 JSON 数组", "warning");
+            }
+        };
+        reader.readAsText(file, "utf-8");
+    };
+
+    const downloadTemplate = () => {
+        const template = [
+            { name: "样例 1", input: "1 2", expected: "3", isSample: true },
+            { name: "隐藏 1", input: "10 20", expected: "30", isSample: false },
+        ];
+        const blob = new Blob(
+            [JSON.stringify(template, null, 2)],
+            { type: "application/json;charset=utf-8" }
+        );
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "testcases-template.json";
+        link.click();
+        URL.revokeObjectURL(url);
+    };
+
     return (
         <TeacherLayout breadcrumb={["工作台", "题库管理"]}>
             <div className="page-head">
@@ -348,6 +425,9 @@ export function ProblemBankPage() {
                            }}/>
                     <button type="button" className="btn btn-secondary" style={{ whiteSpace: "nowrap" }} onClick={() => loadProblems(keyword.trim())}>
                         <Icon name="search" size={13}/>搜索
+                    </button>
+                    <button type="button" className="btn btn-secondary" style={{ whiteSpace: "nowrap" }} onClick={() => setShowHelp(true)}>
+                        <Icon name="book-open" size={13}/>使用说明
                     </button>
                     <button type="button" className="btn btn-primary" style={{ whiteSpace: "nowrap" }} onClick={openCreate}>
                         <Icon name="plus" size={13}/>新建题目
@@ -539,6 +619,16 @@ export function ProblemBankPage() {
                                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => addSample(false)}>
                                     <Icon name="lock" size={12}/>添加隐藏用例
                                 </button>
+                                <label className="btn btn-secondary btn-sm" style={{ cursor: "pointer" }}>
+                                    <Icon name="file-text" size={12}/>导入用例文件
+                                    <input type="file"
+                                           accept=".json,application/json"
+                                           style={{ display: "none" }}
+                                           onChange={handleImportFile}/>
+                                </label>
+                                <button type="button" className="btn btn-secondary btn-sm" onClick={downloadTemplate}>
+                                    <Icon name="download" size={12}/>下载模板
+                                </button>
                             </div>
                         </div>
 
@@ -727,6 +817,78 @@ export function ProblemBankPage() {
                     <span className="muted">隐藏测试不在学生浏览器展示，仅在隔离判题容器中使用</span>
                 </div>
             </div>
+
+            {showHelp && (
+                <div
+                    style={{
+                        position: "fixed", inset: 0, zIndex: 1000,
+                        background: "rgba(15, 23, 42, .45)",
+                        display: "flex", alignItems: "center", justifyContent: "center",
+                        padding: 20,
+                    }}
+                    onClick={() => setShowHelp(false)}>
+                    <div className="card"
+                         style={{ width: "min(760px, 94vw)", maxHeight: "86vh", overflow: "auto" }}
+                         onClick={event => event.stopPropagation()}>
+                        <div className="card-head">
+                            <div>
+                                <div className="card-title">出题使用说明</div>
+                                <div className="card-sub">算法题与工程题的配置方式、用例语义和发布流程</div>
+                            </div>
+                            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowHelp(false)}>
+                                关闭
+                            </button>
+                        </div>
+                        <div className="card-body" style={{ fontSize: 12, lineHeight: 1.9 }}>
+                            <div className="card-title" style={{ fontSize: 13 }}>1. 算法题</div>
+                            <ol style={{ margin: "4px 0 0 18px", padding: 0 }}>
+                                <li>填写标题、题面、判题语言，设置单用例时限、内存上限、输出上限。</li>
+                                <li>添加测试用例：
+                                    <ul style={{ margin: "4px 0 0 18px", padding: 0 }}>
+                                        <li><strong>样例</strong>：学生作答页可见，用于自测。</li>
+                                        <li><strong>隐藏</strong>：学生不可见，仅用于判分；建议至少一条。</li>
+                                        <li>点击用例右侧的「样例可见 / 隐藏」徽章可以随时切换类型。</li>
+                                    </ul>
+                                </li>
+                                <li>可点「导入用例文件」批量导入 JSON，格式见下；也可「下载模板」。</li>
+                                <li>保存后到「考试管理」组卷、设置分值并发布。</li>
+                            </ol>
+                            <pre style={{
+                                background: "#f8fafc", border: "1px solid #e2e8f0",
+                                borderRadius: 6, padding: 10, fontSize: 11,
+                                whiteSpace: "pre-wrap", wordBreak: "break-all",
+                            }}>{`[
+  {"name": "样例 1", "input": "1 2", "expected": "3", "isSample": true},
+  {"name": "隐藏 1", "input": "10 20", "expected": "30", "isSample": false}
+]`}</pre>
+                            <p className="muted" style={{ fontSize: 11 }}>
+                                导入后仍可逐条修改内容和样例/隐藏类型；总数上限 100 条，文件上限 1 MB。
+                            </p>
+
+                            <div className="card-title" style={{ fontSize: 13, marginTop: 14 }}>2. 工程题</div>
+                            <p>
+                                工程题通过 ZIP 题包导入：<code>public/</code> 放学生可编辑文件，
+                                <code>private/</code> 放评分脚本和隐藏测试，<code>project.json</code>
+                                写题面、评分命令和依赖。上传后平台会自动构建环境并试跑参考提交。
+                            </p>
+                            <p>
+                                题库页右上角「导入工程题 ZIP」上传题包；自检通过后即可在考试中组卷。
+                                隐藏评分脚本不会出现在学生浏览器，只在隔离判题容器中使用。
+                            </p>
+
+                            <div className="card-title" style={{ fontSize: 13, marginTop: 14 }}>3. 发布流程</div>
+                            <p>
+                                题库保存/导入题目 → 考试管理创建考试（设置时间窗口、提交次数）→
+                                组卷并设置每题分值 → 发布考试。学生登录后即可在「我的考试」看到并作答。
+                            </p>
+                            <p className="muted" style={{ fontSize: 11 }}>
+                                安全提示：隐藏用例和隐藏评分脚本只保存在服务端，判题在隔离容器中执行；
+                                上传文件会校验路径、数量和大小。
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            )}
         </TeacherLayout>
     );
 }
