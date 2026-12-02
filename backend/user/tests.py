@@ -1,9 +1,11 @@
-from django.test import TestCase
+from django.core import mail
+from django.test import TestCase, override_settings
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from utils.jwt import encrypt_password, verify_jwt
 
-from .models import AuditLog, User
+from .models import AuditLog, Notification, User
 
 # Create your tests here.
 # 测试代码见test文件夹，因为测试跨APP，所以放在根目录下
@@ -433,4 +435,137 @@ class ProfileAPITestCase(TestCase):
         self.assertEqual(
             self.client.patch("/api/v1/profile/password", {}, format="json").status_code,
             401,
+        )
+
+
+class RegisterEmailTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+
+    def test_register_with_email(self):
+        resp = self.client.post(
+            "/api/v1/register",
+            {"username": "2023012345", "password": "secret6",
+             "nickname": "李同学", "email": "li@example.com"},
+            format="json",
+        )
+        self.assertEqual(resp.status_code, 201)
+        self.assertEqual(User.objects.get(username="2023012345").email, "li@example.com")
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/register",
+                {"username": "2023012346", "password": "secret6",
+                 "nickname": "王同学", "email": "bad-email"},
+                format="json",
+            ).status_code,
+            400,
+        )
+
+
+@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend", DEBUG=True)
+class PasswordResetTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.user = User.objects.create(
+            username="2023012345", password=encrypt_password("secret6"),
+            nickname="李同学", email="li@example.com",
+        )
+
+    def test_request_code_and_reset_password(self):
+        resp = self.client.post(
+            "/api/v1/password/forgot",
+            {"username": "2023012345", "email": "li@example.com"},
+            format="json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(len(body["debugCode"]), 6)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn(body["debugCode"], mail.outbox[0].body)
+
+        reset = self.client.post(
+            "/api/v1/password/reset",
+            {"username": "2023012345", "code": body["debugCode"],
+             "newPassword": "newpass8"},
+            format="json",
+        )
+        self.assertEqual(reset.status_code, 200)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.password, encrypt_password("newpass8"))
+        self.assertEqual(self.client.patch(
+            "/api/v1/login",
+            {"username": "2023012345", "password": "newpass8"}, format="json",
+        ).status_code, 200)
+        self.assertEqual(self.client.patch(
+            "/api/v1/login",
+            {"username": "2023012345", "password": "secret6"}, format="json",
+        ).status_code, 401)
+
+    def test_wrong_or_unknown_code_does_not_leak_account(self):
+        resp = self.client.post(
+            "/api/v1/password/forgot",
+            {"username": "missing", "email": "missing@example.com"},
+            format="json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertNotIn("debugCode", resp.json())
+        self.assertEqual(len(mail.outbox), 0)
+
+        code = self.client.post(
+            "/api/v1/password/forgot",
+            {"username": "2023012345", "email": "li@example.com"},
+            format="json",
+        ).json()["debugCode"]
+        wrong = self.client.post(
+            "/api/v1/password/reset",
+            {"username": "2023012345", "code": "000000" if code != "000000" else "111111",
+             "newPassword": "newpass8"},
+            format="json",
+        )
+        self.assertEqual(wrong.status_code, 400)
+
+
+class NotificationAPITests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.user = User.objects.create(
+            username="2023012345", password=encrypt_password("secret6"),
+            nickname="李同学", role=User.ROLE_STUDENT,
+        )
+        self.other = User.objects.create(
+            username="2023019999", password=encrypt_password("secret6"),
+            nickname="王同学", role=User.ROLE_STUDENT,
+        )
+        self.token = self.client.patch(
+            "/api/v1/login",
+            {"username": "2023012345", "password": "secret6"}, format="json",
+        ).json()["jwt"]
+        self.client.credentials(HTTP_AUTHORIZATION=self.token)
+
+    def make_notification(self, title, read=False):
+        return Notification.objects.create(
+            user=self.user, actor=self.other, type=Notification.TYPE_SYSTEM,
+            title=title, content="内容", link="/practice/1",
+            read_at=None if not read else timezone.now(),
+        )
+
+    def test_list_count_read_and_read_all(self):
+        self.make_notification("未读一")
+        self.make_notification("未读二")
+        self.make_notification("已读", read=True)
+
+        body = self.client.get("/api/v1/notifications?page=1&pageSize=2").json()
+        self.assertEqual(body["unreadCount"], 2)
+        self.assertEqual(body["pagination"]["total"], 3)
+        self.assertEqual(len(body["notifications"]), 2)
+
+        item = next(entry for entry in body["notifications"] if not entry["read"])
+        marked = self.client.patch(f"/api/v1/notifications/{item['id']}/read").json()
+        self.assertEqual(marked["unreadCount"], 1)
+
+        all_read = self.client.post("/api/v1/notifications/read-all").json()
+        self.assertEqual(all_read["unreadCount"], 0)
+        self.assertEqual(
+            self.client.get("/api/v1/notifications/unread-count").json()["unreadCount"],
+            0,
         )

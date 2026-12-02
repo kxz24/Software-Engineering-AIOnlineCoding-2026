@@ -18,6 +18,13 @@ x-backend: &backend
     PROJECT_JUDGE_IMAGE: ${PROJECT_JUDGE_IMAGE:-aicoding-project-judge:latest}
     PROJECT_JUDGE_RUNTIMES_JSON: '${PROJECT_JUDGE_RUNTIMES_JSON:-{}}'
     PROJECT_MANAGED_BASE_IMAGE: ${PROJECT_MANAGED_BASE_IMAGE:-python:3.11-slim}
+    EMAIL_BACKEND: ${EMAIL_BACKEND:-django.core.mail.backends.console.EmailBackend}
+    EMAIL_HOST: ${EMAIL_HOST:-}
+    EMAIL_PORT: ${EMAIL_PORT:-587}
+    EMAIL_HOST_USER: ${EMAIL_HOST_USER:-}
+    EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
+    EMAIL_USE_TLS: ${EMAIL_USE_TLS:-1}
+    DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-noreply@aicoding.local}
   networks:
     - data
 
