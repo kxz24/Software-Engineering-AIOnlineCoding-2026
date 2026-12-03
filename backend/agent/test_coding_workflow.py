@@ -346,11 +346,11 @@ class CompletionPipelineTests(AgentBaseTestCase):
 
 
 class PromptVersionTests(AgentBaseTestCase):
-    @override_settings(AGENT_PROMPT_VERSION='v7p2p1-review-20261203')
+    @override_settings(AGENT_PROMPT_VERSION='v7p3-review-20261203')
     def test_new_session_records_version_but_existing_session_history_is_not_rewritten(self):
         exam = self.create_exam('limited')
         session = service.get_or_create_session(exam, self.student, self.problem)
-        self.assertEqual(session.prompt_version, 'v7p2p1-review-20261203')
+        self.assertEqual(session.prompt_version, 'v7p3-review-20261203')
         session.prompt_version = 'historical-version'
         session.save(update_fields=['prompt_version'])
         self.assertEqual(service.get_or_create_session(exam, self.student, self.problem).prompt_version,
