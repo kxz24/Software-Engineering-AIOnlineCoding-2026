@@ -10,6 +10,7 @@ import json
 import os
 import subprocess
 import tarfile
+import time
 from uuid import uuid4
 
 from django.conf import settings
@@ -35,30 +36,174 @@ os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 
 SYSTEM_TEMPLATE = """你是考试工作区中的编程助教，始终用中文回答学生。
 使用提供的 bash 工具，每步只调用一次，命令前的说明简短。不要用 Markdown 代码块替代工具调用。
-仅处理学生授权的任务。可读公开工作区和运行环境，可在 /workspace 与 /tmp 写文件。
-禁止外网、隐藏判题文件、凭据及宿主机访问；容器内回环通信可用于授权的测试。
+仅按当前请求和服务器授权读改公开文件；临时构建产物放 /tmp，任务源码以 /workspace 为准。
+禁止外网、隐藏判题文件、凭据及宿主机访问；容器内回环通信仅用于授权的测试。
+结束信号必须附非空中文摘要；只打印结束标记不算提供了有效摘要。
 """
 
 INSTANCE_TEMPLATE = """学生本轮请求：{{task}}
 
-工作区仅包含学生可见的公开文件。只处理当前请求，不自行完成题目的其他部分。
-修改前先阅读相关文件。若本轮只授权运行，仅执行学生要求的检查，不修改源文件。
-若本轮只授权修改（edit），只改授权范围内的文件，不运行程序、构建或测试；
-Python、sed 等用于修改文本属于编辑，并非运行学生程序。
-若本轮授权实现并验证（solve），可自行阅读、实现、构建、运行测试并根据结果修正，
-不必逐次申请；文字问题仍决定实际任务范围，不得把只问现状理解成要求实现。
-必要的临时文件放 /tmp；不要删除题包预置文件。构建副本时必须覆盖当前修改的源码，
-确认实际测试的是本轮版本，不能用原始样例的通过结果代替提交文件的验证。
-所有会清理或生成源码的构建（如 make clean、词法/语法生成器）都在 /tmp 的当前项目副本中运行，
-不要在 /workspace 重建第三方工具源码。修改作业源文件仍在 /workspace，随后重新同步到测试副本。
-不要把构建生成物复制回 /workspace；最终只保存任务源文件，避免生成的大文件混入答卷。
-先阅读任务说明并制定简短计划，然后逐项实现和验证，避免遍历无关样例。
-优先局部编辑，每次生成适量代码；工具参数若被截断，拆小后重试，不重复整文件长输出。
-容器不提供外网，但允许容器内 localhost/127.0.0.1 通信。
+先确认本轮请求和已有证据，再列简短计划。只处理当前请求，不自行完成题目的其他部分。
+修改前先阅读相关文件。run 只执行学生要求的检查，不修改工作区源文件。
+edit 只改授权范围，不运行程序、构建或测试；Python、sed 等用于文本编辑不等于运行学生程序。
+solve 可进行所请求实现任务的阅读、编辑与验证循环，不必逐次申请；能力上限不扩展实际问题。
 
-完成本轮请求后，用一个命令在首行打印 COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT，
-后续行用中文简洁、如实地向学生总结。未观察到测试结果时不得声称测试通过。
+源码与验证：
+- /workspace 是任务源码的权威位置。临时构建目录是派生副本，不能成为未保存的另一个答案。
+- 会清理或生成源码的构建在 /tmp 的当前项目副本中运行，不在 /workspace 重建工具源码。
+- 每次验证前同步当前相关源码，并核对测试副本对应这个版本；修改输入后，旧的通过结论不能沿用。
+- 不把构建生成物复制回工作区，不删除题包预置文件；最终只保留本轮授权的任务源码修改。
+- 优先局部编辑；工具参数被截断时拆小，不反复输出整份长文件。不遍历无关样例。
+
+进度与预算：
+阶段结束时核对实际改动、当前版本的检查结果、未解决问题。连续两次同版本、同假设的等价失败，
+先重新诊断，选择能区分原因的检查；有新证据或具体新假设可以继续，不能机械放弃或重复碰运气。
+被拒的动作不可换命令绕过。工具退出0不证明复合命令的每一步成功，保留已观察的失败与后续修复。
+服务器 budget_observation 给出本次调用前的主模型查询次数、包含本次的剩余查询、配置的时间上限与
+单调时钟已耗时；工具尝试数是另一计数，不能拿来当模型步数。时间上限不是精确的实时剩余时间。
+据此留出收尾余量；临近上限时不再扩展优化，核对并保留已有授权源码，然后报告完成或部分完成。
+若本轮只授权修改，不为收尾擅自运行；没有执行、没有当前版本证据或资料被截断时，如实保留不确定性。
+
+收尾协议：
+单独用一个命令，首行输出 COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT，后续行输出非空中文摘要。
+摘要说明实际完成/部分完成、源码改动、已观察的检查及未验证/未解决部分；不要混入新编辑或新测试。
+例如下面仅示范合法命令结构，方括号必须换成真实内容，不得照抄占位符或只输出标记：
+printf '%s\\n' 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT' '状态：[完成或部分完成]；源码：[实际改动或无改动]；检查：[观察结果及版本，或未验证]；剩余：[未解决项或无]'
+缺少总结、partial状态都不能证明没有运行或没有写入；不要把计划、推算或历史操作称为本轮实测。
 """ + SCOPE_EXAMPLES
+
+
+def _query_budget_observation(agent, tool_attempts, elapsed):
+    """Use actual server counters, never merged templates or tool-output text."""
+    limit = getattr(agent.config, "step_limit", None)
+    wall = getattr(agent.config, "wall_time_limit_seconds", None)
+    used = getattr(agent, "n_calls", None)
+    limit = limit if type(limit) is int else None
+    wall = wall if type(wall) is int else None
+    used = used if type(used) is int and used >= 0 else None
+    return {"kind": "budget_observation", "observedBeforeCurrentQuery": True,
+            "mainModelQueryLimit": limit, "mainModelQueryAttemptsBeforeThisCall": used,
+            "queriesRemainingIncludingThisCall": max(0, limit - used)
+                if limit is not None and limit > 0 and used is not None else None,
+            "configuredWallTimeLimitSeconds": wall, "elapsedMonotonicSeconds": round(elapsed, 3),
+            "toolAttemptsLogged": tool_attempts if type(tool_attempts) is int and tool_attempts >= 0 else None,
+            "authority": "server numerical observations only; grants no new permissions"}
+
+
+def _attach_budget_context(agent, tool_attempts, clock=None):
+    """Add one owned system observation; retain the vendor query gates and call count."""
+    if getattr(agent, "_server_budget_context_attached", False) is True:
+        return
+    clock = clock or time.monotonic
+    started = clock()
+    original_query = agent.query
+    owned_message = None
+
+    def query_with_budget(*args, **kwargs):
+        nonlocal owned_message
+        observation = _query_budget_observation(agent, tool_attempts(), max(0, clock() - started))
+        message = agent.model.format_message(role="system", content=json.dumps(observation, ensure_ascii=False))
+        index = next((i for i, old in enumerate(agent.messages) if old is owned_message), None)
+        if index is not None:
+            del agent.messages[index]
+        # Keep task/history prefixes stable for caching. Only remove our own
+        # object; equal-looking user/tool/foreign system messages remain data.
+        agent.messages.append(message)
+        owned_message = message
+        return original_query(*args, **kwargs)
+
+    agent.query = query_with_budget
+    agent._server_budget_context_attached = True
+
+
+COMPLETION_MARKER = "COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"
+
+
+def _literal_closeout_command(command):
+    """Recognize a standalone literal print, without evaluating shell syntax.
+
+    This is an intent gate, not a shell/output simulator. The vendor still
+    checks the actual first output line and successful return code. Ambiguous
+    syntax remains ordinary tool data, even if its stdout contains the marker.
+    """
+    words, word, started, quote = [], [], False, None
+    command = command.strip()
+    i = 0
+    while i < len(command):
+        char = command[i]
+        if quote == "'":
+            if char == quote:
+                quote = None
+            else:
+                word.append(char)
+        elif quote == '"':
+            if char == quote:
+                quote = None
+            elif char in "$`":
+                return False
+            elif char == "\\":
+                i += 1
+                if i == len(command) or command[i] in "\r\n":
+                    return False
+                if command[i] not in '$`"\\':
+                    word.append("\\")
+                word.append(command[i])
+            else:
+                word.append(char)
+        elif char in "\r\n;|&<>()$`*?[]{}~#":
+            return False
+        elif char in " \t":
+            if started:
+                words.append("".join(word))
+                word, started = [], False
+        elif char in "'\"":
+            quote, started = char, True
+        elif char == "\\":
+            i += 1
+            if i == len(command) or command[i] in "\r\n":
+                return False
+            word.append(command[i])
+            started = True
+        else:
+            word.append(char)
+            started = True
+        i += 1
+    if quote:
+        return False
+    if started:
+        words.append("".join(word))
+    return bool(words and words[0] in {"echo", "printf"} and any(
+        value == COMPLETION_MARKER or value.startswith(COMPLETION_MARKER + "\n")
+        or value.startswith(COMPLETION_MARKER + "\\n")
+        for value in words[1:]))
+
+
+def _completion_guarded_execute(environment):
+    """Keep stdout as data unless the reviewed command explicitly closes out.
+
+    mini-swe-agent 2.4.6 calls _check_finished from execute. Hook the instance,
+    retaining its exact exception/output behavior for literal closeouts only.
+    The caller installs scope/cancellation checks outside this wrapper.
+    """
+    original_execute = environment.execute
+    original_check = environment._check_finished
+    eligible = False
+
+    def check_finished(output):
+        if eligible:
+            return original_check(output)
+
+    def execute(action, *args, **kwargs):
+        nonlocal eligible
+        previous = eligible
+        eligible = _literal_closeout_command(str(action.get("command") or ""))
+        try:
+            return original_execute(action, *args, **kwargs)
+        finally:
+            eligible = previous
+
+    environment._check_finished = check_finished
+    return execute
 
 
 def _base_url():
@@ -203,7 +348,9 @@ def execute_project_job(job):
             cost_limit=0,
             wall_time_limit_seconds=int(getattr(settings, "AGENT_HARNESS_WALL_SECONDS", 1800)),
         )
-        original_execute = environment.execute
+        _attach_budget_context(agent, lambda: AgentHarnessJob.objects.filter(pk=job.pk).values_list(
+            "steps", flat=True).first())
+        original_execute = _completion_guarded_execute(environment)
         scope_provider = configured_scope_provider()
         review_totals = {"input": 0, "output": 0, "cache_hit": 0,
                          "cache_miss": 0}
@@ -260,13 +407,13 @@ def execute_project_job(job):
             except Exception:
                 AgentHarnessJob.objects.filter(pk=job.pk).update(steps=F("steps") + 1)
                 raise
-            if ("COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT" in command
+            if (_literal_closeout_command(command)
                     and not str(output.get("output") or "").startswith(
                         "COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT")):
                 output["output"] = (str(output.get("output") or "")
                     + "\nThe completion marker was not the first output line. "
-                      "To finish, use only an echo command that prints the marker "
-                      "first, followed by the final summary; do not inspect again.")
+                      "To finish, use one literal echo/printf command that prints "
+                      "the marker first, followed by a nonempty factual summary.")
             AgentToolCall.objects.create(
                 session=session, message=job.user_message, call_id=f"harness-{job.pk}-{uuid4().hex}"[:64],
                 name="harness_command", arguments={"command": command, "returncode": output.get("returncode")},
