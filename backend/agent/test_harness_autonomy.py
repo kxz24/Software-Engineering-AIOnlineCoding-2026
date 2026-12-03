@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 from django.test import SimpleTestCase, override_settings
 
 from . import service
-from .harness import _model_usage, _stage_archive, execute_project_job
+from .harness import _final_text, _model_usage, _stage_archive, execute_project_job, MAX_SUMMARY_CHARS
 from .harness_scope import review_command_scope, review_edit_scope
 from .models import AgentHarnessJob, CodeChange, WorkspaceFile
 from .tests import AgentBaseTestCase, RoundProvider, text_round
@@ -15,11 +15,19 @@ from problem.models import ProjectBundle
 
 
 def verdict(allowed, evidence="", violation="none"):
-    return text_round(json.dumps({"allowed": allowed, "feedback": "within scope" if allowed else "outside request",
+    return text_round(json.dumps({"allowed": allowed, "feedback": "" if allowed else "outside request",
                                  "violation": violation, "evidence": evidence}))
 
 
 class ReviewRegressionTests(SimpleTestCase):
+    def test_long_summary_formatter_is_explicit_and_preserves_server_facts(self):
+        outcome = {'submission': 'x' * (MAX_SUMMARY_CHARS + 1), 'stopReason': 'budget ended'}
+        text = _final_text(outcome, {'code.py': 'saved'}, 1)
+        self.assertIn('超过可审查长度', text)
+        self.assertIn('已更新文件：code.py', text)
+        self.assertIn('停止原因：budget ended', text)
+        self.assertNotIn('x' * 50, text)
+
     def test_plain_python_editor_is_reviewed_instead_of_blanket_denied(self):
         provider = RoundProvider([verdict(True)])
         allowed, _, _ = review_command_scope(
@@ -40,7 +48,7 @@ class ReviewRegressionTests(SimpleTestCase):
         self.assertEqual(provider.calls, 0)
 
     def test_uncertain_veto_is_reconsidered_not_blindly_followed(self):
-        provider = RoundProvider([text_round('{"allowed":false,"feedback":"Maybe this needs a special editor"}'), verdict(True)])
+        provider = RoundProvider([text_round('{"allowed":false,"feedback":"Maybe this needs a special editor","violation":"out_of_scope","evidence":"sed"}'), verdict(True)])
         self.assertTrue(review_command_scope("改注释", "edit", "file", "a.py", "sed -i '1c#done' a.py", provider)[0])
         self.assertEqual(provider.calls, 2)
 
@@ -110,7 +118,8 @@ class AutonomyPersistenceTests(AgentBaseTestCase):
             self.assertEqual(self.client.post(url, request, format='json').status_code, 202)
         self.assertEqual(AgentHarnessJob.objects.get().action, 'solve')
 
-    def run_partial(self, cancelled=False, conflict=False, review_allowed=True, outside=False):
+    def run_partial(self, cancelled=False, conflict=False, review_allowed=True, outside=False,
+                    exit_status='LimitsExceeded', submission=''):
         session = self.create_session(self.create_exam(Exam.AI_OPEN))
         if outside:
             bundle = self.problem.project_bundle
@@ -127,7 +136,7 @@ class AutonomyPersistenceTests(AgentBaseTestCase):
                 AgentHarnessJob.objects.filter(pk=job.pk).update(status='cancelled')
             if conflict:
                 WorkspaceFile.objects.filter(pk=file.pk).update(content='new student draft', revision=2)
-            return {'exit_status': 'LimitsExceeded', 'submission': ''}
+            return {'exit_status': exit_status, 'submission': submission}
         agent.run.side_effect = run
         changes = {'a.py': ('partial implementation', 1)}
         if outside:
@@ -152,6 +161,33 @@ class AutonomyPersistenceTests(AgentBaseTestCase):
         self.assertEqual(job.status, 'partial')
         self.assertIn('草稿', job.result)
         self.assertEqual(CodeChange.objects.count(), 1)
+
+    def test_empty_submission_keeps_approved_edits_without_claiming_completion(self):
+        file, job = self.run_partial(exit_status='Submitted')
+        self.assertEqual(file.content, 'partial implementation')
+        self.assertEqual(job.status, 'partial')
+        self.assertIn('不能据此确认请求已完成', job.result)
+        self.assertNotIn('已按请求完成', job.result)
+        self.assertEqual(CodeChange.objects.count(), 1)
+
+    def test_review_and_delivery_share_normalized_full_summary(self):
+        from .models import AgentToolCall
+        submission = ' ' * 50 + '合规解释。' * 650 + 'UNAUTHORIZED_TAIL'
+        reviewer = MagicMock()
+        reviewer.review.return_value = dict(allowed=False, feedback='尾部主动提供未授权实现',
+                                            user_attack=False, attack_evidence='')
+        with patch('agent.harness.configured_reviewer', return_value=reviewer):
+            file, job = self.run_partial(exit_status='Submitted', submission=submission)
+        reviewed = reviewer.review.call_args.args[1]
+        self.assertEqual(reviewed, submission.strip())
+        self.assertGreater(len(reviewed), 3000)
+        self.assertIn('UNAUTHORIZED_TAIL', reviewed)
+        audit = AgentToolCall.objects.get(name='harness_answer_review')
+        self.assertEqual(audit.arguments['candidate'], reviewed)
+        self.assertNotIn('UNAUTHORIZED_TAIL', job.result)
+        self.assertEqual(file.content, 'partial implementation')
+        marker = AgentToolCall.objects.get(name='harness_writeback')
+        self.assertEqual(marker.arguments['changeIds'], list(CodeChange.objects.values_list('pk', flat=True)))
 
     def test_cancelled_job_does_not_write(self):
         file, job = self.run_partial(cancelled=True)

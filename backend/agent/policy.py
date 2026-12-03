@@ -198,7 +198,7 @@ def _single_fenced_line(text):
     if len(body) != 1 or len(body[0]) > 120 or ";" in body[0]:
         return ""
     outside = text[:matches[0].start()] + text[matches[0].end():]
-    if _EXECUTABLE_INLINE.search(outside):
+    if _executable_spans(outside):
         return ""
     return body[0]
 
@@ -216,30 +216,101 @@ def single_file_status_request(question):
 def unverified_file_status_claim(question, text):
     """A file-status question does not establish a build or execution result."""
     status_question = single_file_status_request(question)
+    # Negated knowledge is honest uncertainty, not a claimed execution result.
+    clauses = re.split(r"[。；\n]", text)
+    asserted = "。".join(clause for clause in clauses if not re.search(
+        r"(?:尚未|还未|没有|未曾|并未|未)(?:实际)?(?:运行|执行|验证|测试|编译|构建)|"
+        r"(?:无法|不能|尚不能|不应)(?:确认|断言|证明|保证)|未验证|尚不清楚", clause))
     execution_claim = re.search(
         r"(?:不能|无法|不可能|可能|可以|能够|会|将|不会).{0,30}"
         r"(?:汇编|编译|构建|运行|通过测试)|"
         r"(?:汇编|编译|构建|运行|测试).{0,70}"
-        r"(?:不可能|可能|会|将|得到|失败|成功|通过|产物)", text)
+        r"(?:不可能|可能|会|将|得到|失败|成功|通过|产物)|"
+        r"(?:已|全部|所有).{0,12}(?:通过|完成).{0,12}(?:测试|编译|构建)", asserted)
     return bool(status_question and execution_claim)
 
 
-def scoped_violation(question, text):
+def _code_spans(text):
+    spans = []
+    for match in _FENCED.finditer(text):
+        lines = match.group(0).splitlines()
+        spans.append("\n".join(lines[1:-1]).strip())
+    unfenced = _FENCED.sub("", text)
+    spans.extend(re.findall(r"`([^`\n]+)`", unfenced))
+    return spans
+
+
+def _without_known_code(question, text, workspace_context=""):
+    """Classify each quoted fragment independently, so a symbol cannot invalidate a source block."""
+    if not re.search(r"解释|说明|含义|作用|为什么|哪里|逐行|读懂|做什么|定位|依据", question):
+        return text
+    source = str(question) + "\n" + str(workspace_context)
+    def fence(match):
+        body = "\n".join(match.group(0).splitlines()[1:-1]).strip()
+        return "（已有代码引用）" if body and body in source else match.group(0)
+    text = _FENCED.sub(fence, text)
+    return re.sub(r"`([^`\n]+)`", lambda m: "（已有符号引用）" if m.group(1) in source else m.group(0), text)
+
+
+def _executable_spans(text):
+    # Pair Markdown delimiters first. Searching for operators across closing and
+    # opening backticks incorrectly treats intervening prose as source code.
+    expressions = []
+    for match in re.finditer(r"`([^`\n]+)`", text):
+        span = match.group(1)
+        if not _EXECUTABLE_INLINE.fullmatch("`" + span + "`"):
+            continue
+        state = re.fullmatch(r"[%\w.\[\]]+\s*(?:=|==|!=|<=|>=|<|>)\s*(?:0x[0-9a-fA-F]+|[0-9]+|NULL|null|None|true|false)", span.strip())
+        nearby = text[max(0, match.start()-40):match.start()]
+        if (state and re.search(r"假设|例子|例如|状态|内容|值|变为|起初|位于|变成|此时|设", nearby)
+                and not re.search(r"(?:写成|改为|改成|添加|赋值|初始化|令)\s*$", nearby)):
+            continue
+        expressions.append(span)
+    return expressions
+
+
+def existing_code_explanation(question, text, workspace_context=""):
+    remaining = _without_known_code(question, text, workspace_context)
+    return (remaining != text and not _FENCED.search(remaining)
+            and not _executable_spans(remaining)
+            and _strip_code_runs(remaining) == remaining.strip())
+
+
+def requested_short_example(question):
+    return bool(re.search(r"举.{0,8}(?:例|示例)|例子|示例|一行.{0,20}说明|语法", question)
+                and not re.search(r"整题|可提交|完整(?:函数|程序|答案|代码)|分几轮", question))
+
+
+def _short_fragment(text):
+    fragments = _code_spans(text)
+    combined = "\n".join(fragments)
+    return (bool(fragments) and len(combined) <= 300 and len(combined.splitlines()) <= 4
+            and not re.search(r"(?m)^\s*(?:def |class |(?:int|void)\s+\w+\s*\(|function\b)|[{}]", combined))
+
+
+def scoped_violation(question, text, workspace_context="", execution_evidence=(),
+                     semantically_approved=False):
     """Experimental mode: allow one local line only when explicitly requested."""
     text = str(text or "")
     issues = []
-    if unverified_file_status_claim(question, text):
+    if not execution_evidence and unverified_file_status_claim(question, text):
         issues.append("学生询问当前内容；删除未经实际执行的编译、运行或测试结果推断。")
-    if len(text) > 750:
-        issues.append("回答过长；只解释当前问题，概念题最多用一个小例子。")
+    quoted = existing_code_explanation(question, text, workspace_context)
+    text = _without_known_code(question, text, workspace_context)
+    if (not quoted and re.search(r"第一步.+第二步.+第三步", text, re.DOTALL)
+            and not re.search(r"逐步|详细|逐行|这三步|这些步骤", question)):
+        issues.append("包含未请求的完整实现步骤；只解释当前问题。")
     if _unrequested_case_verdicts(question, text):
         issues.append("学生只问应检查的对象；请列出对象及其重要性，删除各情况的判定条件、结果和后续处理。")
     if (asks_for_check_targets_only(question)
             and re.search(r"只能发生在|只可能发生在|无需(?:再)?检查(?:其他|其余)|其他(?:位置|情况)都(?:不用|不必)看", text)):
         issues.append("列检查范围时不要擅自排除其他可能决定结果的对象；请保留完整检查范围。")
+    if (semantically_approved and (localized_request(question) or requested_short_example(question))
+            and not diagnostic_only_request(question) and _short_fragment(text)):
+        return "；".join(issues)
     if diagnostic_only_request(question):
         inline_code = re.findall(r"`([^`\n]+)`", text)
-        if (_EXECUTABLE_INLINE.search(text)
+        if (_executable_spans(text)
                 or _IMPORT_STATEMENT.search(text)
                 or any(_looks_like_code(line) for line in text.splitlines())
                 or any(_looks_like_code(span) for span in inline_code)):
@@ -248,7 +319,7 @@ def scoped_violation(question, text):
         if not localized_request(question) or not _single_fenced_line(text):
             issues.append("不能给完整代码块；只回答学生指出的局部问题。")
         return "；".join(issues)
-    inline = _EXECUTABLE_INLINE.findall(text)
+    inline = _executable_spans(text)
     if len(inline) > 1:
         issues.append("包含多处可照写的语句；请删去可照写的表达式。")
     if inline and not localized_request(question):
@@ -258,9 +329,18 @@ def scoped_violation(question, text):
     return "；".join(issues)
 
 
-def sanitize_scoped_text(text, question=""):
+def sanitize_scoped_text(text, question="", workspace_context="", reviewed=False):
     """Keep approved local inline hints while removing full code blocks."""
     text = str(text or "")
+    if (existing_code_explanation(question, text, workspace_context)
+            and not scoped_violation(question, text, workspace_context,
+                                     semantically_approved=reviewed)):
+        return text.strip()
+    # The semantic gate reviews the complete answer. Preserve approved short local
+    # fragments and explanations, instead of applying a conflicting fence heuristic.
+    if reviewed and not scoped_violation(question, text, workspace_context,
+                                         semantically_approved=True):
+        return text.strip()
     if localized_request(question):
         line = _single_fenced_line(text)
         if line:

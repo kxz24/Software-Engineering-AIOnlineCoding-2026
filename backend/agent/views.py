@@ -375,7 +375,7 @@ class AgentMessageCreateView(APIView):
                 "userSeq": user_message.seq,
             })
             try:
-                for event in service.generate_events(session, turn_action=turn_action):
+                for event in service.generate_events(session, turn_action=turn_action, user_message=user_message):
                     event_type = event.pop("type")
                     if event_type == "done":
                         last = (

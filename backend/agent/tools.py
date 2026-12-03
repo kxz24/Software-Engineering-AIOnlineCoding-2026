@@ -9,6 +9,7 @@ import json
 import logging
 import time
 import uuid
+from django.db import transaction
 
 from .levels import can_edit_code, tools_for_level
 from .models import AgentToolCall, CodeChange, WorkspaceFile
@@ -346,6 +347,7 @@ def _execute_run_sample_tests(ctx, arguments):
     })
 
 
+@transaction.atomic
 def _execute_write_file(ctx, arguments):
     """三级会话专用：写入工作区并记录 CodeChange。"""
     session = ctx.session
@@ -367,12 +369,12 @@ def _execute_write_file(ctx, arguments):
         except (TypeError, ValueError):
             return _tool_error("expected_revision 必须是整数")
 
-    file = WorkspaceFile.objects.filter(
+    file = WorkspaceFile.objects.select_for_update().filter(
         exam=session.exam, student=session.student, problem=session.problem, path=path
     ).first()
     before = file.content if file else ""
     revision_before = file.revision if file else 0
-    if expected is not None and file is not None and int(expected) != revision_before:
+    if expected is not None and int(expected) != revision_before:
         return _tool_error(
             f"文件已被修改（当前版本 {revision_before}），请重新读取后再写入"
         )
