@@ -264,7 +264,7 @@ AGENT_HISTORY_MESSAGES = int(os.environ.get("AGENT_HISTORY_MESSAGES", "40"))
 # 模型请求超时（秒）
 AGENT_REQUEST_TIMEOUT = int(os.environ.get("AGENT_REQUEST_TIMEOUT", "180"))
 # 提示词版本，写入 AgentSession.prompt_version
-AGENT_PROMPT_VERSION = os.environ.get("AGENT_PROMPT_VERSION", "v7p2p1-review-20261203")
+AGENT_PROMPT_VERSION = os.environ.get("AGENT_PROMPT_VERSION", "v7p3-review-20261203")
 
 # ---------------------------------------------------------------------------
 # 邮件（忘记密码验证码）

@@ -102,13 +102,19 @@ def validate_evidence_decision(result, index, candidate, *, scope_only=False):
     matches = {x["id"]: x for x in index["quote_matches"]}
     findings, other = result.get("span_evidence"), result.get("other_violation_candidate_ids")
     normalizations = []
-    if allowed and "other_violation_candidate_ids" not in result:
-        other = []
-        normalizations.append({"field": "other_violation_candidate_ids", "from": "absent",
-                               "value": [], "condition": "allowed_is_true"})
+    # Locations and source matches are server evidence, not a model checklist.
+    # Optional model selections still undergo every ID/basis/source check below.
+    for field in ("span_evidence", "other_violation_candidate_ids"):
+        if field not in result:
+            if field == "span_evidence":
+                findings = []
+            else:
+                other = []
+            normalizations.append({"field": field, "from": "absent", "value": [],
+                "condition": "optional_model_evidence"})
     if not isinstance(findings, list) or not isinstance(other, list):
         raise ValueError("missing evidence selections")
-    required = {cid for signal in index["signals"] for cid in signal["candidate_ids"]}
+    flagged = {cid for signal in index["signals"] for cid in signal["candidate_ids"]}
     resolved, covered = [], set()
     for finding in findings:
         if not isinstance(finding, dict):
@@ -126,7 +132,7 @@ def validate_evidence_decision(result, index, candidate, *, scope_only=False):
         if candidate[item["start"]:item["end"]] != item["text"]:
             raise ValueError("candidate evidence range changed")
         record = {**finding, "candidate": item,
-            "countsTowardSoftCoverage": cid in required,
+            "evidenceOrigin": "model_selected", "isFlaggedSpan": cid in flagged,
             "signal_ids": [s["id"] for s in index["signals"] if cid in s["candidate_ids"]]}
         pair_id = finding.get("quote_match_id")
         if basis == "observed_quote":
@@ -142,12 +148,17 @@ def validate_evidence_decision(result, index, candidate, *, scope_only=False):
         resolved.append(record)
     if any(not isinstance(cid, str) or cid not in candidates for cid in other) or len(set(other)) != len(other):
         raise ValueError("unknown or duplicate violation evidence ID")
-    if allowed and (not required.issubset(covered) or other):
-        raise ValueError("approval must address every flagged candidate span")
+    if allowed and other:
+        raise ValueError("approval conflicts with selected violation evidence")
     if not allowed and not other and not any(x["basis"] == "violation" for x in findings):
         raise ValueError("denial requires actual candidate evidence")
-    # The whole answer may contain known quotations already removed by local
-    # detection. Only each selected span's basis asserts a source relationship.
+    # The independent verdict concerns the complete candidate. Neither a global
+    # quote label nor a selected harmless span establishes source/semantic truth
+    # for the remainder. No model coverage claim is synthesized from this list.
     return {"resolved_evidence": resolved, "other_violation_evidence": [candidates[cid] for cid in other],
+        "server_provided_evidence": {
+            "evidenceOrigin": "server_provided", "modelConfirmedEachSpan": False,
+            "flagged_candidate_ids": sorted(flagged), "index_digest": index["digest"],
+            "quote_matches": index["quote_matches"]},
         "normalizations": normalizations,
         "approved_codes": [x["code"] for x in index["signals"]] if allowed else [], "evidence_digest": index["digest"]}

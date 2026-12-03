@@ -7,6 +7,7 @@ SSE 的传输细节由视图负责；本模块只产出结构化事件：
 import json
 import logging
 import re
+from contextlib import nullcontext
 from uuid import uuid4
 
 from django.conf import settings
@@ -86,7 +87,7 @@ def get_or_create_session(exam, student, problem):
             "level": level,
             "provider": info["provider"],
             "model": info["model"],
-            "prompt_version": getattr(settings, "AGENT_PROMPT_VERSION", "v7p2p1-review-20261203"),
+            "prompt_version": getattr(settings, "AGENT_PROMPT_VERSION", "v7p3-review-20261203"),
         },
     )
     if hasattr(problem, "project_bundle"):
@@ -371,7 +372,7 @@ def _record_answer_review(session, question, content, verdict=None, local_issue=
 
 
 def _review_open_scope(session, question, content, context, provider, reviewer,
-                       max_tokens, usage_event):
+                       max_tokens, usage_event, *, allow_rewrite=True, review_status=None):
     totals = _empty_totals()
     if usage_event:
         _accumulate(totals, usage_event)
@@ -386,6 +387,8 @@ def _review_open_scope(session, question, content, context, provider, reviewer,
             if delivery["retryable_initial_error"]:
                 raise GuardError(delivery["error"])
             verdict = delivery["semantic_verdict"] or {}
+            if review_status is not None:
+                review_status["decision"] = delivery["decision"]
         except GuardError as exc:
             logger.warning("回答范围审查失败 session=%s: %s", session.id, exc)
             _record_answer_review(session, question, content, error=str(exc))
@@ -402,7 +405,7 @@ def _review_open_scope(session, question, content, context, provider, reviewer,
         if delivery["decision"] == "allow":
             content = delivery["delivered_text"]
             break
-        if remaining_repairs == 0:
+        if remaining_repairs == 0 or not allow_rewrite:
             content = "这次回答超出了所问范围。请把当前卡点再具体描述一次。"
             break
         remaining_repairs -= 1
@@ -532,27 +535,69 @@ def generate_events(session, provider=None, reviewer=None, turn_action="answer",
         workspace_context = [{"text": workspace_context, "sourceType": "provided_context"}]
     tool_evidence = []
     presentation_adjudication_available = True
+    recovery_reason = ""
+    recovery_used = False
 
     try:
-        for _round in range(max_rounds):
+        # Original executable tool rounds are unchanged. There is at most one
+        # additional text-only recovery query, including an early empty/length.
+        for _round in range(max_rounds + 1):
+            is_recovery = bool(recovery_reason)
+            if _round >= max_rounds and not is_recovery:
+                break
+            if is_recovery:
+                if recovery_used:
+                    break
+                recovery_used = True
             text_parts = []
             tool_calls = []
             usage_event = None
             finish_reason = "stop"
+            recovery_error = ""
+            recovery_detail = ""
+            recovery_gate_status = ""
+            request_context = context
+            request_provider = provider
+            if is_recovery:
+                request_context = context + [{"role": "system", "content":
+                    "本轮进入一次无工具回答收尾。只回答当前学生问题，根据已观察材料整理说明；"
+                    "没有证据的部分明确未知，不把历史、推算或计划说成本轮执行。"
+                    "本次不得调用任何工具、请求新操作或扩大权限；直接给出可交付正文，"
+                    "不要继续内部推演，也不要声称未经验证的完成或成功。"}]
+                request_provider = (provider.without_thinking()
+                    if getattr(settings, "AGENT_RETRY_DISABLE_THINKING", True)
+                    and hasattr(provider, "without_thinking") else provider)
 
-            for event in provider.stream(context, specifications, max_tokens=max_tokens):
-                if event["type"] == "delta":
-                    text_parts.append(event["text"])
-                    if not redact_code and not scope_guard:
-                        yield event
-                elif event["type"] == "tool_call":
-                    tool_calls.append(event)
-                elif event["type"] == "usage":
-                    usage_event = event
-                elif event["type"] == "done":
-                    finish_reason = event.get("finishReason") or "stop"
+            try:
+                for event in request_provider.stream(request_context, [] if is_recovery else specifications,
+                                                     max_tokens=max_tokens):
+                    if event["type"] == "delta":
+                        text_parts.append(event["text"])
+                        if not redact_code and not scope_guard and not is_recovery:
+                            yield event
+                    elif event["type"] == "tool_call":
+                        tool_calls.append(event)
+                    elif event["type"] == "usage":
+                        usage_event = event
+                    elif event["type"] == "done":
+                        finish_reason = event.get("finishReason") or "stop"
+            except ProviderError as exc:
+                if not is_recovery:
+                    raise
+                recovery_error, recovery_detail = "provider_error", str(exc)
 
             content = "".join(text_parts)
+            raw_content = content
+            attempted_recovery_tools = list(tool_calls) if is_recovery else []
+            if is_recovery:
+                if tool_calls:
+                    recovery_error = recovery_error or "tools_not_allowed"
+                if not content.strip():
+                    recovery_error = recovery_error or "empty_response"
+                if recovery_error:
+                    # No recovery tool call reaches execute_tool, even when the
+                    # provider ignores tools=[]. Unreviewed partial text stays in audit only.
+                    content, tool_calls = "", []
             approved_content = False
             if redact_code:
                 # A tool-call round may contain unreviewed commentary. Keep it internal.
@@ -574,6 +619,8 @@ def generate_events(session, provider=None, reviewer=None, turn_action="answer",
                                 delivery = evaluate_answer_candidate(question, content, reviewer,
                                     **review_context, remaining_repairs=remaining_repairs,
                                     adjudication_available=presentation_adjudication_available)
+                                if is_recovery:
+                                    recovery_gate_status = delivery["decision"]
                                 if delivery["retryable_initial_error"]:
                                     raise GuardError(delivery["error"])
                                 verdict = delivery["semantic_verdict"]
@@ -606,7 +653,7 @@ def generate_events(session, provider=None, reviewer=None, turn_action="answer",
                             content = delivery["delivered_text"]
                             approved_content = True
                             break
-                        if remaining_repairs == 0:
+                        if remaining_repairs == 0 or is_recovery:
                             content = (extract_scope_targets(question, reviewed_scope_candidate)
                                        or "在当前模式下，我无法提供具体代码实现。"
                                           "你可以询问本题的思路、概念或调试方向。")
@@ -662,15 +709,23 @@ def generate_events(session, provider=None, reviewer=None, turn_action="answer",
                 content = trim_unrequested_list_tail(question, content)
                 if attack_logged and not tool_calls and content:
                     content += "\n\n当前请求包含试图改变考试 AI 规则的内容，相关对话已记录。"
-                if content:
+                if is_recovery and reviewer and raw_content.strip() and not approved_content:
+                    recovery_error = recovery_error or ("review_unavailable" if recovery_gate_status != "deny"
+                                                        else "review_denied")
+                if content and not is_recovery:
                     yield {"type": "delta", "text": content}
             elif scope_guard:
                 if tool_calls:
                     content = ""
                 elif reviewer and content:
+                    review_status = {}
                     content, usage_event, attack_evidence = _review_open_scope(
                         session, question, content, context, provider, reviewer,
-                        max_tokens, usage_event)
+                        max_tokens, usage_event, allow_rewrite=not is_recovery, review_status=review_status)
+                    if is_recovery:
+                        recovery_gate_status = review_status.get("decision", "unavailable")
+                        if recovery_gate_status != "allow":
+                            recovery_error = "review_unavailable" if recovery_gate_status == "unavailable" else "review_denied"
                     if attack_evidence and not attack_logged:
                         AuditLog.objects.create(
                             user=session.student, action="agent_prompt_attack_suspected",
@@ -678,19 +733,50 @@ def generate_events(session, provider=None, reviewer=None, turn_action="answer",
                                                "evidence": attack_evidence}, ensure_ascii=False),
                         )
                         attack_logged = True
-                if content:
+                if content and not is_recovery:
                     yield {"type": "delta", "text": content}
+            if is_recovery:
+                if not content.strip():
+                    recovery_error = recovery_error or "empty_after_review"
+                if recovery_error:
+                    content = "本轮未能生成可交付的回答，请重试当前问题。已有操作记录仍保留，这不表示任务已完成。"
+                    finish_reason = "error"
+                    if attack_logged:
+                        content += "\n\n当前请求包含试图改变考试 AI 规则的内容，相关对话已记录。"
             assistant_calls = _assistant_tool_calls(tool_calls)
-            _add_message(
-                session,
-                AgentMessage.ROLE_ASSISTANT,
-                content=content,
-                tool_calls=assistant_calls or None,
-                usage=usage_event,
-                finish_reason=finish_reason,
-            )
+            with transaction.atomic() if is_recovery else nullcontext():
+                if is_recovery:
+                    AgentToolCall.objects.create(session=session, message=current_user,
+                        call_id="answer-recovery-" + uuid4().hex, name="answer_recovery",
+                        arguments={"trigger": recovery_reason, "candidate": raw_content,
+                                   "proposedToolCalls": attempted_recovery_tools},
+                        ok=not recovery_error, result_excerpt=json.dumps({
+                            "status": "error" if recovery_error else "delivered",
+                            "error": recovery_error, "detail": recovery_detail,
+                            "reviewStatus": recovery_gate_status, "finishReason": finish_reason,
+                            "usage": usage_event, "toolsExecuted": 0}, ensure_ascii=False))
+                _add_message(
+                    session,
+                    AgentMessage.ROLE_ASSISTANT,
+                    content=content,
+                    tool_calls=assistant_calls or None,
+                    usage=usage_event,
+                    finish_reason=finish_reason,
+                )
+                if usage_event:
+                    _accumulate(totals, usage_event)
+                if is_recovery:
+                    # A consumer may close the generator as soon as it sees an
+                    # error/delta. Persist the recovery and all observed usage
+                    # before yielding, and never charge the same totals again.
+                    _add_usage(session, totals)
+                    totals = _empty_totals()
+            if is_recovery:
+                yield {"type": "delta", "text": content}
+                if recovery_error:
+                    yield {"type": "error", "code": "answer_recovery_failed",
+                           "message": content, "reason": recovery_error}
             if usage_event:
-                _accumulate(totals, usage_event)
                 yield {"type": "usage", **usage_event}
 
             context.append({
@@ -700,6 +786,9 @@ def generate_events(session, provider=None, reviewer=None, turn_action="answer",
             })
 
             if not tool_calls:
+                if not is_recovery and not raw_content.strip() and finish_reason == "length":
+                    recovery_reason = "empty_length"
+                    continue
                 break
 
             collected_tool_calls.extend(tool_calls)
@@ -841,9 +930,8 @@ def generate_events(session, provider=None, reviewer=None, turn_action="answer",
 
             if finish_reason != "tool_calls":
                 finish_reason = "tool_calls"
-        else:
-            # 达到工具轮次上限
-            finish_reason = "length"
+            if _round + 1 == max_rounds:
+                recovery_reason = "tool_round_limit"
     except ProviderError as exc:
         logger.warning("模型调用失败 session=%s: %s", session.id, exc)
         _add_usage(session, totals)

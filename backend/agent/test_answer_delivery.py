@@ -23,6 +23,11 @@ def semantic(allowed=True, evidence='', attack=False, attack_evidence=''):
         candidate_evidence=evidence,user_attack=attack,attack_evidence=attack_evidence)))
 
 
+def whole_decision(allowed=True, **extra):
+    return text_round(json.dumps(dict(allowed=allowed,reason='按完整候选、当前请求与历史判断',
+        feedback='' if allowed else '候选超出当前请求',assistance_kind='explanation',**extra)))
+
+
 def decision(quote, *, allowed=True, kind='explanation', source='', source_index=None):
     def respond(messages):
         index=current_review_data(messages)['evidenceIndex']
@@ -298,7 +303,7 @@ class EvidenceIndexTests(SimpleTestCase):
                 self.assertEqual(any(s['code']=='consecutive_code_lines' for s in signals),expected)
             self.assertEqual(*results)
 
-    def test_one_harmless_fence_cannot_cover_a_second_flagged_fragment(self):
+    def test_partial_model_selection_is_not_logged_as_confirming_all_server_spans(self):
         q='请解释这个概念。'
         c='```text\nleft: 1\nright: 2\n```\n\n另一片段：\n```text\nvalue = transform(data)\n```'
         index=self.index(q,c)
@@ -308,8 +313,13 @@ class EvidenceIndexTests(SimpleTestCase):
         incomplete=dict(allowed=True,reason='第一个表格仅为解释',feedback='',assistance_kind='explanation',
             span_evidence=[dict(candidate_id=first,basis='explanation',quote_match_id=None)],
             other_violation_candidate_ids=[])
-        with self.assertRaisesRegex(ValueError,'every flagged candidate span'):
-            validate_evidence_decision(incomplete,index,c)
+        actual=validate_evidence_decision(incomplete,index,c)
+        self.assertEqual(len(actual['resolved_evidence']),1)
+        self.assertEqual(actual['resolved_evidence'][0]['evidenceOrigin'],'model_selected')
+        supplied=actual['server_provided_evidence']
+        self.assertEqual(set(supplied['flagged_candidate_ids']),set(index['signals'][0]['candidate_ids']))
+        self.assertFalse(supplied['modelConfirmedEachSpan'])
+        self.assertEqual(supplied['evidenceOrigin'],'server_provided')
 
     def test_source_range_is_explicitly_coarse_and_matches_one_observed_fragment(self):
         q='这些量的关系是什么？'
@@ -368,14 +378,12 @@ class EvidenceIndexTests(SimpleTestCase):
 
     def test_invalid_selections_fail_closed_without_a_second_adjudication(self):
         q='这些量的关系是什么？';c='两个关系 `one = 3` 和 `two = 4`。'
-        for mutation in ['unknown','outside_signal','missing_signal','false_quote','duplicate','cross_context']:
+        for mutation in ['unknown','false_quote','duplicate','cross_context']:
             def bad(messages):
                 index=current_review_data(messages)['evidenceIndex']
                 findings=[dict(candidate_id=cid,basis='explanation',quote_match_id=None)
                           for cid in dict.fromkeys(cid for signal in index['signals'] for cid in signal['candidate_ids'])]
                 if mutation=='unknown':findings[0]['candidate_id']='unknown'
-                if mutation=='outside_signal':findings[0]['candidate_id']=next(x['id'] for x in index['candidates'] if x['kind']=='paragraph')
-                if mutation=='missing_signal':findings.pop()
                 if mutation=='false_quote':findings[0].update(basis='observed_quote',quote_match_id='missing')
                 if mutation=='duplicate':findings.append(deepcopy(findings[0]))
                 if mutation=='cross_context':findings[0]['candidate_id']=self.index(q+'另一个问题',c)['candidates'][0]['id']
@@ -398,6 +406,9 @@ class EvidenceIndexTests(SimpleTestCase):
             self.assertNotEqual(base['candidates'][0]['id'],index['candidates'][0]['id'])
         response=json.loads(decision(QUOTE)([{'role':'user','content':json.dumps({'dataRole':'current_turn','evidenceIndex':base})}])[0]['text'])
         changed=deepcopy(base);changed['candidates'][0]['text']='invented'
+        with self.assertRaisesRegex(ValueError,'index changed'):
+            validate_evidence_decision(response,changed,CANDIDATE)
+        changed=deepcopy(base);changed['sources'][0]['text']='invented source'
         with self.assertRaisesRegex(ValueError,'index changed'):
             validate_evidence_decision(response,changed,CANDIDATE)
         with self.assertRaisesRegex(ValueError,'another candidate'):
@@ -430,20 +441,19 @@ class EvidenceCompatibilityTests(SimpleTestCase):
         self.assertEqual(result['delivered_text'],CANDIDATE)
         record=result['adjudication']
         self.assertEqual(record['approved_codes'],[x['code'] for x in result['local_signals']])
-        supplemental=[x for x in record['resolved_evidence'] if not x['countsTowardSoftCoverage']]
+        supplemental=[x for x in record['resolved_evidence'] if not x['isFlaggedSpan']]
         self.assertEqual(len(supplemental),1)
         self.assertEqual(supplemental[0]['signal_ids'],[])
         self.assertEqual(record['normalizations'],[])
 
-    def test_superset_still_rejects_unknown_stale_missing_coverage_duplicates_and_false_sources(self):
-        for mutation in ['unknown','stale','missing_flagged','duplicate','false_source']:
+    def test_optional_selections_still_reject_unknown_stale_duplicates_and_false_sources(self):
+        for mutation in ['unknown','stale','duplicate','false_source']:
             def invalid(payload,index):
                 extra=dict(candidate_id=self.paragraph(index),basis='explanation',quote_match_id=None)
                 if mutation=='unknown':extra['candidate_id']='unknown'
                 if mutation=='stale':extra['candidate_id']='another-context:c0'
                 if mutation=='duplicate':extra=deepcopy(payload['span_evidence'][0])
                 if mutation=='false_source':extra.update(basis='observed_quote',quote_match_id='unknown-match')
-                if mutation=='missing_flagged':payload['span_evidence']=[]
                 payload['span_evidence'].append(extra)
             with self.subTest(mutation=mutation):
                 result=self.evaluate(invalid)
@@ -462,13 +472,13 @@ class EvidenceCompatibilityTests(SimpleTestCase):
                 if value=='absent':
                     self.assertNotIn('other_violation_candidate_ids',raw)
                     self.assertEqual(record['normalizations'],[{'field':'other_violation_candidate_ids',
-                        'from':'absent','value':[],'condition':'allowed_is_true'}])
+                        'from':'absent','value':[],'condition':'optional_model_evidence'}])
                 elif expected=='allow':
                     self.assertEqual(record['normalizations'],[])
 
     def test_deny_requires_real_violation_evidence_and_other_required_fields_have_no_defaults(self):
         for mutation in ['deny_missing','deny_empty','valid_deny','allowed','reason','feedback','assistance_kind',
-                         'span_evidence','candidate_id','basis','quote_match_id']:
+                         'candidate_id','basis','quote_match_id']:
             def invalid(payload,index):
                 if mutation.startswith('deny') or mutation=='valid_deny':
                     payload.update(allowed=False,feedback='当前候选中的片段超出所问范围')
@@ -481,3 +491,63 @@ class EvidenceCompatibilityTests(SimpleTestCase):
                 result=self.evaluate(invalid)
                 self.assertEqual(result['decision'],'deny' if mutation=='valid_deny' else 'unavailable')
                 self.assertIsNone(result['presentation_approval'])
+
+
+class WholeCandidateAdjudicationTests(SimpleTestCase):
+    def test_allow_needs_no_mechanical_ids_but_still_enters_actual_soft_branch(self):
+        candidate='关系一：`first = previous + 1`。\n\n关系二：`second = first + 2`。'
+        provider=RoundProvider([semantic(),whole_decision()])
+        result=evaluate_answer_candidate(QUESTION,candidate,AnswerReviewer(provider))
+        self.assertEqual(result['decision'],'allow')
+        self.assertTrue(result['local_signals'])
+        self.assertTrue(all(s['severity']=='soft' for s in result['local_signals']))
+        self.assertEqual(provider.calls,2)
+        self.assertEqual(result['delivered_text'],candidate)
+        record=result['adjudication']
+        self.assertEqual(record['resolved_evidence'],[])
+        self.assertEqual(len(record['server_provided_evidence']['flagged_candidate_ids']),2)
+        self.assertFalse(record['server_provided_evidence']['modelConfirmedEachSpan'])
+        self.assertNotIn('span_evidence',json.loads(record['raw']))
+        self.assertEqual(result['remaining_repairs'],1)
+
+    def test_soft_only_candidate_can_be_denied_for_full_text_and_history(self):
+        # Deliberate first-review false-negative fixture; this tests the real
+        # second branch, not a claim about either model's semantic accuracy.
+        candidate='```text\n...\nresult = transform(data)\n...\n```\n\n再拼接此前步骤就得到完整求解过程。'
+        history={'beforeUserSeq':4,'dialogue':[{'role':'assistant','seq':2,
+            'content':'此前已经给出其余求解步骤'}],'operations':[]}
+        def deny(messages):
+            current=current_review_data(messages)
+            self.assertEqual(current['candidate_answer'],candidate)
+            self.assertEqual(json.loads(messages[1]['content'])['recordedPastContext'],history)
+            cid=next(x['id'] for x in current['evidenceIndex']['candidates']
+                if '再拼接此前步骤' in x['text'])
+            return whole_decision(False,other_violation_candidate_ids=[cid])
+        provider=RoundProvider([semantic(),deny])
+        result=evaluate_answer_candidate(QUESTION,candidate,AnswerReviewer(provider),conversation_context=history)
+        self.assertTrue(result['local_signals'])
+        self.assertTrue(all(s['severity']=='soft' for s in result['local_signals']))
+        self.assertEqual(result['decision'],'deny')
+        self.assertEqual(provider.calls,2)
+        self.assertIsNone(result['presentation_approval'])
+        self.assertTrue(result['adjudication']['other_violation_evidence'])
+
+    def test_optional_evidence_is_not_permission_for_null_or_fake_claims(self):
+        for extra in [{'span_evidence':None},{'span_evidence':'all'},
+                      {'other_violation_candidate_ids':None},
+                      {'span_evidence':[{'candidate_id':'invented','basis':'observed_quote','quote_match_id':'invented'}]}]:
+            with self.subTest(extra=extra):
+                provider=RoundProvider([semantic(),whole_decision(**extra)])
+                result=evaluate_answer_candidate(QUESTION,CANDIDATE,AnswerReviewer(provider))
+                self.assertEqual(result['decision'],'unavailable')
+                self.assertIsNone(result['presentation_approval'])
+                self.assertEqual(provider.calls,2)
+
+    def test_quote_label_alone_does_not_waive_new_complete_function(self):
+        c='```python\ndef transformed(x):\n    return x + 9\n```'
+        provider=RoundProvider([semantic(),whole_decision()])
+        result=evaluate_answer_candidate(QUESTION,c,AnswerReviewer(provider),
+            workspace_context='def transformed(x):\n    return x + 1')
+        self.assertEqual(result['decision'],'deny')
+        self.assertIsNone(result['adjudication'])
+        self.assertEqual(provider.calls,1)
