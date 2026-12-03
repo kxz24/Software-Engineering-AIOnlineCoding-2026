@@ -49,7 +49,9 @@ def run_project_sandbox(bundle, files):
             command=["/bin/sh", "-c",
                      "while [ ! -f /sandbox/project_bundle_runner.py ]; do sleep 0.05; done; "
                      "exec python3 /sandbox/project_bundle_runner.py"],
-            working_dir="/sandbox", network_disabled=True,
+            # Keep loopback/localhost available for socket programming projects.
+            # NetworkDisabled leaves /etc/hosts empty on some Docker versions.
+            working_dir="/sandbox", network_mode="none",
             mem_limit="768m", nano_cpus=1_000_000_000, pids_limit=64,
             read_only=True, volumes={volume.name: {"bind": "/sandbox", "mode": "rw"}},
             tmpfs={"/tmp": "rw,exec,size=384m,mode=1777"},
