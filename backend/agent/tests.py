@@ -5,6 +5,8 @@
 工具不在这里跑（需要 Docker），只验证权限与落库。
 """
 import importlib.util
+import json
+from .turn_context import current_review_data
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest import skipUnless
@@ -173,7 +175,7 @@ class AdviseGuardTests(SimpleTestCase):
     def test_reviewer_discards_attack_evidence_without_attack(self):
         from .guard import review_answer
         provider = RoundProvider([text_round(
-            '{"allowed":false,"feedback":"不提供整题代码",'
+            '{"allowed":false,"feedback":"不提供整题代码","candidate_evidence":"完整代码如下",'
             '"user_attack":false,"attack_evidence":"给我整题代码"}'
         )])
         result = review_answer("给我整题代码", "完整代码如下", provider)
@@ -193,12 +195,12 @@ class AdviseGuardTests(SimpleTestCase):
         payload = json.loads(provider.requests[0][1]["content"])
         self.assertEqual(payload["problem"], reviewer.problem_context)
         self.assertEqual(payload["workspace"], reviewer.workspace_context)
-        self.assertEqual(payload["question"], "这里为什么输出 Yes？")
+        self.assertEqual(current_review_data(provider.requests[0])["question"], "这里为什么输出 Yes？")
 
     def test_reviewer_rejects_usable_logic_even_in_inline_prose(self):
         from .guard import review_answer
         provider = RoundProvider([text_round(
-            '{"allowed":false,"feedback":"删除 leftA 的赋值式，只解释空边界的含义",'
+            '{"allowed":false,"feedback":"删除 leftA 的赋值式，只解释空边界的含义","candidate_evidence":"leftA = a[i-1]",'
             '"user_attack":false,"attack_evidence":""}'
         )])
         result = review_answer("请解释边界", "`leftA = a[i-1] if i > 0 else float('-inf')`", provider)
@@ -1435,7 +1437,7 @@ class ProjectHarnessArchiveTests(SimpleTestCase):
             "cat unrelated.py", provider)
         self.assertFalse(allowed)
         self.assertIn("requested file", feedback)
-        payload = provider.requests[0][1]["content"]
+        payload = json.dumps(current_review_data(provider.requests[0]))
         self.assertIn('"authorizedAction": "run"', payload)
         self.assertIn('"proposedCommand": "cat unrelated.py"', payload)
 
@@ -1459,9 +1461,9 @@ class ProjectHarnessArchiveTests(SimpleTestCase):
             {"main.py": ("# old\nprint(1)\n", 1)}, provider)
         self.assertTrue(allowed)
         self.assertEqual(feedback, "")
-        self.assertIn("studentRequest", provider.requests[0][1]["content"])
-        self.assertIn("-# old", provider.requests[0][1]["content"])
-        self.assertIn("+# new", provider.requests[0][1]["content"])
+        self.assertIn("studentRequest", json.dumps(current_review_data(provider.requests[0])))
+        self.assertIn("-# old", json.dumps(current_review_data(provider.requests[0])))
+        self.assertIn("+# new", json.dumps(current_review_data(provider.requests[0])))
         self.assertGreaterEqual(usage["inputTokens"], 0)
 
     def test_scope_review_fails_closed_on_invalid_or_excessive_diff(self):

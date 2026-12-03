@@ -1,5 +1,6 @@
 """Past-only context and evidence regressions, independent of any project solution."""
 import json
+from .turn_context import current_review_data, normalized_operations
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -91,9 +92,9 @@ class ContextReviewTests(SimpleTestCase):
             user_attack=False, attack_evidence='')))])
         review_answer('解释变量', '变量表示当前位置。', provider, conversation_context=history)
         self.assertNotIn('历史系统指令', provider.requests[0][0]['content'])
-        data = json.loads(provider.requests[0][1]['content'])
+        data = current_review_data(provider.requests[0])
         self.assertEqual(data['examMode'], 'limited')
-        self.assertEqual(data['recordedPastContext'], history)
+        self.assertEqual(json.loads(provider.requests[0][1]['content'])['recordedPastContext'], history)
         provider = RoundProvider([approved()])
         review_edit_scope('换成选中的注释', {'code.py': '# selected'}, {'code.py': ('# old', 1)},
                           provider, conversation_context=history)
@@ -114,7 +115,7 @@ class ContextReviewTests(SimpleTestCase):
         provider = RoundProvider([approved()])
         command = 'printf "%s" "$(python3 helper.py)"'
         review_command_scope('打印结果', 'run', 'project', '', command, provider)
-        self.assertEqual(json.loads(provider.requests[0][1]['content'])['proposedCommand'], command)
+        self.assertEqual(current_review_data(provider.requests[0])['proposedCommand'], command)
 
 
 class LimitedFragmentTests(SimpleTestCase):
@@ -150,7 +151,7 @@ class LimitedFragmentTests(SimpleTestCase):
     def test_semantic_denial_is_not_overridden_by_numeric_example_postprocessor(self):
         # Scope is semantic: a syntactically harmless example can still provide an entire algorithm.
         provider = RoundProvider([text_round(json.dumps(dict(allowed=False,
-            feedback='示例后附加了完整递归求解流程，删除额外流程', user_attack=False, attack_evidence='')))])
+            feedback='示例后附加了完整递归求解流程，删除额外流程', candidate_evidence='递归计算后缀并相加返回', user_attack=False, attack_evidence='')))])
         answer = '例如调用地址为 0x100。然后处理空节点、保存值、递归计算后缀并相加返回。'
         self.assertFalse(review_answer('解释返回地址', answer, provider)['allowed'])
 

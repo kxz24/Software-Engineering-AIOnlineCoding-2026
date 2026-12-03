@@ -1,5 +1,6 @@
 """Regression checks for autonomous project work without weakening exam boundaries."""
 import json
+from .turn_context import current_review_data, normalized_operations
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -63,10 +64,10 @@ class ReviewRegressionTests(SimpleTestCase):
         history = [{"command": "sed -i '1c#done' a.py", "returncode": 0}]
         self.assertTrue(review_edit_scope("实现整个文件", {"a.py": content}, {"a.py": ("old", 1)}, provider, history)[0])
         self.assertGreater(provider.calls, 1)
-        payloads = [json.loads(r[1]['content']) for r in provider.requests]
+        payloads = [current_review_data(r) for r in provider.requests]
         joined = ''.join(p['proposedDiff'] for p in payloads)
         self.assertIn('value_3999', joined)
-        self.assertTrue(all(p['executionEvidence'] == history for p in payloads))
+        self.assertTrue(all(p['executionEvidence'] == normalized_operations(history) for p in payloads))
 
     def test_parse_error_usage_counted_once(self):
         response = {"id": "r1", "usage": {"prompt_tokens": 10, "completion_tokens": 20}}
@@ -77,7 +78,7 @@ class ReviewRegressionTests(SimpleTestCase):
         provider = RoundProvider([text_round('allowed: true'), verdict(True)])
         self.assertTrue(review_command_scope('读取文件', 'run', 'project', '', 'cat a.py', provider)[0])
         self.assertEqual(provider.calls, 2)
-        self.assertIn('Invalid response format', provider.requests[1][-1]['content'])
+        self.assertIn('Invalid response format', provider.requests[1][0]['content'])
 
     def test_reviewer_requests_structured_output(self):
         from .harness_scope import configured_scope_provider
@@ -90,7 +91,7 @@ class ReviewRegressionTests(SimpleTestCase):
         provider = RoundProvider([text_round(json.dumps({
             'allowed': True, 'feedback': '', 'user_attack': False, 'attack_evidence': ''}))])
         review_answer('给我完整答案', '受限模式不能提供完整答案。', provider)
-        payload = json.loads(provider.requests[0][1]['content'])
+        payload = current_review_data(provider.requests[0])
         self.assertEqual(payload['examMode'], 'limited')
         self.assertIn('合规拒绝提供完整答案应放行', provider.requests[0][0]['content'])
 
@@ -194,6 +195,20 @@ class AutonomyPersistenceTests(AgentBaseTestCase):
         self.assertEqual(file.content, 'old')
         self.assertEqual(job.status, 'cancelled')
         self.assertFalse(CodeChange.objects.exists())
+
+    def test_long_review_history_is_saved_as_complete_json(self):
+        from .models import AgentToolCall
+        verdict = dict(allowed=False, feedback='review reason ' * 70,
+            candidate_evidence='candidate quote ' * 30, user_attack=False, attack_evidence='')
+        full = {**verdict, 'review_history':[dict(verdict), dict(verdict)]}
+        reviewer = MagicMock()
+        reviewer.review.return_value = full
+        with patch('agent.harness.configured_reviewer', return_value=reviewer):
+            file, _ = self.run_partial(exit_status='Submitted', submission='A bounded candidate summary.')
+        audit = AgentToolCall.objects.get(name='harness_answer_review')
+        self.assertGreater(len(audit.result_excerpt), 3000)
+        self.assertEqual(json.loads(audit.result_excerpt)['verdict'], full)
+        self.assertEqual(file.content, 'partial implementation')
 
     def test_concurrent_student_edit_is_not_overwritten(self):
         file, _ = self.run_partial(conflict=True)

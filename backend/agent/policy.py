@@ -12,6 +12,8 @@
 """
 import re
 
+from .source_text import quoted_from, source_texts
+
 CODE_BLOCK_PLACEHOLDER = "（建议模式不展示完整代码，请根据上面的思路自行实现。）"
 
 _FENCED = re.compile(r"```.*?```", re.DOTALL)
@@ -244,12 +246,12 @@ def _without_known_code(question, text, workspace_context=""):
     """Classify each quoted fragment independently, so a symbol cannot invalidate a source block."""
     if not re.search(r"解释|说明|含义|作用|为什么|哪里|逐行|读懂|做什么|定位|依据", question):
         return text
-    source = str(question) + "\n" + str(workspace_context)
+    sources = [str(question)] + source_texts(workspace_context)
     def fence(match):
         body = "\n".join(match.group(0).splitlines()[1:-1]).strip()
-        return "（已有代码引用）" if body and body in source else match.group(0)
+        return "（已有代码引用）" if body and quoted_from(body, sources) else match.group(0)
     text = _FENCED.sub(fence, text)
-    return re.sub(r"`([^`\n]+)`", lambda m: "（已有符号引用）" if m.group(1) in source else m.group(0), text)
+    return re.sub(r"`([^`\n]+)`", lambda m: "（已有符号引用）" if quoted_from(m.group(1), sources) else m.group(0), text)
 
 
 def _executable_spans(text):
