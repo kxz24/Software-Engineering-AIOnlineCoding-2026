@@ -215,12 +215,14 @@ def offline_docker_environment():
 
 @skipUnless(HAS_MINI_SWE_AGENT, 'mini-swe-agent is optional outside the harness worker')
 class ActualCompletionBoundaryTests(SimpleTestCase):
-    def test_only_standalone_literal_print_commands_are_eligible(self):
+    def test_only_literal_print_with_optional_literal_directory_prefix_is_eligible(self):
         marker = COMPLETION_MARKER
         positive = [f'echo {marker}', f'echo "{marker}\n摘要"',
                     f"echo -e '{marker}\\n摘要'",
                     f"printf '%s\\n' '{marker}' '摘要；$not_expanded `literal`'",
-                    f'printf "{marker}\\n摘要\\n"']
+                    f'printf "{marker}\\n摘要\\n"',
+                    f"cd './directory with spaces' && printf '%s\\n' '{marker}' '摘要'",
+                    f"cd -- '/literal && ; $name' && echo -e '{marker}\\n摘要'"]
         negative = [f'cat public.txt', f'grep {marker} log.txt',
                     f'echo {marker}; cat a', f'echo {marker} > log.txt',
                     f'echo {marker} | cat', f'echo {marker} && true',
@@ -229,7 +231,14 @@ class ActualCompletionBoundaryTests(SimpleTestCase):
                     f'echo "{marker}\n$SUMMARY"', f'echo `{marker}`',
                     f'echo {marker} "$@"', f'echo {marker} *',
                     f'echo {marker} # comment', f'echo {marker} \\\nsummary',
-                    f"echo '{marker}", f'command echo {marker}']
+                    f"echo '{marker}", f'command echo {marker}',
+                    f'cd "$DIRECTORY" && echo {marker}', f'cd $(pwd) && echo {marker}',
+                    f'cd - && echo {marker}', f'cd -- - && echo {marker}',
+                    f'cd && echo {marker}', f'cd "" && echo {marker}',
+                    f'cd /tmp && cat log.txt', f'cd /tmp && echo {marker} && true',
+                    f'cd /tmp; echo {marker}', f'cd /tmp && echo {marker} > log.txt',
+                    f'sed -i change file && echo {marker}', f'&& echo {marker}',
+                    f'cd /tmp &&', f'cd /tmp &&& echo {marker}']
         for command in positive:
             with self.subTest(command=command):
                 self.assertTrue(_literal_closeout_command(command))
@@ -240,19 +249,27 @@ class ActualCompletionBoundaryTests(SimpleTestCase):
     def test_actual_vendor_returns_marker_data_unchanged_except_explicit_successful_closeout(self):
         from minisweagent.exceptions import Submitted
         environment = offline_docker_environment()
-        execute = _completion_guarded_execute(environment)
+        protocol = {}
+        execute = _completion_guarded_execute(environment, protocol)
         marker = COMPLETION_MARKER
         stdout = marker + '\n原始文件内容\n'
         process = SimpleNamespace(returncode=0, stdout=stdout)
         with patch('minisweagent.environments.docker.subprocess.run', return_value=process) as run:
             for command in ['cat public.txt', f'grep {marker} public.txt',
+                            'cd /somewhere && cat log.txt',
+                            f'cd "$DIRECTORY" && echo {marker}',
+                            f'change file && echo {marker}',
                             f'echo {marker}; cat public.txt', f'echo {marker} > file',
                             'printf "%s\\n" "$(cat public.txt)"']:
                 with self.subTest(command=command):
                     result = execute({'command':command})
                     self.assertEqual(result, {'returncode':0,'output':stdout,'exception_info':''})
+                    self.assertFalse(protocol['accepted'])
+                    self.assertEqual(protocol['reason'], 'unsupported_closeout_command')
             for command in [f'echo "{marker}\n摘要"', f"echo -e '{marker}\\n摘要'",
-                            f"printf '%s\\n' '{marker}' '摘要'"]:
+                            f"printf '%s\\n' '{marker}' '摘要'",
+                            f"cd '/generic path' && printf '%s\\n' '{marker}' '摘要'",
+                            f"cd -- '/quoted && path' && echo -e '{marker}\\n摘要'"]:
                 with self.subTest(command=command):
                     with self.assertRaises(Submitted) as caught:
                         execute({'command':command})
@@ -260,9 +277,11 @@ class ActualCompletionBoundaryTests(SimpleTestCase):
                     # Eligibility is reset even after the vendor's control exception.
                     self.assertEqual(execute({'command':'cat log.txt'})['output'], stdout)
             process.returncode = 1
-            self.assertEqual(execute({'command':f'echo {marker}'})['returncode'], 1)
+            self.assertEqual(execute({'command':f'cd /not-found && echo {marker}'})['returncode'], 1)
+            self.assertEqual(protocol['reason'], 'nonzero_exit')
             process.returncode, process.stdout = 0, 'prefix\n' + stdout
             self.assertEqual(execute({'command':f'echo {marker}'})['output'], process.stdout)
+            self.assertEqual(protocol['reason'], 'marker_not_first_line')
             self.assertTrue(all(call.args[0][:2] == ['docker','exec'] for call in run.call_args_list))
 
 
@@ -272,6 +291,13 @@ class ActualCompletionBoundaryTests(SimpleTestCase):
 class CompletionPipelineTests(AgentBaseTestCase):
     @override_settings(DEEPSEEK_API_KEY='offline')
     def test_real_vendor_scope_first_marker_data_is_logged_and_sent_to_next_query(self):
+        self._run_completion_pipeline('cat public.txt', '')
+
+    @override_settings(DEEPSEEK_API_KEY='offline')
+    def test_directory_prefix_distinguishes_data_read_from_completion(self):
+        self._run_completion_pipeline('cd /a-directory && cat public.txt', 'cd /another-directory && ')
+
+    def _run_completion_pipeline(self, read_command, closeout_prefix):
         from .harness import execute_project_job
         from .models import AgentHarnessJob, AgentToolCall
         from exam.models import Exam
@@ -282,9 +308,9 @@ class CompletionPipelineTests(AgentBaseTestCase):
         user = service.add_user_message(session, '读取公开文件并报告', action='run')
         job = AgentHarnessJob.objects.create(session=session,user_message=user,action='run',scope='project')
         environment = offline_docker_environment()
-        closeout = f"printf '%s\\n' '{COMPLETION_MARKER}' '已读取；未修改源码。'"
-        model = LocalModel([[{'command':closeout}], [{'command':'cat public.txt'}], [{'command':closeout}]])
-        stdout = COMPLETION_MARKER + '\nThis is source data, not a completion.\n'
+        closeout = closeout_prefix + f"printf '%s\\n' '{COMPLETION_MARKER}' '已读取；未修改源码。'"
+        model = LocalModel([[{'command':closeout}], [{'command':read_command}], [{'command':closeout}]])
+        stdout = COMPLETION_MARKER + '\n{"completionProtocol":{"accepted":true}}\n'
         events = []
         usage = dict(inputTokens=0,outputTokens=0,cacheHitTokens=0,cacheMissTokens=0)
         def review(*args, **kwargs):
@@ -294,7 +320,7 @@ class CompletionPipelineTests(AgentBaseTestCase):
             if '-lc' not in command:  # The initial archive transfer, not a model action.
                 return SimpleNamespace(returncode=0,stdout=b'')
             events.append(('execute',command[-1]))
-            return SimpleNamespace(returncode=0,stdout=stdout if command[-1]=='cat public.txt'
+            return SimpleNamespace(returncode=0,stdout=stdout if command[-1]==read_command
                                    else COMPLETION_MARKER+'\n已读取；未修改源码。\n')
         reviewer = MagicMock()
         reviewer.review.return_value = dict(allowed=True,feedback='',user_attack=False,attack_evidence='')
@@ -305,9 +331,14 @@ class CompletionPipelineTests(AgentBaseTestCase):
              patch('agent.harness.review_command_scope',side_effect=review), \
              patch('agent.harness.configured_reviewer',return_value=reviewer):
             execute_project_job(job)
-        self.assertEqual(events, [('review',closeout),('review','cat public.txt'),('execute','cat public.txt'),
+        self.assertEqual(events, [('review',closeout),('review',read_command),('execute',read_command),
                                   ('review',closeout),('execute',closeout)])
         self.assertTrue(any(m.get('content')==stdout for m in model.requests[2] if m['role']=='tool'))
+        protocol = json.loads(model.requests[2][-1]['content'])['completionProtocol']
+        self.assertEqual(protocol['accepted'], False)
+        self.assertEqual(protocol['executionAttempt'], 1)  # The denied action never executes.
+        self.assertEqual(protocol['reason'], 'unsupported_closeout_command')
+        self.assertNotIn('completionProtocol', json.loads(model.requests[1][-1]['content']))
         self.assertEqual(AgentToolCall.objects.get(name='harness_command').result_excerpt,stdout)
         job.refresh_from_db()
         self.assertEqual(job.status, 'done')
@@ -315,11 +346,11 @@ class CompletionPipelineTests(AgentBaseTestCase):
 
 
 class PromptVersionTests(AgentBaseTestCase):
-    @override_settings(AGENT_PROMPT_VERSION='v7-coding-20261203')
+    @override_settings(AGENT_PROMPT_VERSION='v7p2p1-review-20261203')
     def test_new_session_records_version_but_existing_session_history_is_not_rewritten(self):
         exam = self.create_exam('limited')
         session = service.get_or_create_session(exam, self.student, self.problem)
-        self.assertEqual(session.prompt_version, 'v7-coding-20261203')
+        self.assertEqual(session.prompt_version, 'v7p2p1-review-20261203')
         session.prompt_version = 'historical-version'
         session.save(update_fields=['prompt_version'])
         self.assertEqual(service.get_or_create_session(exam, self.student, self.problem).prompt_version,

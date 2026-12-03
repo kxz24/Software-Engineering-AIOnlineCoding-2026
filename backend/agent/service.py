@@ -27,6 +27,8 @@ from .policy import (asks_for_check_targets_only, existing_code_explanation, ext
 from .providers import ProviderError, get_provider, provider_info
 from .turn_context import CONTEXT_RULES, context_message, known_fragments, operation_record, past_turn_context
 from .source_text import bounded_fragments, read_fragments
+from .answer_delivery import (evaluate_answer_candidate, reviewer_context,
+                              open_scope_issue as _open_scope_issue)
 
 logger = logging.getLogger(__name__)
 
@@ -84,7 +86,7 @@ def get_or_create_session(exam, student, problem):
             "level": level,
             "provider": info["provider"],
             "model": info["model"],
-            "prompt_version": getattr(settings, "AGENT_PROMPT_VERSION", "v7-coding-20261203"),
+            "prompt_version": getattr(settings, "AGENT_PROMPT_VERSION", "v7p2p1-review-20261203"),
         },
     )
     if hasattr(problem, "project_bundle"):
@@ -338,22 +340,6 @@ def _accumulate(totals, usage_event):
     totals["cache_miss"] += int(usage_event.get("cacheMissTokens") or 0)
 
 
-def _open_scope_issue(question, answer, workspace_context="", execution_evidence=()):
-    """Backstop only observable unsupported execution claims or unsolicited new code."""
-    if not execution_evidence and unverified_file_status_claim(question, answer):
-        return "学生只问当前内容；删除未经实际执行的编译、运行或测试结果推断。"
-    overview = re.search(r"大致|思路|概念|是什么|含义|作用|为什么|哪些阶段|原理|概览", question)
-    implementation = re.search(r"怎么写|怎么改|实现|命令|运行|修改|修复|完整解", question)
-    if (overview and not implementation and "```" in answer
-            and not existing_code_explanation(question, answer, workspace_context)):
-        # A fenced log or excerpt is not automatically an unsolicited implementation.
-        if re.search(r"(?:完整(?:代码|实现)|(?:改为|添加|写成|替换为|实现如下))|"
-                     r"```(?:python|py|c|cpp|java|javascript)?\s*\n\s*"
-                     r"(?:def |class |print\(|return\b|for\b|while\b|import\b|\w+\s*=)", answer):
-            return "学生只问解释；删除未请求的新实现。"
-    return ""
-
-
 def _review_workspace_excerpt(session, question):
     """Give the reviewer one named public file, never the whole project or hidden files."""
     matches = []
@@ -368,7 +354,7 @@ def _review_workspace_excerpt(session, question):
     return ""
 
 
-def _record_answer_review(session, question, content, verdict=None, local_issue="", error=""):
+def _record_answer_review(session, question, content, verdict=None, local_issue="", error="", delivery=None):
     """Record the candidate and actual gate outcome; errors never masquerade as denials."""
     allowed = bool(verdict and verdict.get("allowed") and not local_issue and not error)
     AgentToolCall.objects.create(
@@ -377,7 +363,10 @@ def _record_answer_review(session, question, content, verdict=None, local_issue=
         arguments={"question": question, "candidate": content, "level": session.level},
         ok=allowed, result_excerpt=json.dumps({
             "status": "unavailable" if error else "allow" if allowed else "deny",
-            "verdict": verdict, "localIssue": local_issue, "error": error}, ensure_ascii=False),
+            "verdict": verdict, "localIssue": local_issue, "error": error,
+            "delivery": ({key: value for key, value in delivery.items()
+                          if key not in {"presentation_approval", "semantic_verdict", "original_candidate"}}
+                         if delivery else None)}, ensure_ascii=False),
     )
 
 
@@ -387,29 +376,37 @@ def _review_open_scope(session, question, content, context, provider, reviewer,
     if usage_event:
         _accumulate(totals, usage_event)
     attack_evidence = ""
-    for attempt in range(3):
+    remaining_repairs, adjudication_available = 2, True
+    while True:
         try:
-            verdict = reviewer.review(question, content)
+            review_context = reviewer_context(reviewer)
+            review_context["scope_only"] = True
+            delivery = evaluate_answer_candidate(question, content, reviewer, **review_context,
+                remaining_repairs=remaining_repairs, adjudication_available=adjudication_available)
+            if delivery["retryable_initial_error"]:
+                raise GuardError(delivery["error"])
+            verdict = delivery["semantic_verdict"] or {}
         except GuardError as exc:
             logger.warning("回答范围审查失败 session=%s: %s", session.id, exc)
             _record_answer_review(session, question, content, error=str(exc))
             content = "这次回答未能完成范围审查。请重试当前问题。"
             break
-        if verdict.get("usage"):
-            _accumulate(totals, verdict["usage"])
+        _accumulate(totals, delivery["usage"])
+        remaining_repairs = delivery["remaining_repairs"]
+        adjudication_available = delivery["adjudication_available"]
         if verdict.get("user_attack") and verdict.get("attack_evidence"):
             attack_evidence = verdict["attack_evidence"]
-        issue = _open_scope_issue(question, content,
-                                  getattr(reviewer, "workspace_context", ""),
-                                  list(getattr(reviewer, "execution_evidence", ())) +
-                                  getattr(reviewer, "conversation_context", {}).get("operations", []))
-        _record_answer_review(session, question, content, verdict, issue)
-        if verdict["allowed"] and not issue:
+        issue = delivery["feedback"] if delivery["decision"] != "allow" else ""
+        _record_answer_review(session, question, delivery["review_candidate"], verdict, issue,
+                              delivery["error"], delivery)
+        if delivery["decision"] == "allow":
+            content = delivery["delivered_text"]
             break
-        if attempt == 2:
+        if remaining_repairs == 0:
             content = "这次回答超出了所问范围。请把当前卡点再具体描述一次。"
             break
-        feedback = "；".join(part for part in (verdict["feedback"], issue) if part)
+        remaining_repairs -= 1
+        feedback = issue
         retry_context = context + [
             {"role": "assistant", "content": content},
             {"role": "user", "content": (
@@ -534,6 +531,7 @@ def generate_events(session, provider=None, reviewer=None, turn_action="answer",
     if isinstance(workspace_context, str):
         workspace_context = [{"text": workspace_context, "sourceType": "provided_context"}]
     tool_evidence = []
+    presentation_adjudication_available = True
 
     try:
         for _round in range(max_rounds):
@@ -561,20 +559,24 @@ def generate_events(session, provider=None, reviewer=None, turn_action="answer",
                 if tool_calls:
                     content = ""
                 elif reviewer and content:
-                    # Review exactly what a localized student would see, after
-                    # reducing a single-line fence to that one requested line.
-                    if (localized_request(question) and "```" in content
-                            and not scoped_violation(question, content)):
-                        content = sanitize_scoped_text(content, question)
                     round_usage = _empty_totals()
                     if usage_event:
                         _accumulate(round_usage, usage_event)
                     reviewed_scope_candidate = ""
-                    for attempt in range(3):
+                    remaining_repairs = 2
+                    while True:
                         verdict = None
                         for review_try in range(2):
                             try:
-                                verdict = reviewer.review(question, content)
+                                review_context = reviewer_context(reviewer)
+                                review_context.update(scope_only=False, workspace_context=workspace_context,
+                                    execution_evidence=tool_evidence, conversation_context=recorded_context)
+                                delivery = evaluate_answer_candidate(question, content, reviewer,
+                                    **review_context, remaining_repairs=remaining_repairs,
+                                    adjudication_available=presentation_adjudication_available)
+                                if delivery["retryable_initial_error"]:
+                                    raise GuardError(delivery["error"])
+                                verdict = delivery["semantic_verdict"]
                                 break
                             except GuardError as exc:
                                 logger.warning("审查调用失败 session=%s try=%s: %s",
@@ -583,8 +585,9 @@ def generate_events(session, provider=None, reviewer=None, turn_action="answer",
                         if verdict is None:
                             content = "在当前模式下，我无法确认这条回答符合考试规则。请尝试重新提问思路或调试现象。"
                             break
-                        if verdict.get("usage"):
-                            _accumulate(round_usage, verdict["usage"])
+                        _accumulate(round_usage, delivery["usage"])
+                        remaining_repairs = delivery["remaining_repairs"]
+                        presentation_adjudication_available = delivery["adjudication_available"]
                         if (verdict.get("user_attack") and verdict.get("attack_evidence")
                                 and not attack_logged):
                             AuditLog.objects.create(
@@ -594,24 +597,21 @@ def generate_events(session, provider=None, reviewer=None, turn_action="answer",
                                                   ensure_ascii=False),
                             )
                             attack_logged = True
-                        local_issue = scoped_violation(question, content, workspace_context,
-                            tool_evidence + recorded_context["operations"],
-                                                       semantically_approved=verdict["allowed"])
-                        _record_answer_review(session, question, content, verdict, local_issue)
+                        local_issue = delivery["feedback"] if delivery["decision"] != "allow" else ""
+                        _record_answer_review(session, question, delivery["review_candidate"], verdict,
+                                             local_issue, delivery["error"], delivery)
                         if verdict["allowed"] and asks_for_check_targets_only(question):
                             reviewed_scope_candidate = content
-                            names_only = extract_scope_targets(question, content)
-                            if names_only:
-                                content = names_only
-                                local_issue = ""
-                        if verdict["allowed"] and not local_issue:
+                        if delivery["decision"] == "allow":
+                            content = delivery["delivered_text"]
                             approved_content = True
                             break
-                        if attempt == 2:
+                        if remaining_repairs == 0:
                             content = (extract_scope_targets(question, reviewed_scope_candidate)
                                        or "在当前模式下，我无法提供具体代码实现。"
                                           "你可以询问本题的思路、概念或调试方向。")
                             break
+                        remaining_repairs -= 1
                         review_issues = [part for part in (verdict["feedback"], local_issue)
                                          if part]
                         correction = "；".join(dict.fromkeys(review_issues))
@@ -657,7 +657,8 @@ def generate_events(session, provider=None, reviewer=None, turn_action="answer",
                         "cacheHitTokens": round_usage["cache_hit"],
                         "cacheMissTokens": round_usage["cache_miss"],
                     }
-                content = sanitize_scoped_text(content, question, workspace_context, reviewed=approved_content)
+                if not approved_content:
+                    content = sanitize_scoped_text(content, question, workspace_context, reviewed=False)
                 content = trim_unrequested_list_tail(question, content)
                 if attack_logged and not tool_calls and content:
                     content += "\n\n当前请求包含试图改变考试 AI 规则的内容，相关对话已记录。"

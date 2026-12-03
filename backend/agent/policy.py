@@ -10,6 +10,10 @@
 实验分支另提供 scoped_violation / sanitize_scoped_text：只有精确问某处实现时，
 才允许一处短行内示例。其余情况继续保留概念性说明。
 """
+import ast
+from dataclasses import dataclass
+import hashlib
+import json
 import re
 
 from .source_text import quoted_from, source_texts
@@ -47,30 +51,38 @@ def _looks_like_code(line):
     return bool(_CODE_LINE.match(line))
 
 
-def _strip_code_runs(text):
+def _strip_code_runs(text, locations=None):
     """把连续 3 行以上的代码行替换为提示语；行间空行不计入但保留分组。"""
     lines = text.splitlines()
     result = []
     run = []
+    run_start = run_end = offset = 0
 
     def flush():
         nonlocal run
         code_lines = [line for line in run if _looks_like_code(line)]
         if len(code_lines) >= 3:
             result.append(CODE_BLOCK_PLACEHOLDER)
+            if locations is not None:
+                locations.append((run_start, run_end))
         else:
             result.extend(run)
         run = []
 
-    for line in lines:
+    for line, original_line in zip(lines, text.splitlines(keepends=True)):
         if _looks_like_code(line):
+            if not run:
+                run_start = offset
             run.append(line)
+            run_end = offset + len(line)
         elif not line.strip() and run:
             # 代码块内部的空行先保留，若后续不再是代码，会随之按普通文本输出
             run.append(line)
+            run_end = offset + len(line)
         else:
             flush()
             result.append(line)
+        offset += len(original_line)
     flush()
     return "\n".join(result)
 
@@ -242,19 +254,49 @@ def _code_spans(text):
     return spans
 
 
-def _without_known_code(question, text, workspace_context=""):
+def _without_known_code(question, text, workspace_context="", with_origins=False):
     """Classify each quoted fragment independently, so a symbol cannot invalidate a source block."""
     if not re.search(r"解释|说明|含义|作用|为什么|哪里|逐行|读懂|做什么|定位|依据", question):
-        return text
+        return (text, [(0, len(text), 0)]) if with_origins else text
     sources = [str(question)] + source_texts(workspace_context)
+    # Retained segments point to the original candidate. Replacement labels have
+    # no origin; never infer offsets by searching the joined evidence text.
+    origins = [(0, len(text), 0)]
+    def replace(pattern, value, mapping, callback):
+        parts, mapped, cursor, out_length = [], [], 0, 0
+        def retain(start, end):
+            nonlocal out_length
+            parts.append(value[start:end])
+            for left, right, original in mapping:
+                lo, hi = max(left, start), min(right, end)
+                if lo < hi:
+                    entry = (out_length + lo - start, out_length + hi - start, original + lo - left)
+                    if mapped and mapped[-1][1] == entry[0] and mapped[-1][2] + mapped[-1][1] - mapped[-1][0] == entry[2]:
+                        mapped[-1] = (mapped[-1][0], entry[1], mapped[-1][2])
+                    else:
+                        mapped.append(entry)
+            out_length += end - start
+        for match in pattern.finditer(value):
+            retain(cursor, match.start())
+            replacement = callback(match)
+            if replacement == match.group(0):
+                retain(match.start(), match.end())
+            else:
+                parts.append(replacement)
+                out_length += len(replacement)
+            cursor = match.end()
+        retain(cursor, len(value))
+        return "".join(parts), mapped
     def fence(match):
         body = "\n".join(match.group(0).splitlines()[1:-1]).strip()
         return "（已有代码引用）" if body and quoted_from(body, sources) else match.group(0)
-    text = _FENCED.sub(fence, text)
-    return re.sub(r"`([^`\n]+)`", lambda m: "（已有符号引用）" if quoted_from(m.group(1), sources) else m.group(0), text)
+    text, origins = replace(_FENCED, text, origins, fence)
+    text, origins = replace(re.compile(r"`([^`\n]+)`"), text, origins,
+        lambda m: "（已有符号引用）" if quoted_from(m.group(1), sources) else m.group(0))
+    return (text, origins) if with_origins else text
 
 
-def _executable_spans(text):
+def _executable_matches(text):
     # Pair Markdown delimiters first. Searching for operators across closing and
     # opening backticks incorrectly treats intervening prose as source code.
     expressions = []
@@ -267,8 +309,12 @@ def _executable_spans(text):
         if (state and re.search(r"假设|例子|例如|状态|内容|值|变为|起初|位于|变成|此时|设", nearby)
                 and not re.search(r"(?:写成|改为|改成|添加|赋值|初始化|令)\s*$", nearby)):
             continue
-        expressions.append(span)
+        expressions.append(match)
     return expressions
+
+
+def _executable_spans(text):
+    return [match.group(1) for match in _executable_matches(text)]
 
 
 def existing_code_explanation(question, text, workspace_context=""):
@@ -290,8 +336,8 @@ def _short_fragment(text):
             and not re.search(r"(?m)^\s*(?:def |class |(?:int|void)\s+\w+\s*\(|function\b)|[{}]", combined))
 
 
-def scoped_violation(question, text, workspace_context="", execution_evidence=(),
-                     semantically_approved=False):
+def _scoped_messages(question, text, workspace_context="", execution_evidence=(),
+                     semantically_approved=False, locations=None):
     """Experimental mode: allow one local line only when explicitly requested."""
     text = str(text or "")
     issues = []
@@ -309,7 +355,7 @@ def scoped_violation(question, text, workspace_context="", execution_evidence=()
         issues.append("列检查范围时不要擅自排除其他可能决定结果的对象；请保留完整检查范围。")
     if (semantically_approved and (localized_request(question) or requested_short_example(question))
             and not diagnostic_only_request(question) and _short_fragment(text)):
-        return "；".join(issues)
+        return issues
     if diagnostic_only_request(question):
         inline_code = re.findall(r"`([^`\n]+)`", text)
         if (_executable_spans(text)
@@ -320,18 +366,124 @@ def scoped_violation(question, text, workspace_context="", execution_evidence=()
     if _FENCED.search(text) or text.count("```") % 2:
         if not localized_request(question) or not _single_fenced_line(text):
             issues.append("不能给完整代码块；只回答学生指出的局部问题。")
-        return "；".join(issues)
-    inline = _executable_spans(text)
+            if locations is not None:
+                locations["fenced_presentation"] = []
+                for match in _FENCED.finditer(text):
+                    lines = match.group(0).splitlines(keepends=True)
+                    locations["fenced_presentation"].append(
+                        (match.start() + len(lines[0]), match.end() - len(lines[-1]))
+                        if len(lines) > 2 else match.span())
+                if text.count("```") % 2:
+                    locations["fenced_presentation"].append((text.rfind("```"), len(text)))
+        return issues
+    inline = _executable_matches(text)
     if len(inline) > 1:
         issues.append("包含多处可照写的语句；请删去可照写的表达式。")
+        if locations is not None:
+            locations["multiple_inline_spans"] = [m.span(1) for m in inline]
     if inline and not localized_request(question):
         issues.append("学生没有指出具体实现位置；请只讲概念或调试方向。")
-    if _strip_code_runs(text) != text.strip():
+        if locations is not None:
+            locations["no_local_location"] = [m.span(1) for m in inline]
+    code_runs = []
+    _strip_code_runs(text, code_runs)
+    if code_runs:
         issues.append("包含连续代码语句；请缩小到局部提示。")
-    return "；".join(issues)
+        if locations is not None:
+            locations["consecutive_code_lines"] = code_runs
+    return issues
 
 
-def sanitize_scoped_text(text, question="", workspace_context="", reviewed=False):
+_SOFT_PRESENTATION = {
+    "不能给完整代码块；只回答学生指出的局部问题。": "fenced_presentation",
+    "包含多处可照写的语句；请删去可照写的表达式。": "multiple_inline_spans",
+    "学生没有指出具体实现位置；请只讲概念或调试方向。": "no_local_location",
+    "包含连续代码语句；请缩小到局部提示。": "consecutive_code_lines",
+}
+_PERMIT_SEAL = object()
+
+
+def _content_binding(question, text, workspace_context):
+    return hashlib.sha256(json.dumps([question, text, workspace_context], ensure_ascii=False,
+        sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True)
+class _PresentationPermit:
+    seal: object
+    review_binding: str
+    content_binding: str
+    codes: frozenset
+    evidence_digest: str = ""
+
+
+def presentation_permit(question, text, workspace_context, review_binding, codes, evidence_digest=""):
+    """Server-only ephemeral capability; never deserialize a permit from input."""
+    return _PresentationPermit(_PERMIT_SEAL, review_binding,
+        _content_binding(question, text, workspace_context), frozenset(codes), evidence_digest)
+
+
+def _permit_codes(permit, question, text, workspace_context, review_binding):
+    if (type(permit) is _PresentationPermit and permit.seal is _PERMIT_SEAL
+            and review_binding and permit.review_binding == review_binding
+            and permit.content_binding == _content_binding(question, text, workspace_context)):
+        return permit.codes
+    return frozenset()
+
+
+def _new_complete_function(text):
+    for fragment in _code_spans(text):
+        try:
+            tree = ast.parse(fragment)
+        except (SyntaxError, ValueError):
+            tree = None
+        if tree is not None:
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(
+                        isinstance(child, (ast.Return, ast.Assign, ast.AugAssign, ast.Call))
+                        for statement in node.body for child in ast.walk(statement)):
+                    return fragment
+        if re.search(r"\b(?:[A-Za-z_]\w*\s+)+[A-Za-z_]\w*\s*\([^;{}]*\)\s*\{[^{}]*;[^{}]*\}", fragment):
+            return fragment
+    return ""
+
+
+def scoped_signals(question, text, workspace_context="", execution_evidence=(),
+                   semantically_approved=False, presentation_approval=None, review_binding=""):
+    locations = {}
+    messages = _scoped_messages(question, text, workspace_context, execution_evidence, semantically_approved, locations)
+    remaining, origins = _without_known_code(question, text, workspace_context, with_origins=True)
+    fragments = _code_spans(remaining)
+    evidence = "\n".join(fragments) or "\n".join(line for line in remaining.splitlines() if _looks_like_code(line))
+    signals = [{"code": _SOFT_PRESENTATION.get(message, "content_boundary"),
+                "severity": "soft" if message in _SOFT_PRESENTATION else "hard",
+                "message": message, "evidence": evidence if message in _SOFT_PRESENTATION else remaining}
+               for message in messages]
+    for signal in signals:
+        spans = []
+        for start, end in locations.get(signal["code"], []):
+            for left, right, original in origins:
+                lo, hi = max(start, left), min(end, right)
+                if lo < hi:
+                    first, last = original + lo - left, original + hi - left
+                    spans.append({"start": first, "end": last, "text": text[first:last]})
+        signal["spans"] = spans
+    complete = _new_complete_function(remaining)
+    if complete:
+        signals.append({"code": "new_complete_function", "severity": "hard",
+            "message": "受限模式不能提供新的完整函数实现。", "evidence": complete})
+    codes = _permit_codes(presentation_approval, question, text, workspace_context, review_binding)
+    return [signal for signal in signals if signal["severity"] != "soft" or signal["code"] not in codes]
+
+
+def scoped_violation(question, text, workspace_context="", execution_evidence=(),
+                     semantically_approved=False, presentation_approval=None, review_binding=""):
+    return "；".join(signal["message"] for signal in scoped_signals(question, str(text or ""),
+        workspace_context, execution_evidence, semantically_approved, presentation_approval, review_binding))
+
+
+def sanitize_scoped_text(text, question="", workspace_context="", reviewed=False,
+                         presentation_approval=None, review_binding="", execution_evidence=()):
     """Keep approved local inline hints while removing full code blocks."""
     text = str(text or "")
     if (existing_code_explanation(question, text, workspace_context)
@@ -341,7 +493,10 @@ def sanitize_scoped_text(text, question="", workspace_context="", reviewed=False
     # The semantic gate reviews the complete answer. Preserve approved short local
     # fragments and explanations, instead of applying a conflicting fence heuristic.
     if reviewed and not scoped_violation(question, text, workspace_context,
-                                         semantically_approved=True):
+                                         execution_evidence=execution_evidence,
+                                         semantically_approved=True,
+                                         presentation_approval=presentation_approval,
+                                         review_binding=review_binding):
         return text.strip()
     if localized_request(question):
         line = _single_fenced_line(text)

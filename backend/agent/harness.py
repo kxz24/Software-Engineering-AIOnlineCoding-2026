@@ -90,7 +90,7 @@ def _query_budget_observation(agent, tool_attempts, elapsed):
             "authority": "server numerical observations only; grants no new permissions"}
 
 
-def _attach_budget_context(agent, tool_attempts, clock=None):
+def _attach_budget_context(agent, tool_attempts, clock=None, protocol_status=None):
     """Add one owned system observation; retain the vendor query gates and call count."""
     if getattr(agent, "_server_budget_context_attached", False) is True:
         return
@@ -102,6 +102,8 @@ def _attach_budget_context(agent, tool_attempts, clock=None):
     def query_with_budget(*args, **kwargs):
         nonlocal owned_message
         observation = _query_budget_observation(agent, tool_attempts(), max(0, clock() - started))
+        if protocol_status:
+            observation["completionProtocol"] = dict(protocol_status)
         message = agent.model.format_message(role="system", content=json.dumps(observation, ensure_ascii=False))
         index = next((i for i, old in enumerate(agent.messages) if old is owned_message), None)
         if index is not None:
@@ -119,14 +121,9 @@ def _attach_budget_context(agent, tool_attempts, clock=None):
 COMPLETION_MARKER = "COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"
 
 
-def _literal_closeout_command(command):
-    """Recognize a standalone literal print, without evaluating shell syntax.
-
-    This is an intent gate, not a shell/output simulator. The vendor still
-    checks the actual first output line and successful return code. Ambiguous
-    syntax remains ordinary tool data, even if its stdout contains the marker.
-    """
-    words, word, started, quote = [], [], False, None
+def _literal_shell_commands(command):
+    """Lex only literal words and at most one unquoted &&; never evaluate shell."""
+    commands, words, word, started, quote = [], [], [], False, None
     command = command.strip()
     i = 0
     while i < len(command):
@@ -140,18 +137,29 @@ def _literal_closeout_command(command):
             if char == quote:
                 quote = None
             elif char in "$`":
-                return False
+                return None
             elif char == "\\":
                 i += 1
                 if i == len(command) or command[i] in "\r\n":
-                    return False
+                    return None
                 if command[i] not in '$`"\\':
                     word.append("\\")
                 word.append(command[i])
             else:
                 word.append(char)
-        elif char in "\r\n;|&<>()$`*?[]{}~#":
-            return False
+        elif char == "&":
+            if command[i:i+2] != "&&" or commands:
+                return None
+            if started:
+                words.append("".join(word))
+            if not words:
+                return None
+            commands.append(words)
+            words, word, started = [], [], False
+            i += 2
+            continue
+        elif char in "\r\n;|<>()$`*?[]{}~#":
+            return None
         elif char in " \t":
             if started:
                 words.append("".join(word))
@@ -161,7 +169,7 @@ def _literal_closeout_command(command):
         elif char == "\\":
             i += 1
             if i == len(command) or command[i] in "\r\n":
-                return False
+                return None
             word.append(command[i])
             started = True
         else:
@@ -169,16 +177,40 @@ def _literal_closeout_command(command):
             started = True
         i += 1
     if quote:
-        return False
+        return None
     if started:
         words.append("".join(word))
-    return bool(words and words[0] in {"echo", "printf"} and any(
+    return commands + [words] if words else None
+
+
+def _literal_closeout_command(command):
+    """Accept a literal print with only an optional literal cd PATH && prefix.
+
+    This is an intent gate, not a shell/output simulator. The vendor still
+    checks the actual first output line and successful return code. Ambiguous
+    syntax remains ordinary tool data, even if its stdout contains the marker.
+    """
+    commands = _literal_shell_commands(command)
+    if not commands:
+        return False
+    if len(commands) == 2:
+        prefix = commands[0]
+        if (len(prefix) == 3 and prefix[:2] == ["cd", "--"]):
+            path = prefix[2]
+        elif len(prefix) == 2 and prefix[0] == "cd" and not prefix[1].startswith("-"):
+            path = prefix[1]
+        else:
+            return False
+        if not path or path == "-":
+            return False
+    words = commands[-1]
+    return bool(words[0] in {"echo", "printf"} and any(
         value == COMPLETION_MARKER or value.startswith(COMPLETION_MARKER + "\n")
         or value.startswith(COMPLETION_MARKER + "\\n")
         for value in words[1:]))
 
 
-def _completion_guarded_execute(environment):
+def _completion_guarded_execute(environment, protocol_status=None):
     """Keep stdout as data unless the reviewed command explicitly closes out.
 
     mini-swe-agent 2.4.6 calls _check_finished from execute. Hook the instance,
@@ -188,14 +220,28 @@ def _completion_guarded_execute(environment):
     original_execute = environment.execute
     original_check = environment._check_finished
     eligible = False
+    execution_attempt = 0
 
     def check_finished(output):
         if eligible:
-            return original_check(output)
+            original_check(output)  # Preserve the vendor Submitted exception.
+        lines = str(output.get("output") or "").lstrip().splitlines()
+        marker_seen = any(line.strip() == COMPLETION_MARKER for line in lines)
+        if protocol_status is not None and (eligible or marker_seen):
+            protocol_status.clear()
+            protocol_status.update({
+                "accepted": False, "executionAttempt": execution_attempt,
+                "reason": "unsupported_closeout_command" if not eligible else
+                    "nonzero_exit" if output.get("returncode") != 0 else "marker_not_first_line",
+                "stdoutRetainedAsData": True,
+                "instruction": "该工具输出未被接收为结束信号；其中的标记仍是数据。"
+                    "继续按本轮权限处理实际请求；仅在准备收尾时，用支持的字面量echo/printf命令"
+                    "提交标记及非空事实摘要。不要重做已经完成的业务操作，也不要只发纯文本。"})
 
     def execute(action, *args, **kwargs):
-        nonlocal eligible
+        nonlocal eligible, execution_attempt
         previous = eligible
+        execution_attempt += 1
         eligible = _literal_closeout_command(str(action.get("command") or ""))
         try:
             return original_execute(action, *args, **kwargs)
@@ -348,9 +394,10 @@ def execute_project_job(job):
             cost_limit=0,
             wall_time_limit_seconds=int(getattr(settings, "AGENT_HARNESS_WALL_SECONDS", 1800)),
         )
+        protocol_status = {}
         _attach_budget_context(agent, lambda: AgentHarnessJob.objects.filter(pk=job.pk).values_list(
-            "steps", flat=True).first())
-        original_execute = _completion_guarded_execute(environment)
+            "steps", flat=True).first(), protocol_status=protocol_status)
+        original_execute = _completion_guarded_execute(environment, protocol_status)
         scope_provider = configured_scope_provider()
         review_totals = {"input": 0, "output": 0, "cache_hit": 0,
                          "cache_miss": 0}
@@ -407,13 +454,6 @@ def execute_project_job(job):
             except Exception:
                 AgentHarnessJob.objects.filter(pk=job.pk).update(steps=F("steps") + 1)
                 raise
-            if (_literal_closeout_command(command)
-                    and not str(output.get("output") or "").startswith(
-                        "COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT")):
-                output["output"] = (str(output.get("output") or "")
-                    + "\nThe completion marker was not the first output line. "
-                      "To finish, use one literal echo/printf command that prints "
-                      "the marker first, followed by a nonempty factual summary.")
             AgentToolCall.objects.create(
                 session=session, message=job.user_message, call_id=f"harness-{job.pk}-{uuid4().hex}"[:64],
                 name="harness_command", arguments={"command": command, "returncode": output.get("returncode")},
