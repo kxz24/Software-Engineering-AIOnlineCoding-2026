@@ -266,7 +266,7 @@ class AgentMessageCreateView(APIView):
                 "properties": {
                     "clientMessageId": {"type": "string", "description": "幂等键"},
                     "content": {"type": "string", "description": "考生消息"},
-                    "action": {"type": "string", "enum": ["answer", "run", "edit"],
+                    "action": {"type": "string", "enum": ["answer", "run", "edit", "solve"],
                                "description": "本轮授权；默认只回答"},
                     "activeFile": {"type": "string", "description": "当前文件路径"},
                     "code": {"type": "string", "description": "当前编辑器内容"},
@@ -297,14 +297,16 @@ class AgentMessageCreateView(APIView):
             return Response({"message": "消息过长（上限 8000 字）"},
                             status=status.HTTP_400_BAD_REQUEST)
         turn_action = content.get("action", "answer")
-        if turn_action not in ("answer", "run", "edit"):
+        if turn_action not in ("answer", "run", "edit", "solve"):
             return Response({"message": "无效的本轮授权"}, status=status.HTTP_400_BAD_REQUEST)
         if session.level != AgentSession.LEVEL_EDIT and turn_action != "answer":
             return Response({"message": "当前考试模式不允许运行或修改"},
                             status=status.HTTP_403_FORBIDDEN)
-        use_harness = (turn_action in ("run", "edit")
+        use_harness = (turn_action in ("run", "edit", "solve")
                        and hasattr(session.problem, "project_bundle")
                        and getattr(settings, "AGENT_PROJECT_HARNESS_ENABLED", False))
+        if turn_action == "solve" and not use_harness:
+            return Response({"message": "实现并验证需要启用题包工程题 AI"}, status=400)
         if use_harness and session.harness_jobs.filter(
                 status__in=(AgentHarnessJob.STATUS_QUEUED,
                             AgentHarnessJob.STATUS_RUNNING)).exists():
@@ -321,7 +323,7 @@ class AgentMessageCreateView(APIView):
         if use_harness:
             if scope not in ("file", "project"):
                 return Response({"message": "无效的修改范围"}, status=400)
-            if turn_action == "edit" and scope == "file" and not active_file:
+            if turn_action in ("edit", "solve") and scope == "file" and not active_file:
                 return Response({"message": "请选择要修改的文件"}, status=400)
         code = content.get("code")
         project_paths = None

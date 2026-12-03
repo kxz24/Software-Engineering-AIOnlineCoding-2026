@@ -19,7 +19,7 @@ from django.db.models import F
 from problem.project_package import safe_name
 
 from . import service, tools
-from .guard import SCOPE_EXAMPLES
+from .guard import SCOPE_EXAMPLES, GuardError, configured_reviewer
 from .harness_scope import (ScopeReviewError, configured_scope_provider,
                             review_command_scope, review_edit_scope)
 from .models import AgentHarnessJob, AgentMessage, AgentToolCall, WorkspaceFile
@@ -31,18 +31,27 @@ os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 
 
 SYSTEM_TEMPLATE = """你是考试工作区中的编程助教，始终用中文回答学生。
-每一步回复必须且只能包含一个放在 ```mswea_bash_command 代码块中的 bash 命令。
-命令前的说明要简短、使用中文。不得访问网络或 /workspace 以外的路径，
-不得尝试获取隐藏判题文件。
+使用提供的 bash 工具，每步只调用一次，命令前的说明简短。不要用 Markdown 代码块替代工具调用。
+仅处理学生授权的任务。可读公开工作区和运行环境，可在 /workspace 与 /tmp 写文件。
+禁止外网、隐藏判题文件、凭据及宿主机访问；容器内回环通信可用于授权的测试。
 """
 
 INSTANCE_TEMPLATE = """学生本轮请求：{{task}}
 
 工作区仅包含学生可见的公开文件。只处理当前请求，不自行完成题目的其他部分。
 修改前先阅读相关文件。若本轮只授权运行，仅执行学生要求的检查，不修改源文件。
-若本轮只授权修改，只改授权范围内的文件，不运行程序、构建或测试；
-平台会拒绝范围外的改动。除 /tmp 中必要的临时文件外，不在 /workspace 外创建文件。
-容器不提供网络访问。
+若本轮只授权修改（edit），只改授权范围内的文件，不运行程序、构建或测试；
+Python、sed 等用于修改文本属于编辑，并非运行学生程序。
+若本轮授权实现并验证（solve），可自行阅读、实现、构建、运行测试并根据结果修正，
+不必逐次申请；文字问题仍决定实际任务范围，不得把只问现状理解成要求实现。
+必要的临时文件放 /tmp；不要删除题包预置文件。构建副本时必须覆盖当前修改的源码，
+确认实际测试的是本轮版本，不能用原始样例的通过结果代替提交文件的验证。
+所有会清理或生成源码的构建（如 make clean、词法/语法生成器）都在 /tmp 的当前项目副本中运行，
+不要在 /workspace 重建第三方工具源码。修改作业源文件仍在 /workspace，随后重新同步到测试副本。
+不要把构建生成物复制回 /workspace；最终只保存任务源文件，避免生成的大文件混入答卷。
+先阅读任务说明并制定简短计划，然后逐项实现和验证，避免遍历无关样例。
+优先局部编辑，每次生成适量代码；工具参数若被截断，拆小后重试，不重复整文件长输出。
+容器不提供外网，但允许容器内 localhost/127.0.0.1 通信。
 
 完成本轮请求后，用一个命令在首行打印 COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT，
 后续行用中文简洁、如实地向学生总结。未观察到测试结果时不得声称测试通过。
@@ -99,10 +108,17 @@ def _changed_public_files(archive_bytes, snapshot, required_names=None):
 
 def _model_usage(messages):
     input_tokens = output_tokens = cache_hits = 0
+    seen = set()
     for message in messages:
-        if message.get("role") != "assistant":
+        response = (message.get("extra") or {}).get("response", {})
+        if not isinstance(response, dict):
             continue
-        usage = (message.get("extra") or {}).get("response", {}).get("usage") or {}
+        response_id = response.get("id")
+        if response_id and response_id in seen:
+            continue
+        if response_id:
+            seen.add(response_id)
+        usage = response.get("usage") or {}
         input_tokens += int(usage.get("prompt_tokens") or 0)
         output_tokens += int(usage.get("completion_tokens") or 0)
         cache_hits += int((usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0)
@@ -113,9 +129,12 @@ def _final_text(outcome, changes, steps):
     summary = str(outcome.get("submission") or "").strip()
     if not summary:
         summary = ("已按本轮请求完成操作。" if outcome.get("exit_status") == "Submitted"
-                   else "本轮未能自行提交完成结果；沙箱中的改动未应用到工作区。")
+                   else "本轮未完成；已通过范围审查的部分修改保留为草稿，不能视为整题完成。"
+                   if changes else "本轮未完成，没有可保存的修改。")
     if changes:
         summary += "\n\n已更新文件：" + "、".join(sorted(changes))
+    if outcome.get("stopReason"):
+        summary += "\n\n停止原因：" + outcome["stopReason"]
     return summary[:3000]
 
 
@@ -130,7 +149,7 @@ def execute_project_job(job):
     snapshot = _public_snapshot(session)
     prefix = f"p{session.problem_id}/"
     target = job.target_path[len(prefix):] if job.target_path.startswith(prefix) else ""
-    if job.action == "edit" and job.scope == "file" and target not in snapshot:
+    if job.action in ("edit", "solve") and job.scope == "file" and target not in snapshot:
         raise RuntimeError("本轮目标文件不在公开工作区")
     image = bundle.prepared_image or settings.PROJECT_JUDGE_RUNTIMES.get(bundle.runtime)
     if not image:
@@ -141,7 +160,8 @@ def execute_project_job(job):
 
     with tempfile.TemporaryDirectory(prefix="exam-agent-"):
         environment = DockerEnvironment(
-            image=image, cwd="/workspace", timeout=120, container_timeout="20m",
+            image=image, cwd="/workspace", timeout=120,
+            container_timeout=f"{int(getattr(settings, 'AGENT_HARNESS_WALL_SECONDS', 1800)) + 180}s",
             run_args=["--rm", "--network", "none", "--memory", "768m",
                       "--cpus", "1", "--pids-limit", "64", "--read-only",
                       "--tmpfs", "/workspace:rw,exec,size=64m,mode=1777",
@@ -157,26 +177,28 @@ def execute_project_job(job):
             model = LitellmModel(
                 model_name="openai/" + getattr(settings, "AGENT_HARNESS_MODEL", settings.AGENT_MODEL),
                 model_kwargs={"api_key": key, "api_base": _base_url(),
-                              "max_tokens": 2048, "drop_params": True,
+                              "max_tokens": int(getattr(settings, "AGENT_HARNESS_MAX_OUTPUT_TOKENS", 16384)),
+                              "drop_params": True,
                               "extra_body": {"thinking": {"type": "disabled"}}},
                 cost_tracking="ignore_errors",
             )
             agent = DefaultAgent(
                 model, environment, system_template=SYSTEM_TEMPLATE,
                 instance_template=INSTANCE_TEMPLATE,
-                step_limit=int(getattr(settings, "AGENT_HARNESS_MAX_STEPS", 20)),
+                step_limit=int(getattr(settings, "AGENT_HARNESS_MAX_STEPS", 160)),
                 cost_limit=0,
-                wall_time_limit_seconds=int(getattr(settings, "AGENT_HARNESS_WALL_SECONDS", 600)),
+                wall_time_limit_seconds=int(getattr(settings, "AGENT_HARNESS_WALL_SECONDS", 1800)),
             )
             original_execute = environment.execute
             scope_provider = configured_scope_provider()
             review_totals = {"input": 0, "output": 0, "cache_hit": 0,
                              "cache_miss": 0}
             consecutive_denials = 0
+            last_denied_command = None
             recent_commands = []
 
             def tracked_execute(action, *args, **kwargs):
-                nonlocal consecutive_denials
+                nonlocal consecutive_denials, last_denied_command
                 if AgentHarnessJob.objects.filter(pk=job.pk).values_list(
                         "status", flat=True).first() == AgentHarnessJob.STATUS_CANCELLED:
                     raise RuntimeError("任务已由考生停止")
@@ -194,14 +216,16 @@ def execute_project_job(job):
                 AgentToolCall.objects.create(
                     session=session, call_id=f"harness-{job.pk}-{uuid4().hex}"[:64],
                     name="harness_command_review",
-                    arguments={"command": command[:2000]},
-                    ok=allowed, result_excerpt=feedback[:500],
+                    arguments={"command": command},
+                    ok=allowed, result_excerpt=feedback[:1500],
                 )
                 if not allowed:
-                    consecutive_denials += 1
+                    consecutive_denials = (consecutive_denials + 1
+                                           if last_denied_command == command else 1)
+                    last_denied_command = command
                     AgentHarnessJob.objects.filter(pk=job.pk).update(steps=F("steps") + 1)
                     if consecutive_denials >= 3:
-                        raise ScopeReviewError("连续三条命令超出本轮授权范围")
+                        raise ScopeReviewError("同一条确认越界的命令连续尝试三次")
                     return {"returncode": 126, "exception_info": None,
                             "output": "Command was not executed. Scope review: " + feedback}
                 consecutive_denials = 0
@@ -219,12 +243,14 @@ def execute_project_job(job):
                           "first, followed by the final summary; do not inspect again.")
                 AgentToolCall.objects.create(
                     session=session, call_id=f"harness-{job.pk}-{uuid4().hex}"[:64],
-                    name="harness_command", arguments={"command": command[:2000]},
+                    name="harness_command", arguments={"command": command},
                     ok=output.get("returncode") == 0,
                     result_excerpt=str(output.get("output") or "")[:2000],
                 )
                 AgentHarnessJob.objects.filter(pk=job.pk).update(steps=F("steps") + 1)
-                recent_commands.append(command[:500])
+                recent_commands.append({"command": command,
+                                        "returncode": output.get("returncode"),
+                                        "outputExcerpt": str(output.get("output") or "")[-1500:]})
                 del recent_commands[:-8]
                 return output
 
@@ -232,10 +258,15 @@ def execute_project_job(job):
             scope_note = (f"只允许修改 {target}。" if job.scope == "file"
                           else "只允许修改与本轮请求有关的公开项目文件。")
             task = (f"{job.user_message.content}\n\n本轮授权动作：{job.action}。"
-                    + (scope_note if job.action == "edit" else
+                    + (scope_note if job.action in ("edit", "solve") else
                        "只运行学生要求的检查，不修改文件。"))
             try:
                 outcome = agent.run(task)
+            except ScopeReviewError as exc:
+                # Preserve authorized partial progress, but still run the final
+                # scope review and optimistic-lock checks before any writeback.
+                outcome = {"exit_status": "ScopeReviewStopped", "submission": "",
+                           "stopReason": str(exc)}
             finally:
                 model_input, model_output, cached = _model_usage(agent.messages)
                 input_tokens = model_input + review_totals["input"]
@@ -263,12 +294,14 @@ def execute_project_job(job):
             changes = {}
         elif job.scope == "file" and set(changes) - {target}:
             raise RuntimeError("Agent 修改了本轮授权范围外的文件；改动未应用")
-        if outcome.get("exit_status") != "Submitted":
+        recoverable = {"Submitted", "LimitsExceeded", "StepLimitExceeded",
+                       "TimeExceeded", "RepeatedFormatError", "ScopeReviewStopped"}
+        if outcome.get("exit_status") not in recoverable:
             changes = {}
         if changes:
             allowed, feedback, review_usage = review_edit_scope(
                 job.user_message.content, changes, snapshot,
-                configured_scope_provider(),
+                configured_scope_provider(), execution_evidence=recent_commands,
             )
             service._add_usage(session, {
                 "input": review_usage["inputTokens"],
@@ -289,6 +322,32 @@ def execute_project_job(job):
             )
             if not allowed:
                 raise ScopeReviewError("改动范围审查未通过，文件未应用")
+
+        # Command/diff authorization does not cover the depth of the final prose.
+        # A prose rejection must not discard already reviewed, authorized code.
+        if outcome.get("submission"):
+            reviewer = configured_reviewer(scope_only=True)
+            reviewer.workspace_context = str(recent_commands)[-24000:]
+            try:
+                verdict = reviewer.review(job.user_message.content, str(outcome["submission"])[:3000])
+                usage = verdict.get("usage") or {}
+                totals = {"input": int(usage.get("inputTokens") or 0),
+                          "output": int(usage.get("outputTokens") or 0),
+                          "cache_hit": int(usage.get("cacheHitTokens") or 0),
+                          "cache_miss": int(usage.get("cacheMissTokens") or 0)}
+                service._add_usage(session, totals)
+                input_tokens += totals["input"]
+                output_tokens += totals["output"]
+                allowed = verdict["allowed"]
+                feedback = verdict["feedback"]
+            except GuardError:
+                allowed, feedback = False, "总结审查暂不可用，改用系统事实摘要"
+            AgentToolCall.objects.create(
+                session=session, call_id=f"harness-{job.pk}-{uuid4().hex}"[:64],
+                name="harness_answer_review", arguments={}, ok=allowed,
+                result_excerpt=feedback[:1500])
+            if not allowed:
+                outcome["submission"] = "本轮操作已结束；文件保存情况见下方。此摘要不表示测试全部通过。"
 
         with transaction.atomic():
             current_job = AgentHarnessJob.objects.select_for_update().get(pk=job.pk)

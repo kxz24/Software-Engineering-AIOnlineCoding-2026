@@ -349,7 +349,7 @@ export function WorkbenchPage() {
     // path -> 服务端工作区版本号；发送消息时带上，后端据此决定是否用编辑器内容覆盖
     const [agentRevisions, setAgentRevisions] = useState<Record<string, number>>({});
     const [agentDraft, setAgentDraft] = useState("");
-    const [agentAction, setAgentAction] = useState<"answer" | "run" | "edit">("answer");
+    const [agentAction, setAgentAction] = useState<"answer" | "run" | "edit" | "solve">("answer");
     const [agentScope, setAgentScope] = useState<"file" | "project">("file");
     const [agentProgress, setAgentProgress] = useState<number | null>(null);
     const [agentJobId, setAgentJobId] = useState<number | null>(null);
@@ -1300,13 +1300,14 @@ export function WorkbenchPage() {
                                             <select value={agentAction}
                                                     disabled={agentStreaming}
                                                     aria-label="本轮 AI 授权"
-                                                    onChange={event => setAgentAction(event.target.value as "answer" | "run" | "edit")}>
+                                                    onChange={event => setAgentAction(event.target.value as "answer" | "run" | "edit" | "solve")}>
                                                 <option value="answer">仅回答</option>
                                                 <option value="run">运行验证</option>
                                                 <option value="edit">允许修改</option>
+                                                {problem?.publicFiles && <option value="solve">实现并验证</option>}
                                             </select>
                                         )}
-                                        {agentCaps?.canEditCode && problem?.publicFiles && agentAction === "edit" && (
+                                        {agentCaps?.canEditCode && problem?.publicFiles && ["edit", "solve"].includes(agentAction) && (
                                             <select value={agentScope}
                                                     disabled={agentStreaming}
                                                     aria-label="本轮修改范围"
