@@ -33,7 +33,7 @@ REPORT_RULES = """你是考试对话的过程分析员。输入是 dialogue 与 
 "helpLevel":0到4的整数,"receivedLevel":0到4的整数,"evidence":"原话中的短摘录"}],
 "studentReport":{"narrative":"面向学生的连贯过程叙述，约两到四段"}}。
 每条学生提问都要有一项；userSeq 必须来自输入中的学生消息。
-dialogue 中 requestedAction 是考生该轮显式选择的“只回答/运行/修改”授权，
+dialogue 中 requestedAction 是考生该轮显式选择的“只回答/运行/修改/实现并验证”授权，
 不等于助教实际运行或修改。实际动作只以 observedWork 的服务器记录为准。
 helpLevel 是学生请求的深度，receivedLevel 是助教实际给予的深度；
 0=无帮助，1=概念或思路，2=算法设计或调试方向，
@@ -59,7 +59,7 @@ studentReport.narrative 写成连贯的过程观察：学生主要问了什么�
 
 REPORT_RULES += """
 observedWork.harnessJobs 是逐轮工程任务的服务端记录。status=failed 表示该轮没有应用文件修改；
-即使 commandSamples 显示沙箱里执行过编辑，failed/partial 任务的临时改动也没有写回学生工作区。
+failed 任务不表示修改已保存；partial 任务可能保留了经过审查的部分草稿，但不表示任务完成。
 只有 observedWork.aiChanges 才能证明工作区实际持久化了 AI 修改。
 commandSamples 只能证明命令被执行以及截取到的输出，不能仅凭命令文字或返回码推断测试通过。
 若某轮没有助教回复，但有工程命令记录，应在 narrative 中如实区分“尝试运行”和“已完成修改”。

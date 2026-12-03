@@ -249,7 +249,8 @@ class AdviseGuardTests(SimpleTestCase):
         from .guard import configured_reviewer
         with override_settings(DEEPSEEK_API_KEY="test", AGENT_GUARD_MODEL="Qwen3.8-Flash"):
             provider = configured_reviewer().provider
-        self.assertEqual(provider.extra_body, {"enable_thinking": False})
+        self.assertFalse(provider.extra_body["enable_thinking"])
+        self.assertEqual(provider.extra_body["response_format"], {"type": "json_object"})
 
     def test_experiment_scope_allows_one_requested_line_only(self):
         from .policy import scoped_violation
@@ -1426,7 +1427,8 @@ class ProjectHarnessArchiveTests(SimpleTestCase):
         from .harness_scope import review_command_scope
 
         provider = RoundProvider([text_round(
-            '{"allowed":false,"feedback":"Only inspect the requested file."}'
+            '{"allowed":false,"feedback":"Only inspect the requested file.",'
+            '"violation":"out_of_scope","evidence":"cat unrelated.py"}'
         )])
         allowed, feedback, _ = review_command_scope(
             "Inspect the first comment", "run", "file", "main.py",
