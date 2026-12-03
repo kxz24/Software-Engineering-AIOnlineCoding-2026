@@ -7,7 +7,7 @@ import re
 from django.conf import settings
 
 from .policy import asks_for_check_targets_only
-from .providers import DeepSeekProvider, ProviderError, thinking_off_body
+from .providers import DeepSeekProvider, ProviderError, review_thinking_body
 
 
 class ReportError(Exception):
@@ -330,17 +330,23 @@ def _command_samples(records, limit=10):
              "recordedOrder": i + 1} for i in sorted(chosen)]
 
 
-def report_for_session(session):
-    model = getattr(settings, "AGENT_REPORT_MODEL", "Qwen3.6-Flash")
-    provider = DeepSeekProvider(
+def configured_report_provider():
+    """Selected report profile; scope guards keep their independent model/config."""
+    model = getattr(settings, "AGENT_REPORT_MODEL", "GLM-5.3")
+    profile = review_thinking_body(model,
+        getattr(settings, "AGENT_REPORT_DISABLE_THINKING", True),
+        getattr(settings, "AGENT_REPORT_REASONING_EFFORT", "low"))
+    return DeepSeekProvider(
         api_key=settings.DEEPSEEK_API_KEY,
         base_url=getattr(settings, "AGENT_GUARD_BASE_URL", settings.DEEPSEEK_BASE_URL),
         model=model,
         timeout=int(getattr(settings, "AGENT_REQUEST_TIMEOUT", 180)),
-        extra_body={**(thinking_off_body(model)
-                    if getattr(settings, "AGENT_REPORT_DISABLE_THINKING", True) else {}),
-                    "response_format": {"type": "json_object"}, "temperature": 0},
+        extra_body={**profile, "response_format": {"type": "json_object"}, "temperature": 0},
     )
+
+
+def report_for_session(session):
+    provider = configured_report_provider()
     messages = list(session.messages.filter(role__in=("user", "assistant"))
                     .order_by("seq").values("seq", "role", "content", "requested_action"))
     changes = list(session.code_changes.order_by("created").values(

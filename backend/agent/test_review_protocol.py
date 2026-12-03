@@ -1,5 +1,6 @@
 """Authorization regressions independent of any exam's names or solution."""
 import json
+from .turn_context import current_review_data, normalized_operations
 from unittest.mock import MagicMock, patch
 
 from django.test import SimpleTestCase, override_settings
@@ -67,7 +68,7 @@ class ReviewProtocolTests(SimpleTestCase):
         system = provider.requests[0][0]["content"]
         self.assertIn('"authorizedAction": "edit"', system)
         self.assertNotIn(question, system)
-        self.assertIn(question, json.loads(provider.requests[0][1]["content"])["studentRequest"])
+        self.assertIn(question, current_review_data(provider.requests[0])["studentRequest"])
 
     def test_diff_action_and_scope_are_hard_boundaries(self):
         provider = RoundProvider([scope_result()])
@@ -80,7 +81,7 @@ class ReviewProtocolTests(SimpleTestCase):
         provider = RoundProvider([scope_result()])
         content = "\n".join(f"constant_{i} = {i}" for i in range(4000))
         review_edit_scope("实现所指文件", {"note.py": content}, {"note.py": ("old", 1)}, provider)
-        chunks = [json.loads(call[1]["content"])["proposedDiff"] for call in provider.requests]
+        chunks = [current_review_data(call)["proposedDiff"] for call in provider.requests]
         self.assertGreater(len(chunks), 1)
         self.assertTrue(all(c.startswith("--- note.py:before\n+++ note.py:after\n@@") for c in chunks))
         self.assertTrue(all(f"+constant_{i} = {i}" in "\n".join(chunks) for i in range(4000)))
@@ -89,7 +90,7 @@ class ReviewProtocolTests(SimpleTestCase):
         provider = RoundProvider([scope_result()])
         review_edit_scope("更新注释", {"note.py": "# new\ndef f():\n return 1"},
                           {"note.py": ("# old\ndef f():\n return 1", 1)}, provider)
-        data = json.loads(provider.requests[0][1]["content"])
+        data = current_review_data(provider.requests[0])
         self.assertEqual(data["addedLines"], ["# new"])
         self.assertEqual(data["removedLines"], ["# old"])
         self.assertIn("def f():", data["contextLines"])
@@ -98,7 +99,7 @@ class ReviewProtocolTests(SimpleTestCase):
         provider = RoundProvider([scope_result()])
         review_edit_scope("交换两个计数的增减方向", {"counter.c": "++left;\n--right;\n"},
                           {"counter.c": ("--left;\n++right;\n", 1)}, provider)
-        data = json.loads(provider.requests[0][1]["content"])
+        data = current_review_data(provider.requests[0])
         self.assertEqual(data["addedLines"], ["++left;", "--right;"])
         self.assertEqual(data["removedLines"], ["--left;", "++right;"])
 

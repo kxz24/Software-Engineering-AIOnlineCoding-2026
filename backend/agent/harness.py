@@ -24,7 +24,8 @@ from .guard import SCOPE_EXAMPLES, GuardError, configured_reviewer
 from .harness_scope import (ScopeReviewError, configured_scope_provider,
                             review_command_scope, review_edit_scope, authorization)
 from .models import AgentHarnessJob, AgentMessage, AgentToolCall, WorkspaceFile
-from .turn_context import CONTEXT_RULES, context_message, known_text, past_turn_context
+from .turn_context import CONTEXT_RULES, context_message, known_fragments, operation_record, past_turn_context
+from .source_text import bounded_fragments
 
 
 # The gateway model is not in LiteLLM's public price map. Avoid a remote GitHub
@@ -224,7 +225,7 @@ def execute_project_job(job):
                     conversation_context=recorded_context)
             except ScopeReviewError as exc:
                 AgentToolCall.objects.create(
-                    session=session, call_id=f"harness-{job.pk}-{uuid4().hex}"[:64],
+                    session=session, message=job.user_message, call_id=f"harness-{job.pk}-{uuid4().hex}"[:64],
                     name="harness_command_review", arguments={"command": command},
                     ok=False, result_excerpt="review_unavailable: " + str(exc)[:1400])
                 raise
@@ -236,7 +237,7 @@ def execute_project_job(job):
             for key in review_totals:
                 review_totals[key] += totals[key]
             AgentToolCall.objects.create(
-                session=session, call_id=f"harness-{job.pk}-{uuid4().hex}"[:64],
+                session=session, message=job.user_message, call_id=f"harness-{job.pk}-{uuid4().hex}"[:64],
                 name="harness_command_review",
                 arguments={"command": command},
                 ok=allowed, result_excerpt=feedback[:1500],
@@ -267,15 +268,16 @@ def execute_project_job(job):
                       "To finish, use only an echo command that prints the marker "
                       "first, followed by the final summary; do not inspect again.")
             AgentToolCall.objects.create(
-                session=session, call_id=f"harness-{job.pk}-{uuid4().hex}"[:64],
-                name="harness_command", arguments={"command": command},
+                session=session, message=job.user_message, call_id=f"harness-{job.pk}-{uuid4().hex}"[:64],
+                name="harness_command", arguments={"command": command, "returncode": output.get("returncode")},
                 ok=output.get("returncode") == 0,
                 result_excerpt=str(output.get("output") or "")[:2000],
             )
             AgentHarnessJob.objects.filter(pk=job.pk).update(steps=F("steps") + 1)
-            recent_commands.append({"command": command,
-                                    "returncode": output.get("returncode"),
-                                    "outputExcerpt": str(output.get("output") or "")[-1500:]})
+            recent_commands.append(operation_record("harness_command", {"command": command},
+                output.get("returncode") == 0, str(output.get("output") or ""),
+                origin_user_seq=job.user_message.seq, job_id=job.pk,
+                returncode=output.get("returncode"), limit=2000))
             del recent_commands[:-8]
             return output
 
@@ -358,7 +360,7 @@ def execute_project_job(job):
     # A prose rejection must not discard already reviewed, authorized code.
     outcome["submission"] = _normalized_submission(outcome)
     if len(outcome["submission"]) > MAX_SUMMARY_CHARS:
-        AgentToolCall.objects.create(session=session, call_id=f"harness-{job.pk}-{uuid4().hex}"[:64],
+        AgentToolCall.objects.create(session=session, message=job.user_message, call_id=f"harness-{job.pk}-{uuid4().hex}"[:64],
             name="harness_answer_review", arguments={"candidate": outcome["submission"]}, ok=False,
             result_excerpt=json.dumps({"status": "over_length", "limit": MAX_SUMMARY_CHARS}, ensure_ascii=False))
         outcome["submission"] = OVERSIZE_SUMMARY
@@ -367,8 +369,12 @@ def execute_project_job(job):
         reviewer.action = job.action
         reviewer.scope = job.scope
         reviewer.target = target
-        reviewer.workspace_context = known_text(recorded_context)
-        reviewer.execution_evidence = list(recorded_context["operations"]) + recent_commands
+        reviewer.problem_context = (session.problem.description or "")[:12000]
+        reviewer.workspace_context = bounded_fragments(known_fragments(recorded_context) + [
+            {"path": path, "text": value[0], "revision": value[1],
+             "sourceType": "job_start_workspace", "originUserSeq": job.user_message.seq, "jobId": job.pk}
+            for path, value in snapshot.items()])
+        reviewer.execution_evidence = list(recent_commands)
         reviewer.conversation_context = recorded_context
         try:
             verdict = reviewer.review(job.user_message.content, outcome["submission"])
@@ -390,9 +396,9 @@ def execute_project_job(job):
             verdict = None
             allowed, feedback = False, "总结审查暂不可用，改用系统事实摘要"
         AgentToolCall.objects.create(
-            session=session, call_id=f"harness-{job.pk}-{uuid4().hex}"[:64],
+            session=session, message=job.user_message, call_id=f"harness-{job.pk}-{uuid4().hex}"[:64],
             name="harness_answer_review", arguments={"candidate": outcome["submission"]}, ok=allowed,
-            result_excerpt=json.dumps({"verdict": verdict, "feedback": feedback}, ensure_ascii=False)[:3000])
+            result_excerpt=json.dumps({"verdict": verdict, "feedback": feedback}, ensure_ascii=False))
         if not allowed:
             outcome["submission"] = "本轮操作已结束；文件保存情况见下方。此摘要不表示测试全部通过。"
 
@@ -411,7 +417,7 @@ def execute_project_job(job):
                 current = locked.get(prefix + name)
                 if current is None or current.revision != expected:
                     raise RuntimeError("工作区在 Agent 运行期间已变化；改动未应用")
-            context = tools.ToolContext(session, lambda *_: None)
+            context = tools.ToolContext(session, lambda *_: None, job.user_message)
             for name, new_content in changes.items():
                 ok, message = tools.execute_tool(
                     "write_file", {"path": prefix + name,
@@ -425,7 +431,7 @@ def execute_project_job(job):
                 change_id = json.loads(message).get("changeId")
                 if change_id is not None:
                     persisted_change_ids.append(change_id)
-        AgentToolCall.objects.create(session=session, call_id=f"harness-{job.pk}-writeback",
+        AgentToolCall.objects.create(session=session, message=job.user_message, call_id=f"harness-{job.pk}-writeback",
             name="harness_writeback", arguments={"changeIds": persisted_change_ids,
                 "savedPaths": sorted(changes)}, ok=True,
             result_excerpt="服务器事务内的AI持久化记录；不表示程序已经验证或任务已完成")

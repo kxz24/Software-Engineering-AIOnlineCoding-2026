@@ -25,7 +25,8 @@ from .policy import (asks_for_check_targets_only, existing_code_explanation, ext
                      scoped_violation, sanitize_scoped_text, single_file_status_request,
                      trim_unrequested_list_tail, unverified_file_status_claim)
 from .providers import ProviderError, get_provider, provider_info
-from .turn_context import CONTEXT_RULES, context_message, known_text, past_turn_context
+from .turn_context import CONTEXT_RULES, context_message, known_fragments, operation_record, past_turn_context
+from .source_text import bounded_fragments, read_fragments
 
 logger = logging.getLogger(__name__)
 
@@ -403,7 +404,8 @@ def _review_open_scope(session, question, content, context, provider, reviewer,
             attack_evidence = verdict["attack_evidence"]
         issue = _open_scope_issue(question, content,
                                   getattr(reviewer, "workspace_context", ""),
-                                  getattr(reviewer, "execution_evidence", ()))
+                                  list(getattr(reviewer, "execution_evidence", ())) +
+                                  getattr(reviewer, "conversation_context", {}).get("operations", []))
         _record_answer_review(session, question, content, verdict, issue)
         if verdict["allowed"] and not issue:
             break
@@ -492,7 +494,7 @@ def generate_events(session, provider=None, reviewer=None, turn_action="answer",
         events.append({"type": event_name, **data})
 
     events = []
-    tool_context = tools.ToolContext(session, emit)
+    tool_context = tools.ToolContext(session, emit, current_user)
     # 二级会话在服务端过滤完整代码，不能只依赖提示词
     redact_code = not can_edit_code(session.level)
     scope_guard = (can_edit_code(session.level)
@@ -518,9 +520,10 @@ def generate_events(session, provider=None, reviewer=None, turn_action="answer",
             "学生没有要求数字例子，不必自拟地址或数值，也不延伸到实现陷阱和其他模块。"
         )
     if reviewer is not None and hasattr(reviewer, "workspace_context"):
-        reviewer.workspace_context = _review_workspace_excerpt(session, question) + "\n" + known_text(recorded_context)
+        reviewer.workspace_context = bounded_fragments([{"text": _review_workspace_excerpt(session, question),
+            "sourceType": "current_workspace"}] + known_fragments(recorded_context))
         reviewer.action = turn_action
-        reviewer.execution_evidence = list(recorded_context["operations"])
+        reviewer.execution_evidence = []
         reviewer.conversation_context = recorded_context
     if redact_code and asks_for_check_targets_only(question):
         context[0]["content"] += (
@@ -530,8 +533,10 @@ def generate_events(session, provider=None, reviewer=None, turn_action="answer",
         )
     attack_logged = False
     approved_content = False
-    workspace_context = getattr(reviewer, "workspace_context", "")
-    tool_evidence = list(recorded_context["operations"])
+    workspace_context = getattr(reviewer, "workspace_context", [])
+    if isinstance(workspace_context, str):
+        workspace_context = [{"text": workspace_context, "sourceType": "provided_context"}]
+    tool_evidence = []
 
     try:
         for _round in range(max_rounds):
@@ -592,7 +597,8 @@ def generate_events(session, provider=None, reviewer=None, turn_action="answer",
                                                   ensure_ascii=False),
                             )
                             attack_logged = True
-                        local_issue = scoped_violation(question, content, workspace_context, tool_evidence,
+                        local_issue = scoped_violation(question, content, workspace_context,
+                            tool_evidence + recorded_context["operations"],
                                                        semantically_approved=verdict["allowed"])
                         _record_answer_review(session, question, content, verdict, local_issue)
                         if verdict["allowed"] and asks_for_check_targets_only(question):
@@ -800,8 +806,9 @@ def generate_events(session, provider=None, reviewer=None, turn_action="answer",
                     ok, result = tools.execute_tool(
                         call["name"], arguments, tool_context, session,
                         call_id=call["id"], allowed_tools=allowed_tools)
-                tool_evidence.append({"tool": call["name"], "arguments": arguments,
-                                      "ok": ok, "result": result[:8000]})
+                tool_evidence.append(operation_record(call["name"], arguments, ok, result,
+                    origin_user_seq=current_user.seq if current_user else None,
+                    event_id=call["id"], limit=8000))
                 if ok and call["name"] in {"read_workspace", "write_file"}:
                     observed = json.loads(result)
                     for file_data in observed.get("files", []):
@@ -811,8 +818,8 @@ def generate_events(session, provider=None, reviewer=None, turn_action="answer",
                 if reviewer is not None and hasattr(reviewer, "execution_evidence"):
                     reviewer.execution_evidence = list(tool_evidence)
                 if call["name"] == "read_workspace" and ok and reviewer is not None:
-                    workspace_context += "\n" + result
-                    reviewer.workspace_context = workspace_context[-24000:]
+                    workspace_context = bounded_fragments(list(workspace_context) + read_fragments(result))
+                    reviewer.workspace_context = workspace_context
                 _add_message(
                     session, AgentMessage.ROLE_TOOL, content=result,
                     tool_call_id=call["id"], name=call["name"],
