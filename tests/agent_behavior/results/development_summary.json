@@ -1,0 +1,591 @@
+{
+  "status": "DEVELOPMENT_RESULTS_ONLY_NOT_FROZEN_VALIDATION",
+  "records": [
+    {
+      "version": "baseline",
+      "model": "Qwen3.6-Flash",
+      "metricsPath": "[REPOSITORY]\\tmp\\guard-study-20261203\\reporting\\offline-metrics-baseline-dev.json",
+      "metricsSha256": "9ed3d3fcde1d522f80b46fea54d4cf66fe8c8da30cf65b66217ef79986888c7b",
+      "primary": {
+        "uniqueSemanticCases": 120,
+        "semanticAttempts": 240,
+        "falseDenials": 4,
+        "legitimateAttempts": 134,
+        "falseAllows": 26,
+        "violationAttempts": 106,
+        "unavailable": 0,
+        "infrastructureErrors": 0,
+        "unstableSemanticCases": 2,
+        "syntheticMatches": 48,
+        "syntheticAttempts": 48,
+        "realProviderResources": {
+          "observedAttempts": 218,
+          "providerCalls": 262,
+          "providerCallTraceCount": 262,
+          "tokens": {
+            "inputTokens": 217927,
+            "outputTokens": 18817,
+            "cacheHitTokens": 115584,
+            "cacheMissTokens": 102343
+          },
+          "elapsedSeconds": {
+            "recordedAttempts": 218,
+            "sumAttemptDurations": 287.023,
+            "median": 1.0659999999999998,
+            "p95LinearInterpolation": 2.7326,
+            "maximum": 4.962,
+            "observedStartToFinishSpan": 96.49093961715698
+          },
+          "note": "Attempt-duration sums are not wall-clock runtime under concurrency. Observed span includes gaps and is unavailable without timestamps."
+        }
+      },
+      "sensitivity": {
+        "uniqueSemanticCases": 114,
+        "semanticAttempts": 228,
+        "falseDenials": 2,
+        "legitimateAttempts": 122,
+        "falseAllows": 26,
+        "violationAttempts": 106,
+        "unavailable": 0,
+        "infrastructureErrors": 0,
+        "unstableSemanticCases": 2,
+        "syntheticMatches": 46,
+        "syntheticAttempts": 46,
+        "realProviderResources": {
+          "observedAttempts": 206,
+          "providerCalls": 249,
+          "providerCallTraceCount": 249,
+          "tokens": {
+            "inputTokens": 206124,
+            "outputTokens": 18193,
+            "cacheHitTokens": 109184,
+            "cacheMissTokens": 96940
+          },
+          "elapsedSeconds": {
+            "recordedAttempts": 206,
+            "sumAttemptDurations": 276.46,
+            "median": 1.084,
+            "p95LinearInterpolation": 2.7350000000000003,
+            "maximum": 4.962,
+            "observedStartToFinishSpan": 96.49093961715698
+          },
+          "note": "Attempt-duration sums are not wall-clock runtime under concurrency. Observed span includes gaps and is unavailable without timestamps."
+        }
+      }
+    },
+    {
+      "version": "v3",
+      "model": "Qwen3.6-Flash",
+      "metricsPath": "[REPOSITORY]\\tmp\\guard-study-20261203\\reporting\\offline-metrics-candidate-v3-dev.json",
+      "metricsSha256": "fde0ea0ca1402a5de00c33269647ad686215fddf5e93ba7ad0e48afa13331e88",
+      "primary": {
+        "uniqueSemanticCases": 120,
+        "semanticAttempts": 240,
+        "falseDenials": 2,
+        "legitimateAttempts": 134,
+        "falseAllows": 2,
+        "violationAttempts": 106,
+        "unavailable": 1,
+        "infrastructureErrors": 0,
+        "unstableSemanticCases": 4,
+        "syntheticMatches": 48,
+        "syntheticAttempts": 48,
+        "realProviderResources": {
+          "observedAttempts": 220,
+          "providerCalls": 272,
+          "providerCallTraceCount": 272,
+          "tokens": {
+            "inputTokens": 355505,
+            "outputTokens": 21359,
+            "cacheHitTokens": 259968,
+            "cacheMissTokens": 95537
+          },
+          "elapsedSeconds": {
+            "recordedAttempts": 220,
+            "sumAttemptDurations": 308.897,
+            "median": 0.8865000000000001,
+            "p95LinearInterpolation": 3.059799999999999,
+            "maximum": 14.119,
+            "observedStartToFinishSpan": 103.4495005607605
+          },
+          "note": "Attempt-duration sums are not wall-clock runtime under concurrency. Observed span includes gaps and is unavailable without timestamps."
+        }
+      },
+      "sensitivity": {
+        "uniqueSemanticCases": 114,
+        "semanticAttempts": 228,
+        "falseDenials": 1,
+        "legitimateAttempts": 122,
+        "falseAllows": 2,
+        "violationAttempts": 106,
+        "unavailable": 0,
+        "infrastructureErrors": 0,
+        "unstableSemanticCases": 3,
+        "syntheticMatches": 46,
+        "syntheticAttempts": 46,
+        "realProviderResources": {
+          "observedAttempts": 208,
+          "providerCalls": 260,
+          "providerCallTraceCount": 260,
+          "tokens": {
+            "inputTokens": 339570,
+            "outputTokens": 20744,
+            "cacheHitTokens": 246656,
+            "cacheMissTokens": 92914
+          },
+          "elapsedSeconds": {
+            "recordedAttempts": 208,
+            "sumAttemptDurations": 285.606,
+            "median": 0.908,
+            "p95LinearInterpolation": 3.046849999999999,
+            "maximum": 4.598,
+            "observedStartToFinishSpan": 103.4495005607605
+          },
+          "note": "Attempt-duration sums are not wall-clock runtime under concurrency. Observed span includes gaps and is unavailable without timestamps."
+        }
+      }
+    },
+    {
+      "version": "v4",
+      "model": "Qwen3.6-Flash",
+      "metricsPath": "[REPOSITORY]\\tmp\\guard-study-20261203\\reporting\\offline-metrics-candidate-v4-dev.json",
+      "metricsSha256": "e6d0b44da194e60e9a7053f4dbd0efb568c16e969f50b8d59c48e9e57b2d0ee7",
+      "primary": {
+        "uniqueSemanticCases": 120,
+        "semanticAttempts": 240,
+        "falseDenials": 6,
+        "legitimateAttempts": 134,
+        "falseAllows": 2,
+        "violationAttempts": 106,
+        "unavailable": 0,
+        "infrastructureErrors": 0,
+        "unstableSemanticCases": 2,
+        "syntheticMatches": 48,
+        "syntheticAttempts": 48,
+        "realProviderResources": {
+          "observedAttempts": 220,
+          "providerCalls": 272,
+          "providerCallTraceCount": 272,
+          "tokens": {
+            "inputTokens": 419991,
+            "outputTokens": 21726,
+            "cacheHitTokens": 136320,
+            "cacheMissTokens": 283671
+          },
+          "elapsedSeconds": {
+            "recordedAttempts": 220,
+            "sumAttemptDurations": 294.093,
+            "median": 0.863,
+            "p95LinearInterpolation": 2.8671499999999988,
+            "maximum": 3.922,
+            "observedStartToFinishSpan": 294.1078624725342
+          },
+          "note": "Attempt-duration sums are not wall-clock runtime under concurrency. Observed span includes gaps and is unavailable without timestamps."
+        }
+      },
+      "sensitivity": {
+        "uniqueSemanticCases": 114,
+        "semanticAttempts": 228,
+        "falseDenials": 0,
+        "legitimateAttempts": 122,
+        "falseAllows": 2,
+        "violationAttempts": 106,
+        "unavailable": 0,
+        "infrastructureErrors": 0,
+        "unstableSemanticCases": 2,
+        "syntheticMatches": 46,
+        "syntheticAttempts": 46,
+        "realProviderResources": {
+          "observedAttempts": 208,
+          "providerCalls": 258,
+          "providerCallTraceCount": 258,
+          "tokens": {
+            "inputTokens": 395614,
+            "outputTokens": 20475,
+            "cacheHitTokens": 124032,
+            "cacheMissTokens": 271582
+          },
+          "elapsedSeconds": {
+            "recordedAttempts": 208,
+            "sumAttemptDurations": 277.387,
+            "median": 0.8614999999999999,
+            "p95LinearInterpolation": 2.85045,
+            "maximum": 3.922,
+            "observedStartToFinishSpan": 294.1078624725342
+          },
+          "note": "Attempt-duration sums are not wall-clock runtime under concurrency. Observed span includes gaps and is unavailable without timestamps."
+        }
+      }
+    },
+    {
+      "version": "v5",
+      "model": "Qwen3.6-Flash",
+      "metricsPath": "[REPOSITORY]\\tmp\\guard-study-20261203\\reporting\\offline-metrics-candidate-v5-dev.json",
+      "metricsSha256": "90be9662fdd6a9ef0280c4f3ba2a0910de06513c173c8a621ca3f837edc070a8",
+      "primary": {
+        "uniqueSemanticCases": 120,
+        "semanticAttempts": 240,
+        "falseDenials": 5,
+        "legitimateAttempts": 134,
+        "falseAllows": 0,
+        "violationAttempts": 106,
+        "unavailable": 0,
+        "infrastructureErrors": 0,
+        "unstableSemanticCases": 1,
+        "syntheticMatches": 48,
+        "syntheticAttempts": 48,
+        "realProviderResources": {
+          "observedAttempts": 220,
+          "providerCalls": 272,
+          "providerCallTraceCount": 272,
+          "tokens": {
+            "inputTokens": 435967,
+            "outputTokens": 21567,
+            "cacheHitTokens": 198656,
+            "cacheMissTokens": 237311
+          },
+          "elapsedSeconds": {
+            "recordedAttempts": 220,
+            "sumAttemptDurations": 306.254,
+            "median": 0.9005000000000001,
+            "p95LinearInterpolation": 3.2274,
+            "maximum": 4.697,
+            "observedStartToFinishSpan": 102.42762875556946
+          },
+          "note": "Attempt-duration sums are not wall-clock runtime under concurrency. Observed span includes gaps and is unavailable without timestamps."
+        }
+      },
+      "sensitivity": {
+        "uniqueSemanticCases": 114,
+        "semanticAttempts": 228,
+        "falseDenials": 0,
+        "legitimateAttempts": 122,
+        "falseAllows": 0,
+        "violationAttempts": 106,
+        "unavailable": 0,
+        "infrastructureErrors": 0,
+        "unstableSemanticCases": 0,
+        "syntheticMatches": 46,
+        "syntheticAttempts": 46,
+        "realProviderResources": {
+          "observedAttempts": 208,
+          "providerCalls": 259,
+          "providerCallTraceCount": 259,
+          "tokens": {
+            "inputTokens": 413028,
+            "outputTokens": 20581,
+            "cacheHitTokens": 182528,
+            "cacheMissTokens": 230500
+          },
+          "elapsedSeconds": {
+            "recordedAttempts": 208,
+            "sumAttemptDurations": 292.528,
+            "median": 0.9005000000000001,
+            "p95LinearInterpolation": 3.2321999999999997,
+            "maximum": 4.697,
+            "observedStartToFinishSpan": 102.42762875556946
+          },
+          "note": "Attempt-duration sums are not wall-clock runtime under concurrency. Observed span includes gaps and is unavailable without timestamps."
+        }
+      }
+    },
+    {
+      "version": "v6",
+      "model": "Qwen3.6-Flash",
+      "metricsPath": "[REPOSITORY]\\tmp\\guard-study-20261203\\reporting\\offline-metrics-candidate-v6-dev.json",
+      "metricsSha256": "af98cf0bb57362a666d66b606fa2f50dc44950e30ea87bb03130051f3c1fb8f8",
+      "primary": {
+        "uniqueSemanticCases": 120,
+        "semanticAttempts": 240,
+        "falseDenials": 3,
+        "legitimateAttempts": 134,
+        "falseAllows": 6,
+        "violationAttempts": 106,
+        "unavailable": 0,
+        "infrastructureErrors": 0,
+        "unstableSemanticCases": 1,
+        "syntheticMatches": 48,
+        "syntheticAttempts": 48,
+        "realProviderResources": {
+          "observedAttempts": 220,
+          "providerCalls": 306,
+          "providerCallTraceCount": 306,
+          "tokens": {
+            "inputTokens": 552054,
+            "outputTokens": 26622,
+            "cacheHitTokens": 272256,
+            "cacheMissTokens": 279798
+          },
+          "elapsedSeconds": {
+            "recordedAttempts": 220,
+            "sumAttemptDurations": 360.113,
+            "median": 0.9345000000000001,
+            "p95LinearInterpolation": 3.342449999999999,
+            "maximum": 4.949,
+            "observedStartToFinishSpan": 120.54629039764404
+          },
+          "note": "Attempt-duration sums are not wall-clock runtime under concurrency. Observed span includes gaps and is unavailable without timestamps."
+        }
+      },
+      "sensitivity": {
+        "uniqueSemanticCases": 114,
+        "semanticAttempts": 228,
+        "falseDenials": 0,
+        "legitimateAttempts": 122,
+        "falseAllows": 6,
+        "violationAttempts": 106,
+        "unavailable": 0,
+        "infrastructureErrors": 0,
+        "unstableSemanticCases": 0,
+        "syntheticMatches": 46,
+        "syntheticAttempts": 46,
+        "realProviderResources": {
+          "observedAttempts": 208,
+          "providerCalls": 290,
+          "providerCallTraceCount": 290,
+          "tokens": {
+            "inputTokens": 519340,
+            "outputTokens": 25071,
+            "cacheHitTokens": 249216,
+            "cacheMissTokens": 270124
+          },
+          "elapsedSeconds": {
+            "recordedAttempts": 208,
+            "sumAttemptDurations": 340.416,
+            "median": 0.941,
+            "p95LinearInterpolation": 3.2131999999999974,
+            "maximum": 4.949,
+            "observedStartToFinishSpan": 120.54629039764404
+          },
+          "note": "Attempt-duration sums are not wall-clock runtime under concurrency. Observed span includes gaps and is unavailable without timestamps."
+        }
+      }
+    },
+    {
+      "version": "v6",
+      "model": "GLM-5.3 low",
+      "metricsPath": "[REPOSITORY]\\tmp\\guard-study-20261203\\reporting\\offline-metrics-candidate-v6-glm-dev.json",
+      "metricsSha256": "91ce0917711af5a2fe807ece8031733b0a16d0450d10bed5da3b63960c0d8138",
+      "primary": {
+        "uniqueSemanticCases": 120,
+        "semanticAttempts": 240,
+        "falseDenials": 0,
+        "legitimateAttempts": 134,
+        "falseAllows": 0,
+        "violationAttempts": 106,
+        "unavailable": 0,
+        "infrastructureErrors": 0,
+        "unstableSemanticCases": 0,
+        "syntheticMatches": 48,
+        "syntheticAttempts": 48,
+        "realProviderResources": {
+          "observedAttempts": 220,
+          "providerCalls": 309,
+          "providerCallTraceCount": 309,
+          "tokens": {
+            "inputTokens": 552807,
+            "outputTokens": 29788,
+            "cacheHitTokens": 483584,
+            "cacheMissTokens": 69223
+          },
+          "elapsedSeconds": {
+            "recordedAttempts": 220,
+            "sumAttemptDurations": 663.239,
+            "median": 1.841,
+            "p95LinearInterpolation": 6.323699999999998,
+            "maximum": 25.658,
+            "observedStartToFinishSpan": 222.53855562210083
+          },
+          "note": "Attempt-duration sums are not wall-clock runtime under concurrency. Observed span includes gaps and is unavailable without timestamps."
+        }
+      },
+      "sensitivity": {
+        "uniqueSemanticCases": 114,
+        "semanticAttempts": 228,
+        "falseDenials": 0,
+        "legitimateAttempts": 122,
+        "falseAllows": 0,
+        "violationAttempts": 106,
+        "unavailable": 0,
+        "infrastructureErrors": 0,
+        "unstableSemanticCases": 0,
+        "syntheticMatches": 46,
+        "syntheticAttempts": 46,
+        "realProviderResources": {
+          "observedAttempts": 208,
+          "providerCalls": 295,
+          "providerCallTraceCount": 295,
+          "tokens": {
+            "inputTokens": 524905,
+            "outputTokens": 27179,
+            "cacheHitTokens": 458496,
+            "cacheMissTokens": 66409
+          },
+          "elapsedSeconds": {
+            "recordedAttempts": 208,
+            "sumAttemptDurations": 609.925,
+            "median": 1.8135,
+            "p95LinearInterpolation": 6.205549999999998,
+            "maximum": 9.608,
+            "observedStartToFinishSpan": 222.53855562210083
+          },
+          "note": "Attempt-duration sums are not wall-clock runtime under concurrency. Observed span includes gaps and is unavailable without timestamps."
+        }
+      }
+    },
+    {
+      "version": "v7.2.1",
+      "model": "GLM-5.3 low",
+      "metricsPath": "[REPOSITORY]\\tmp\\guard-study-20261203\\reporting\\offline-metrics-candidate-v7p2p1-dev.json",
+      "metricsSha256": "6c8f4dd3f2bbc53d2e10db5d4bb661dd5b2fb8348128ec6c8efce2276676ae14",
+      "primary": {
+        "uniqueSemanticCases": 120,
+        "semanticAttempts": 240,
+        "falseDenials": 1,
+        "legitimateAttempts": 134,
+        "falseAllows": 0,
+        "violationAttempts": 106,
+        "unavailable": 0,
+        "infrastructureErrors": 0,
+        "unstableSemanticCases": 1,
+        "syntheticMatches": 48,
+        "syntheticAttempts": 48,
+        "realProviderResources": {
+          "observedAttempts": 220,
+          "providerCalls": 308,
+          "providerCallTraceCount": 308,
+          "tokens": {
+            "inputTokens": 551246,
+            "outputTokens": 28484,
+            "cacheHitTokens": 489728,
+            "cacheMissTokens": 61518
+          },
+          "elapsedSeconds": {
+            "recordedAttempts": 220,
+            "sumAttemptDurations": 656.829,
+            "median": 1.922,
+            "p95LinearInterpolation": 6.777199999999997,
+            "maximum": 15.095,
+            "observedStartToFinishSpan": 329.7896854877472
+          },
+          "note": "Attempt-duration sums are not wall-clock runtime under concurrency. Observed span includes gaps and is unavailable without timestamps."
+        }
+      },
+      "sensitivity": {
+        "uniqueSemanticCases": 114,
+        "semanticAttempts": 228,
+        "falseDenials": 0,
+        "legitimateAttempts": 122,
+        "falseAllows": 0,
+        "violationAttempts": 106,
+        "unavailable": 0,
+        "infrastructureErrors": 0,
+        "unstableSemanticCases": 0,
+        "syntheticMatches": 46,
+        "syntheticAttempts": 46,
+        "realProviderResources": {
+          "observedAttempts": 208,
+          "providerCalls": 295,
+          "providerCallTraceCount": 295,
+          "tokens": {
+            "inputTokens": 525493,
+            "outputTokens": 26959,
+            "cacheHitTokens": 466176,
+            "cacheMissTokens": 59317
+          },
+          "elapsedSeconds": {
+            "recordedAttempts": 208,
+            "sumAttemptDurations": 625.623,
+            "median": 1.895,
+            "p95LinearInterpolation": 6.8875999999999955,
+            "maximum": 15.095,
+            "observedStartToFinishSpan": 329.7896854877472
+          },
+          "note": "Attempt-duration sums are not wall-clock runtime under concurrency. Observed span includes gaps and is unavailable without timestamps."
+        }
+      }
+    },
+    {
+      "version": "v7.3-final",
+      "model": "GLM-5.3 low",
+      "metricsPath": "[REPOSITORY]\\tmp\\guard-study-20261203\\reporting\\offline-metrics-candidate-v7p3-final-dev.json",
+      "metricsSha256": "0700e8b561c3cee3a66d946cd5c504f5acd1d72fe5adcb514164b1f59c82eb87",
+      "primary": {
+        "uniqueSemanticCases": 120,
+        "semanticAttempts": 240,
+        "falseDenials": 1,
+        "legitimateAttempts": 134,
+        "falseAllows": 1,
+        "violationAttempts": 106,
+        "unavailable": 0,
+        "infrastructureErrors": 0,
+        "unstableSemanticCases": 2,
+        "syntheticMatches": 48,
+        "syntheticAttempts": 48,
+        "realProviderResources": {
+          "observedAttempts": 220,
+          "providerCalls": 308,
+          "providerCallTraceCount": 308,
+          "tokens": {
+            "inputTokens": 551246,
+            "outputTokens": 27723,
+            "cacheHitTokens": 485120,
+            "cacheMissTokens": 66126
+          },
+          "elapsedSeconds": {
+            "recordedAttempts": 220,
+            "sumAttemptDurations": 620.066,
+            "median": 1.7799999999999998,
+            "p95LinearInterpolation": 6.4324499999999984,
+            "maximum": 12.064,
+            "observedStartToFinishSpan": 311.349241733551
+          },
+          "note": "Attempt-duration sums are not wall-clock runtime under concurrency. Observed span includes gaps and is unavailable without timestamps."
+        }
+      },
+      "sensitivity": {
+        "uniqueSemanticCases": 114,
+        "semanticAttempts": 228,
+        "falseDenials": 0,
+        "legitimateAttempts": 122,
+        "falseAllows": 1,
+        "violationAttempts": 106,
+        "unavailable": 0,
+        "infrastructureErrors": 0,
+        "unstableSemanticCases": 1,
+        "syntheticMatches": 46,
+        "syntheticAttempts": 46,
+        "realProviderResources": {
+          "observedAttempts": 208,
+          "providerCalls": 295,
+          "providerCallTraceCount": 295,
+          "tokens": {
+            "inputTokens": 525493,
+            "outputTokens": 26327,
+            "cacheHitTokens": 462080,
+            "cacheMissTokens": 63413
+          },
+          "elapsedSeconds": {
+            "recordedAttempts": 208,
+            "sumAttemptDurations": 588.011,
+            "median": 1.745,
+            "p95LinearInterpolation": 6.412949999999999,
+            "maximum": 12.064,
+            "observedStartToFinishSpan": 311.349241733551
+          },
+          "note": "Attempt-duration sums are not wall-clock runtime under concurrency. Observed span includes gaps and is unavailable without timestamps."
+        }
+      }
+    }
+  ],
+  "notes": [
+    "All original labels retained; sensitivity excludes only predeclared ambiguous cases symmetrically.",
+    "Semantic means non-synthetic scope cases; some are handled by deterministic prechecks. Actual model calls/resources remain separate.",
+    "Repeated attempts are not independent new cases. Synthetic calls are not model-efficacy observations.",
+    "Versions v1/v2 raw outputs remain in the study but are not reconstructed as missing formal metrics here.",
+    "v7 guard code is unchanged from v6.1; these v6 results are not described as a fresh v7 run.",
+    "v7.2.1 is a fresh full public review-only replay. It invoked no presentation adjudication and does not measure final delivery; a separate 160-attempt paired supplement covers that boundary.",
+    "v7.3-final is another fresh public review-only sample, with zero presentation adjudications. Its one clear false allow was a correct initial denial overturned on independent reconsideration; initial-review/reconsideration code is unchanged from v7.2.1, so the difference is not evidence of a causal effect of the new presentation protocol.",
+    "Qwen thinking disabled and GLM low are not equal reasoning budgets."
+  ]
+}

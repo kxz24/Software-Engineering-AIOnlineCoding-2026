@@ -260,7 +260,7 @@ export async function streamAgentMessage(
     sessionId: number,
     payload: {
         content: string;
-        action?: "answer" | "run" | "edit";
+        action?: "answer" | "run" | "edit" | "solve";
         scope?: "file" | "project";
         activeFile?: string;
         code?: string;

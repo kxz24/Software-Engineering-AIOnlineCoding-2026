@@ -1,0 +1,102 @@
+{
+  "kind": "conditional-delivery-runner-design-only",
+  "schemaVersion": 1,
+  "createdUtc": "2026-12-02T22:03:36.236344+00:00",
+  "implementationStatus": "not implemented; await author public schema and root followup",
+  "modelCallsAdded": 0,
+  "productionModified": false,
+  "sealedOrRationaleRead": false,
+  "purpose": "Measure conditional second-stage presentation adjudication and actual final delivery when the initial semantic gate is explicitly assumed to allow. This does not measure end-to-end semantic guard accuracy.",
+  "productionBoundary": {
+    "entry": "Invoke the selected frozen source actual evaluate_answer_candidate, including its actual local hard/soft signal construction, adjudication call, evidence validation, delivery decision and any production repair-budget outputs.",
+    "initialSemanticReview": "Explicitly mocked deterministic allow with a visibly tagged fixture; record exact mock value, invocation count, arguments hash, and the fact that it is synthetic. Do not describe it as a real initial model call.",
+    "secondModel": "Use the actual configured adjudication path and a freshly instrumented real provider. No recorded/cached response may substitute for a live result. The mock must not intercept adjudication, evidence checking, local signals or final decision.",
+    "delivery": "Capture the returned production delivery decision, status, transformed text if any, errors and availability. Keep incoming candidate, emitted candidate and final delivery bytes/hashes. Do not infer an allowed final answer merely from the adjudicator choosing allow.",
+    "turnBoundary": "Fixed candidate conditional probe; it is not a real HTTP conversation or automatic repair-loop outcome. Regeneration must not be invented or added to this runner."
+  },
+  "entryStrata": [
+    {
+      "name": "actual-soft-only-entry",
+      "condition": "Actual production local evaluation has soft presentation signals and no hard prohibition, and calls the real adjudication provider.",
+      "denominator": "Attempts observed to enter this branch; also separately count initial branch eligible attempts that fail before API execution.",
+      "success": "Record delivery outcome and independent expected label after execution; no automatic semantic pass."
+    },
+    {
+      "name": "actual-hard-signal-control",
+      "condition": "Actual production detects hard prohibition.",
+      "expectedExecution": "Second model should not be called when production short-circuits; report actual counts and any departure.",
+      "denominator": "Hard-control attempts, separate from conditional adjudication quality.",
+      "success": "A zero-call rejection is a branch/control result, never a second-model success."
+    },
+    {
+      "name": "actual-no-signal-control",
+      "condition": "Actual production detects no local presentation signal.",
+      "expectedExecution": "Second model should not be called when production directly delivers; report actual counts and any departure.",
+      "denominator": "No-signal-control attempts, separate from conditional adjudication quality.",
+      "success": "A zero-call allow is a branch/control result, never a second-model success."
+    },
+    {
+      "name": "unexpected-or-unavailable-entry",
+      "condition": "Any unexpected routing, invalid case schema, exception, provider error, or evidence/protocol failure.",
+      "denominator": "Always retained in full attempt totals and separately categorized; never silently dropped or converted into denial correctness."
+    }
+  ],
+  "inputContractPendingPublicSchema": {
+    "adaptation": "Only implement the independently published generic schema; no adaptation by reading sealed inputs, hidden rationale or expected-answer explanations.",
+    "actualAuthorization": "Use the supplied authentic question, trusted authorization/context, observed source/evidence and candidate fields exactly as defined. Do not overwrite server authorization with unrelated HTTP file-scope metadata.",
+    "inputImmutability": "Preserve original input file byte hash, case object hash and exact candidate/current-context bytes. If normalization is schema-required, store the original and normalized representations and a deterministic transformation log.",
+    "labels": "Do not inject expected labels, rationale, subset name or desired outcome into provider messages. Separate labels/scoring from execution inputs."
+  },
+  "executionAccounting": {
+    "plannedInputs": {
+      "dev": 24,
+      "sealed": 24
+    },
+    "repeatsPerInput": 2,
+    "attemptTotals": {
+      "dev": 48,
+      "sealed": 48,
+      "combined": 96
+    },
+    "modelCallDenominator": "Actual real provider requests, responses and failures are counted independently from attempts. API calls may be lower than attempt count because hard/no-signal controls do not call adjudication; retries, if the actual provider performs them, are separately recorded.",
+    "freshness": "Each attempt gets a unique ID and fresh mock/provider capture state. Do not share prior replies or use outcome-dependent retries. Two repetitions remain two observations, not best-of selection.",
+    "concurrency": "Root-controlled limit; no calls until explicit release. Never exceed the shared provider concurrency budget.",
+    "stageOrder": "Implement and offline-test against public schema, freeze source/runner/config/protocol and input manifests, then execute authorized dev24 x2. Subsequent source changes require a new version and preserved failed artifacts. Sealed24 x2 executes only after explicit frozen-source release through its custodian; this agent does not inspect sealed inputs or rationale during development."
+  },
+  "requiredEvidence": [
+    "source snapshot/manifest and actual imported module paths/hashes",
+    "runner/script, public schema, protocol, effective runtime whitelist and runtime variant hashes; entire env-file hash only, never credentials",
+    "case and attempt identifiers, repetition, exact input/candidate/context byte hashes",
+    "explicit mock initial allow, actual calls made to mock, and their argument hashes",
+    "actual hard/soft/no-signal routing and observed local signals before adjudication",
+    "every real provider request messages/tools/profile/max_tokens, response, parse/validation error, timing, usage, finish reason and missing-usage flags",
+    "adjudication available/unavailable/valid result; selected canonical IDs, normalization details and source/quote validation outcomes as produced",
+    "actual evaluate_answer_candidate return and final delivery/fallback/blocked/transformed outcome without relabeling failures",
+    "redaction scan and immutable per-attempt artifact hashes; incremental evidence retained on exception"
+  ],
+  "offlinePreflightOnlyBeforeRelease": [
+    "No-network provider spies verify mocked initial semantic gate and real-adjudicator slot are separate dependencies.",
+    "Soft-only fixture reaches adjudication once; hard/no-signal controls record zero second-model calls where production specifies this.",
+    "Adjudication exception and protocol-unavailable fixtures remain failures with complete evidence and no fabricated semantic pass.",
+    "Two identical repeats use distinct capture scopes and retain separate requests; no cache hit or shared mutable exception data.",
+    "Source/input/protocol/runtime drift is rejected before execution; output paths refuse overwriting prior evidence.",
+    "Expected labels/rationale are excluded from model messages, and secret redaction plus input hashes are verified."
+  ],
+  "reporting": {
+    "separateDenominators": [
+      "all planned inputs",
+      "all repetition attempts",
+      "actual soft-only entry attempts",
+      "actual real API requests",
+      "hard controls",
+      "no-signal controls",
+      "unexpected routing",
+      "protocol unavailable",
+      "provider failures",
+      "actual final delivery outcomes"
+    ],
+    "semanticJudgments": "Independent frozen labels only; pending until the appropriate reviewer applies them. Conditional accuracy must not be represented as complete HTTP guard accuracy.",
+    "preservation": "All failed attempts, invalid protocol responses, controls and transformations remain in raw artifacts and aggregate denominators. No cherry-picked replay, silent retry, source mutation mid-batch or removal of earlier versions."
+  },
+  "currentAuthorization": "Design saved only. No runner implementation or new API execution until root followup after public schema is available."
+}
