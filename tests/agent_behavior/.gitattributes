@@ -3,5 +3,6 @@
 *.json -text -whitespace
 *.jsonl -text -whitespace
 *.gz binary
+*.png binary
 # Verbatim model/user text may intentionally contain trailing spaces or CRLF.
 transcripts/**/dialogue.md -text -whitespace

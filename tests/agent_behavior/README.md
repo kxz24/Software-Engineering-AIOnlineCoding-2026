@@ -12,6 +12,7 @@
 | 原实验方案与指标 | [protocol](protocol) | 区分语义判断、模拟协议、系统错误和评分 |
 | 开发集结果与换模型对照 | [results](results) | 保留历史结果，不把开发集当独立泛化证明 |
 | 简短成绩总结 | [RESULTS.md](RESULTS.md) | 误杀、漏放、真实工程题和剩余问题 |
+| 前端完整交互测试 | [frontend/RESULTS.md](frontend/RESULTS.md) | 页面流程、问题记录与界面截图 |
 
 ### 集合边界
 

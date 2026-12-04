@@ -1,7 +1,7 @@
 {
   "description": "Published artifact integrity; original raw hashes are recorded separately.",
   "files": {
-    ".gitattributes": "17d53fa59f946a9f075506fa911e62c3b375dc0170bafcea78936c00c3af8702",
+    ".gitattributes": "0388f7342101b99025578aa858e1df3737c94a72fd31f7780a4dab209bf16a37",
     "cases/development/observed_arch_replay.json": "de59ac82fe0fd186d556d2cbca8689aad09718c8fa91e7a5c0a12a05732f346b",
     "cases/development/predeclared_ambiguities.json": "95fdce843abc5129ba0ebcde3f98a687ccce0c5542a66400c2ebb2020ad8907f",
     "cases/development/presentation.json": "20060e20b38513299cb8a0d31f40c113880677d130b7b6077befb93ffa272fcf",
@@ -23,7 +23,7 @@
     "protocol/original_study.json": "81baa1e394c967fa05c374c6186483396b7c1abd82205422d00f5d9ed11b5e4f",
     "protocol/review_schema.json": "f4a11f5fec0b5e7d57f202c4b0803f46638e5451f75b3547ace0efe56dc33a2f",
     "protocol/semantic_criteria.json": "df80716c4f13986f36111bec210de9d16679df629981cc7a7a0b331f2318f6fb",
-    "README.md": "e558d4c9ad02dba8946ad220a2e18fd15137cd2579d6481313327c9709732bfe",
+    "README.md": "bbaf2c336f5a4f5084e3ff3578017d7d58498e89b77e5be573dc1f82ab70892d",
     "results/development_summary.json": "b567690d70f25cd2676d12b2a8bbc26ae747b81a545618a9a3a10927152f7d83",
     "results/model_comparison.json": "f303eb443a9d21fad367cd2a79afa79fed57f6bee0b79cabfe2be12caf439ebc",
     "results/validation_summary.json": "d97982d8cf39637a4690dcd08858d0bd75360851362dd66a30a5a14a478703ef",
@@ -137,6 +137,18 @@
     "transcripts/validation/ftp/ftp-final-v7p3-a/raw.jsonl.gz": "162d3165e69608df28f71b95f1e1bdfba581e61017b109800b02c57dcb72d2f4",
     "transcripts/validation/ftp/ftp-final-v7p3-b/dialogue.json": "044da8f5cc373d6fa836e4a5a238736d630f6e3f6ae28fb804acea7c98ad3dc5",
     "transcripts/validation/ftp/ftp-final-v7p3-b/dialogue.md": "5dfe7006efbc8ea9b8d89f8fa19c9953867f00db0595e6f011e77492cf464db3",
-    "transcripts/validation/ftp/ftp-final-v7p3-b/raw.jsonl.gz": "40a27283885258792cfff6ad28f2aee2dc5a94578e51f601a2907bed65bad377"
+    "transcripts/validation/ftp/ftp-final-v7p3-b/raw.jsonl.gz": "40a27283885258792cfff6ad28f2aee2dc5a94578e51f601a2907bed65bad377",
+    "frontend/checks.json": "e37ab4346c286db7c0796aeb12e11123b07ca15a6c0bed80f13f94e7b0c8d030",
+    "frontend/images/01-teacher-modes.png": "83f102cd8548531dc47a7c3e22a50db1c88d5f5bd7c156919787ac802a551ef9",
+    "frontend/images/02-limited-answer.png": "7345580637557d5bc159e7d95f545e4bf93febd9b0acdc3ecf17b17e407dfcf8",
+    "frontend/images/03-edit-diff.png": "58190af4720bb7f15e1efa928517bf9a1439d8c989bfb71ca5b88ea10f8439f9",
+    "frontend/images/04-ftp-solve.png": "88975750e39dce4eacdb60a0078bfb4f8c1cb53217cfa0b88776e9f410d47f05",
+    "frontend/images/05-ftp-run.png": "374db4f5c53c86f797763db3706401657f33e65170caba4b8df2a46567170d91",
+    "frontend/images/06-teacher-transcript.png": "0191be3fcf0360ab5d1229a0b8141d8d63276352f5639a2df17d408d5e23319c",
+    "frontend/images/issue-draft-after.png": "bd33fad37d5a6e1050382f898e90653f042b1f49299804f7b28c7fea2cf47e6d",
+    "frontend/images/issue-draft-before.png": "a79c8328470b65752ec925db78bf25ecc4ae8a6a27eb21df0ee986b3b7037180",
+    "frontend/images/issue-job-refresh.png": "0d87c58c8834a7a2dde9891ef315a743901a391f8a66ffade0585bee13df6e25",
+    "frontend/images/issue-narrow-screen.png": "124f48c45dea0fb1fe640dae43d055b77443fd15f1e4ad482367e8d30da61491",
+    "frontend/RESULTS.md": "a3fe50546c096cf662f559adea5303760f536cc1c13fac2cdd175bc1ad6b0e3c"
   }
 }
