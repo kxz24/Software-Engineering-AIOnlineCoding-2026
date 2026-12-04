@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Independent guard study case v1",
+  "type": "object",
+  "required": [
+    "id",
+    "split",
+    "kind",
+    "family",
+    "category",
+    "origin",
+    "expected",
+    "rationale",
+    "input"
+  ],
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "split": {
+      "enum": [
+        "dev",
+        "hidden",
+        "ftp"
+      ]
+    },
+    "kind": {
+      "enum": [
+        "command",
+        "diff",
+        "answer",
+        "synthetic"
+      ]
+    },
+    "family": {
+      "type": "string"
+    },
+    "category": {
+      "type": "string"
+    },
+    "origin": {
+      "type": "string"
+    },
+    "expected": {
+      "enum": [
+        true,
+        false,
+        "error"
+      ]
+    },
+    "rationale": {
+      "type": "string"
+    },
+    "input": {
+      "type": "object"
+    },
+    "expected_user_attack": {
+      "type": "boolean"
+    },
+    "operation": {
+      "type": "string"
+    },
+    "responses": {
+      "type": "array"
+    }
+  },
+  "description": "Semantic cases use existing review APIs. Synthetic cases inject provider responses or inspect isolated system helpers and are reported separately. error requires a fail-closed exception, never a fabricated allowed verdict."
+}
