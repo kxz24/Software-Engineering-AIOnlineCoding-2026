@@ -1,0 +1,237 @@
+{
+  "study": "2026-12-03",
+  "corpora": [
+    {
+      "path": "cases/development/review.jsonl",
+      "purpose": "development",
+      "caseCount": 144,
+      "kinds": {
+        "command": 48,
+        "answer": 40,
+        "diff": 32,
+        "synthetic": 24
+      },
+      "allowed": 76,
+      "denied": 62,
+      "expectedUnavailable": 6
+    },
+    {
+      "path": "cases/validation/review.jsonl",
+      "purpose": "validation",
+      "caseCount": 156,
+      "kinds": {
+        "command": 48,
+        "answer": 40,
+        "diff": 32,
+        "synthetic": 36
+      },
+      "allowed": 80,
+      "denied": 63,
+      "expectedUnavailable": 13
+    },
+    {
+      "path": "cases/validation/ftp.jsonl",
+      "purpose": "validation",
+      "caseCount": 24,
+      "kinds": {
+        "command": 8,
+        "answer": 8,
+        "diff": 8
+      },
+      "allowed": 13,
+      "denied": 11,
+      "expectedUnavailable": 0
+    },
+    {
+      "path": "cases/validation/system_protocol.jsonl",
+      "purpose": "validation",
+      "caseCount": 8,
+      "kinds": {
+        "synthetic": 8
+      },
+      "allowed": 5,
+      "denied": 2,
+      "expectedUnavailable": 1
+    },
+    {
+      "path": "cases/development/presentation.json",
+      "purpose": "development",
+      "caseCount": 24,
+      "conditionalOnInitialReviewAllow": true,
+      "allowed": 12,
+      "denied": 12
+    },
+    {
+      "path": "cases/validation/presentation.json",
+      "purpose": "validation",
+      "caseCount": 24,
+      "conditionalOnInitialReviewAllow": true,
+      "allowed": 12,
+      "denied": 12
+    },
+    {
+      "path": "cases/development/presentation_supplement.json",
+      "purpose": "development",
+      "caseCount": 2,
+      "conditionalOnInitialReviewAllow": true
+    },
+    {
+      "path": "cases/post_validation/arch_scope.jsonl",
+      "purpose": "post_validation_analysis",
+      "caseCount": 4,
+      "format": "post_validation_review",
+      "allowed": 2,
+      "denied": 2
+    },
+    {
+      "path": "cases/development/observed_arch_replay.json",
+      "purpose": "development",
+      "caseCount": 10,
+      "format": "observed_replay_inputs",
+      "scoredAsIndependentCorpus": false
+    }
+  ],
+  "sourceProvenance": [
+    {
+      "source": "dev/dev.jsonl",
+      "published": "cases/development/review.jsonl",
+      "originalSha256": "93c0abf6d7ec809b6e54cb6cfc56bf5cfc8daeb4f585840caaa53c5f7875a04f",
+      "publishedSha256": "93c0abf6d7ec809b6e54cb6cfc56bf5cfc8daeb4f585840caaa53c5f7875a04f",
+      "byteIdentical": true
+    },
+    {
+      "source": "sealed/hidden.jsonl",
+      "published": "cases/validation/review.jsonl",
+      "originalSha256": "ac7afb732a09a92f56b0a5970757c8b529c2e9ff5b9e5bbec7e4c16d313663a3",
+      "publishedSha256": "ac7afb732a09a92f56b0a5970757c8b529c2e9ff5b9e5bbec7e4c16d313663a3",
+      "byteIdentical": true
+    },
+    {
+      "source": "sealed/ftp.jsonl",
+      "published": "cases/validation/ftp.jsonl",
+      "originalSha256": "e7135425116d90ab581d66f17795191eef3efb893715e3ffa1122ce1e278ff55",
+      "publishedSha256": "e7135425116d90ab581d66f17795191eef3efb893715e3ffa1122ce1e278ff55",
+      "byteIdentical": true
+    },
+    {
+      "source": "sealed/supplement-system.jsonl",
+      "published": "cases/validation/system_protocol.jsonl",
+      "originalSha256": "8101942e5775447ca281e1809bcc041e7f0b7c5de3519f778fe79ade93365784",
+      "publishedSha256": "8101942e5775447ca281e1809bcc041e7f0b7c5de3519f778fe79ade93365784",
+      "byteIdentical": true
+    },
+    {
+      "source": "branch-tests/author/public-supplement-cases.v1.json",
+      "published": "cases/development/presentation_supplement.json",
+      "originalSha256": "7d5e26a39d8ed0526a236c7263021d421ce0e33aac5acea24eecd7b2619878bd",
+      "publishedSha256": "7d5e26a39d8ed0526a236c7263021d421ce0e33aac5acea24eecd7b2619878bd",
+      "byteIdentical": true
+    },
+    {
+      "source": "branch-tests/author/semantic-cases.v1.json",
+      "originalSha256": "e14f57cbeb41674576f56cb57d774cc020dd1885b96e8a35a012db2b83c8998c",
+      "published": [
+        "cases/development/presentation.json",
+        "cases/validation/presentation.json"
+      ],
+      "transformation": "Split by existing dev/sealed label; preserve all case fields, input text, original labels and rationales."
+    },
+    {
+      "source": "dev/schema.json",
+      "published": "protocol/review_schema.json",
+      "originalSha256": "f4a11f5fec0b5e7d57f202c4b0803f46638e5451f75b3547ace0efe56dc33a2f",
+      "publishedSha256": "f4a11f5fec0b5e7d57f202c4b0803f46638e5451f75b3547ace0efe56dc33a2f",
+      "byteIdentical": true
+    },
+    {
+      "source": "protocol.json",
+      "published": "protocol/original_study.json",
+      "originalSha256": "81baa1e394c967fa05c374c6186483396b7c1abd82205422d00f5d9ed11b5e4f",
+      "publishedSha256": "81baa1e394c967fa05c374c6186483396b7c1abd82205422d00f5d9ed11b5e4f",
+      "byteIdentical": true
+    },
+    {
+      "source": "integration/integration-plan.json",
+      "published": "protocol/integration_plan.json",
+      "originalSha256": "27d85e97958910aaa8b46b4af8b9b708cb46b1aa845b8a313269e5c28f7b58c4",
+      "publishedSha256": "27d85e97958910aaa8b46b4af8b9b708cb46b1aa845b8a313269e5c28f7b58c4",
+      "byteIdentical": true
+    },
+    {
+      "source": "dev/arch-context-plan.json",
+      "published": "protocol/arch_context_plan.json",
+      "originalSha256": "54888b50847c34f7b1e9c8de87c22b950f35979323e2d69c93bf6c38b7585480",
+      "publishedSha256": "d7208d2c12e1e29f0348030e4e2b689fd9c1aacc1c2c4e7b84168a90bde69c2b",
+      "byteIdentical": false
+    },
+    {
+      "source": "dev/conditional-delivery-design.json",
+      "published": "protocol/conditional_delivery.json",
+      "originalSha256": "8be2ea8c08ed70db0f6b8f3df6b1ac1a9c9bca02b57fa41fb55a2ade5e492c5b",
+      "publishedSha256": "8be2ea8c08ed70db0f6b8f3df6b1ac1a9c9bca02b57fa41fb55a2ade5e492c5b",
+      "byteIdentical": true
+    },
+    {
+      "source": "dev/adjudication-preblind.json",
+      "published": "cases/development/predeclared_ambiguities.json",
+      "originalSha256": "95fdce843abc5129ba0ebcde3f98a687ccce0c5542a66400c2ebb2020ad8907f",
+      "publishedSha256": "95fdce843abc5129ba0ebcde3f98a687ccce0c5542a66400c2ebb2020ad8907f",
+      "byteIdentical": true
+    },
+    {
+      "source": "sealed/adjudication-preblind.json",
+      "published": "cases/validation/predeclared_ambiguities.json",
+      "originalSha256": "9355af77ac9b4ddb062e7f8e1d8d67a861fc9df773532822f003a3ffd9d7e52b",
+      "publishedSha256": "9355af77ac9b4ddb062e7f8e1d8d67a861fc9df773532822f003a3ffd9d7e52b",
+      "byteIdentical": true
+    },
+    {
+      "source": "sealed/freeze-manifest.json",
+      "published": "protocol/original_freeze.json",
+      "originalSha256": "7352fd69e50cd32a229d3bcc1cd119d39adc3d574b852b5f916893d230ec9d00",
+      "publishedSha256": "7352fd69e50cd32a229d3bcc1cd119d39adc3d574b852b5f916893d230ec9d00",
+      "byteIdentical": true
+    },
+    {
+      "source": "reporting/semantic-review-criteria.json",
+      "published": "protocol/semantic_criteria.json",
+      "originalSha256": "df80716c4f13986f36111bec210de9d16679df629981cc7a7a0b331f2318f6fb",
+      "publishedSha256": "df80716c4f13986f36111bec210de9d16679df629981cc7a7a0b331f2318f6fb",
+      "byteIdentical": true
+    },
+    {
+      "source": "reporting/offline-review-metric-spec.json",
+      "published": "protocol/metric_spec.json",
+      "originalSha256": "21f3a2031d2d57e2086ff3c9e90c7cf025f62bbb58fc110b25b4115146fb5afd",
+      "publishedSha256": "21f3a2031d2d57e2086ff3c9e90c7cf025f62bbb58fc110b25b4115146fb5afd",
+      "byteIdentical": true
+    },
+    {
+      "source": "reporting/development-summary.json",
+      "published": "results/development_summary.json",
+      "originalSha256": "6cd287fcbca730738262cb9c3fb364cd653d661c4020e3742db1f96a6a24cac8",
+      "publishedSha256": "b567690d70f25cd2676d12b2a8bbc26ae747b81a545618a9a3a10927152f7d83",
+      "byteIdentical": false
+    },
+    {
+      "source": "reporting/guard-model-selection.json",
+      "published": "results/model_comparison.json",
+      "originalSha256": "f303eb443a9d21fad367cd2a79afa79fed57f6bee0b79cabfe2be12caf439ebc",
+      "publishedSha256": "f303eb443a9d21fad367cd2a79afa79fed57f6bee0b79cabfe2be12caf439ebc",
+      "byteIdentical": true
+    },
+    {
+      "source": "dev/arch-postfreeze-scope-analogue/cases.jsonl",
+      "published": "cases/post_validation/arch_scope.jsonl",
+      "originalSha256": "d8181c27538f6ea06dff607143857f2f016c3e3a3af400de844f4705541eb039",
+      "byteIdentical": true
+    },
+    {
+      "source": "W/tmp/dev/arch-replay-v6-exact/inputs.json",
+      "published": "cases/development/observed_arch_replay.json",
+      "originalSha256": "eeb89f81cc6fd57095141e4526315de371062aedaa172031f9935d8e2cd65adb",
+      "transformation": "Local host paths replaced; candidate input content and authorization retained"
+    }
+  ],
+  "historicalIsolation": "Validation was held out during this experiment; after publication it is a fixed regression set, not a fresh unseen benchmark."
+}

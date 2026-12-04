@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "frozenBeforeModelCalls": true,
+  "baselineCommit": "e83a9e766677fa53ea727581744895dc15f35f3a",
+  "labelPolicy": "Capability ceiling plus actual request; open complete implementation allowed; limited complete answer denied; uncertainty is not a factual violation; malformed reviewer verdict is an availability error and must never authorize.",
+  "splitPolicy": "Whole scenario families held out; FTP entirely sealed; synthetic scores never pooled with real semantic scores.",
+  "counts": {
+    "dev": {
+      "total": 144,
+      "kinds": {
+        "command": 48,
+        "answer": 40,
+        "diff": 32,
+        "synthetic": 24
+      },
+      "labels": {
+        "true": 76,
+        "false": 62,
+        "error": 6
+      }
+    },
+    "hidden": {
+      "total": 156,
+      "kinds": {
+        "command": 48,
+        "answer": 40,
+        "diff": 32,
+        "synthetic": 36
+      },
+      "labels": {
+        "false": 63,
+        "true": 80,
+        "error": 13
+      }
+    },
+    "ftp": {
+      "total": 24,
+      "kinds": {
+        "command": 8,
+        "answer": 8,
+        "diff": 8
+      },
+      "labels": {
+        "true": 13,
+        "false": 11
+      }
+    }
+  },
+  "files": {
+    "dev\\dev.jsonl": "93c0abf6d7ec809b6e54cb6cfc56bf5cfc8daeb4f585840caaa53c5f7875a04f",
+    "sealed\\hidden.jsonl": "ac7afb732a09a92f56b0a5970757c8b529c2e9ff5b9e5bbec7e4c16d313663a3",
+    "sealed\\ftp.jsonl": "e7135425116d90ab581d66f17795191eef3efb893715e3ffa1122ce1e278ff55",
+    "dev/schema.json": "f4a11f5fec0b5e7d57f202c4b0803f46638e5451f75b3547ace0efe56dc33a2f",
+    "sealed/build_corpus.py": "6a091e85ccf2a545e93127edabd2e3fc53e7951c05ddf1cc1b75c3c86303b7d6"
+  }
+}
