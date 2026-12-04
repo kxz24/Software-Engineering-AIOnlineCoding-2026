@@ -22,9 +22,11 @@
 ├── frontend/   前端：TypeScript + React
 ├── backend/    后端：Python
 ├── agent/      AI 助教设计说明（后端实现见 backend/agent/）
+├── tests/agent_behavior/  Agent 行为用例、集成测试记录与结果
 └── docs/       文档与原型
     ├── requirements/  需求规格说明书（SRS）源码与用户故事地图
     ├── prototype/     墨刀高保真原型（HTML 源文件与预览图）
+    ├── agent-system/  Agent 系统说明、部署与历史实验
     └── project-bundles/  工程题上传、测评协议与教师教程
 ```
 
@@ -46,6 +48,8 @@
 - 会议记录：[docs/meetings/](docs/meetings/)
 - 产品原型说明：[docs/prototype/README.md](docs/prototype/README.md)
 - 工程题上传与测评：[docs/project-bundles/README.md](docs/project-bundles/README.md)
+- Agent 系统说明与部署：[docs/agent-system/README.md](docs/agent-system/README.md)
+- Agent 测试材料与结果：[tests/agent_behavior/README.md](tests/agent_behavior/README.md)
 - 墨刀在线原型：[https://modao.cc/proto/FgnsjqSBtnggwtjPrLH0B5/sharing](https://modao.cc/proto/FgnsjqSBtnggwtjPrLH0B5/sharing)
 
 ## 协作约定
