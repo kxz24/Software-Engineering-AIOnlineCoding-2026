@@ -74,3 +74,25 @@ docker compose -f docker-compose.yml -f docker-compose.public.yml up -d --build 
 curl -I --connect-to 82.157.147.142:8043:127.0.0.1:8043 https://82.157.147.142:8043/
 docker compose -f docker-compose.yml -f docker-compose.public.yml logs --tail=80 edge
 ```
+
+## 学生交互终端
+
+工作台终端载入启动时的源码快照，学生可输入命令、自行编译、提供标准输入及中断程序。编辑器修改后使用“重新载入代码”。终端生成的文件与修改仅在该会话保留，不写回编辑器，也不占正式提交次数。
+
+终端请求由 Nginx 转发到 `terminal-api`。该服务从独立的 `terminal-redis` 等待终端输出，并保留考生身份和考试权限校验。`terminal-worker` 用线程连接学生容器，正式判题继续由 `judge` 执行。每位学生最多使用一个会话。默认共 8 个名额，满额直接提示。用 `TERMINAL_MAX_SESSIONS` 同时调整名额和执行线程数，通过服务器验收后可设为 30。参见 [30 人并发考试实施方案](EXAM_CONCURRENCY.md)。
+
+学生容器断网，以普通用户运行，使用只读根文件系统和独立临时工作目录。每个容器的内存上限为 768 MiB，关闭交换空间。会话最长 20 分钟，并受考试结束时间限制。页面断开超过 60 秒回收，累计输出上限 2 MiB。使用私有构建镜像的工程题需配置公开终端镜像后方可使用。
+
+同一台服务器运行考试和终端时，可在 Docker 使用 `systemd` 控制组驱动的主机上配置 `aicodingterminal.slice`。内存和处理器总额按主机资源填写。以下是 2 个逻辑核心、约 4 GiB 内存的初始配置示例。
+
+```ini
+# /etc/systemd/system/aicodingterminal.slice
+[Slice]
+CPUQuota=75%
+MemoryMax=1G
+MemorySwapMax=0
+```
+
+保存控制组配置后执行 `sudo systemctl daemon-reload` 和 `sudo systemctl start aicodingterminal.slice`，在项目的 `backend/.env` 添加 `TERMINAL_CGROUP_PARENT=aicodingterminal.slice`。监测组内内存压力和编译耗时，再确定生产名额。
+
+终端更新应安排在未举行考试的时段。构建后同步更新 `app`、`judge`、`terminal-worker`、`terminal-api`、`terminal-redis` 和 `nginx`；使用工程助教服务时同步重建 `agent-worker`。本次不涉及数据库结构变更。发布后核对 `terminal-redis` 健康状态，确认终端启动、保存和交卷入口可用。

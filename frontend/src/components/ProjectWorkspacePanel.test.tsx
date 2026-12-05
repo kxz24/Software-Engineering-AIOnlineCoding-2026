@@ -16,7 +16,7 @@ jest.mock("./CodeEditor", () => ({
     ),
     languageForPath: () => "python",
 }));
-jest.mock("./SampleRunPanel", () => ({ SampleRunPanel: () => null }));
+jest.mock("./TerminalPanel", () => ({ TerminalPanel: () => null }));
 
 test("提交快照先保存在线编辑的多个文件，再返回服务端版本", async () => {
     const problem = { problemId: 3 } as StudentProblem;

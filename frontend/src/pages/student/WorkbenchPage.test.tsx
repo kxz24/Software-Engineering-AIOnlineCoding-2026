@@ -15,7 +15,7 @@ jest.mock("../../components/CodeEditor", () => ({
     CodeEditor: () => null, LanguageOptions: [], languageForPath: () => "plaintext",
 }));
 jest.mock("../../components/ProjectWorkspacePanel", () => ({ ProjectWorkspacePanel: () => null }));
-jest.mock("../../components/SampleRunPanel", () => ({ SampleRunPanel: () => null }));
+jest.mock("../../components/TerminalPanel", () => ({ TerminalPanel: () => null }));
 jest.mock("../../components/Toast", () => ({ toast: jest.fn() }));
 
 describe("题包工程题差量提交", () => {

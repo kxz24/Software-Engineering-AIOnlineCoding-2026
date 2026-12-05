@@ -59,7 +59,7 @@ python manage.py shell -c "from user.models import User; from utils.jwt import e
 
 | 接口 | 方法 | 角色 | 说明 |
 | --- | --- | --- | --- |
-| `/api/v1/register` | POST | — | 注册（用户名 / 密码 / 姓名 / 角色），成功即返回 JWT |
+| `/api/v1/register` | POST | — | 学生注册（学号 / 密码 / 姓名），成功即返回 JWT |
 | `/api/v1/login` | PATCH | — | 登录，返回 JWT 与角色 |
 | `/api/v1/logout` | PATCH | 已登录 | 登出（无状态，无操作） |
 | `/api/v1/user` | GET | 已登录 | 当前登录用户信息 |
@@ -109,7 +109,7 @@ python manage.py shell -c "from user.models import User; from utils.jwt import e
 - 权限用装饰器声明：`@login_required`（任意已登录）、`@role_required(User.ROLE_ADMIN, ...)`
   （未登录 401，角色不符 403），函数视图与 APIView 方法都可用。
 - 权限矩阵（与 SRS 一致）：学生只能考试答题；教师管考试与题库；管理员再加账号、审计。
-  注册页只开放学生 / 教师，管理员由后台创建。
+  公开注册仅开放学生账号，教师和管理员账号由管理员创建。
 
 ## 数据模型
 

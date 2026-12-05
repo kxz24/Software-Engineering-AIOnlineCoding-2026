@@ -2,7 +2,7 @@ import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } f
 import { ApiError, fetchProjectWorkspace, saveProjectWorkspace, ProjectWorkspace, StudentProblem, WorkspaceSource } from "../api/client";
 import { CodeEditor, languageForPath } from "./CodeEditor";
 import { SplitPane } from "./SplitPane";
-import { SampleRunPanel } from "./SampleRunPanel";
+import { TerminalPanel } from "./TerminalPanel";
 
 type Draft = Record<string, string>;
 
@@ -220,7 +220,7 @@ export const ProjectWorkspacePanel = forwardRef<ProjectWorkspaceActions, Props>(
                     ) : <p className="problem-body muted">新建文件或从文件树选择文件。</p>}
                 </div>}/>
             </div>
-            <SampleRunPanel examId={examId} problem={problem} code={paths.length ? "工程工作区" : null}
+            <TerminalPanel examId={examId} problem={problem} code={paths.length ? "工程工作区" : null}
                             prepareSource={snapshot} finished={finished}/>
         </>
     );

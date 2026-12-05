@@ -183,7 +183,7 @@ class RegisterView(APIView):
     用户注册视图类
 
     注册成功即视为登录，返回与登录一致的 JWT 载荷。
-    管理员账号不开放注册，role 仅允许 student / teacher。
+    公开注册仅创建学生账号。
     """
 
     @extend_schema(
@@ -193,7 +193,7 @@ class RegisterView(APIView):
                 "properties": {
                     "username": {
                         "type": "string",
-                        "description": "用户名（学号 / 工号），3-32 个字符",
+                        "description": "用户名（学号），3-32 个字符",
                     },
                     "password": {
                         "type": "string",
@@ -221,14 +221,14 @@ class RegisterView(APIView):
                         "nickname": {"type": "string", "description": "用户昵称"},
                         "role": {
                             "type": "string",
-                            "description": "角色：admin / teacher / student",
+                            "description": "角色固定为 student",
                         },
                     },
                 },
             ),
             400: OpenApiResponse(description="无效的参数"),
         },
-        description="用户注册接口，成功后直接返回登录态",
+        description="学生注册接口，成功后直接返回登录态",
         summary="用户注册",
     )
     def post(self, request, *args, **kwargs):
@@ -257,9 +257,9 @@ class RegisterView(APIView):
                 {"message": "密码长度需在 6-64 个字符之间"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        if role not in (User.ROLE_STUDENT, User.ROLE_TEACHER):
+        if content.get("role", User.ROLE_STUDENT) != User.ROLE_STUDENT:
             return Response(
-                {"message": "注册仅支持 student / teacher 角色"},
+                {"message": "公开注册仅支持学生账号"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         if email and ("@" not in email or "." not in email.split("@")[-1]):
