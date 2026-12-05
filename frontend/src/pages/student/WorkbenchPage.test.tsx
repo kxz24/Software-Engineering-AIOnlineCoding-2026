@@ -6,7 +6,7 @@ import { fetchMyExam, fetchMyExamSubmissions, submitCode } from "../../api/clien
 import { fetchAgentCapabilities } from "../../api/agent";
 import { WorkbenchPage } from "./WorkbenchPage";
 
-jest.mock("react-redux", () => ({ useSelector: () => ({ name: "考生" }) }));
+jest.mock("react-redux", () => ({ useSelector: () => ({ id: 7, name: "考生" }) }));
 jest.mock("../../api/client", () => ({
     fetchMyExam: jest.fn(), fetchMyExamSubmissions: jest.fn(), submitCode: jest.fn(),
 }));
@@ -29,7 +29,7 @@ describe("题包工程题差量提交", () => {
     test.each(cases)("%s", async (_name, draft, expected) => {
         jest.clearAllMocks();
         localStorage.clear();
-        localStorage.setItem("workbench-draft-1", JSON.stringify({
+        localStorage.setItem("workbench-draft-7-1", JSON.stringify({
             version: 2, contents: draft, languages: {},
         }));
         (fetchMyExam as jest.Mock).mockResolvedValue({

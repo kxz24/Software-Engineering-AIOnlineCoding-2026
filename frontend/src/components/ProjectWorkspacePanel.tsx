@@ -1,6 +1,7 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { ApiError, fetchProjectWorkspace, saveProjectWorkspace, ProjectWorkspace, StudentProblem, WorkspaceSource } from "../api/client";
 import { CodeEditor, languageForPath } from "./CodeEditor";
+import { SplitPane } from "./SplitPane";
 import { SampleRunPanel } from "./SampleRunPanel";
 
 type Draft = Record<string, string>;
@@ -197,6 +198,7 @@ export const ProjectWorkspacePanel = forwardRef<ProjectWorkspaceActions, Props>(
             </div>
             {error && <p className="project-workspace-error" role="alert">{error}</p>}
             <div className="project-workspace-main">
+                <SplitPane label="调整工程文件树宽度" initialSize={28} first={
                 <nav aria-label="工程文件" className="project-workspace-tree">
                     {!finished && <form onSubmit={create} className="project-workspace-create">
                         <label htmlFor="project-new-file">新文件路径</label>
@@ -207,8 +209,7 @@ export const ProjectWorkspacePanel = forwardRef<ProjectWorkspaceActions, Props>(
                     <Files paths={paths} selected={selected} select={setSelected} fixed={fixed}/>
                     {selected && !finished && <button className="btn btn-secondary btn-sm" type="button"
                                                       onClick={remove}>删除当前文件</button>}
-                </nav>
-                <div className="project-workspace-code">
+                </nav>} second={<div className="project-workspace-code">
                     {selected ? (finished ? <pre>{files[selected]}</pre> :
                         <CodeEditor key={editorVersion} path={modelPath} initialValue={files[selected]} language={languageForPath(selected)}
                                     onChange={(editorPath, value) => {
@@ -217,7 +218,7 @@ export const ProjectWorkspacePanel = forwardRef<ProjectWorkspaceActions, Props>(
                                             && draft.current[file] !== value) change({ ...draft.current, [file]: value });
                                     }}/>
                     ) : <p className="problem-body muted">新建文件或从文件树选择文件。</p>}
-                </div>
+                </div>}/>
             </div>
             <SampleRunPanel examId={examId} problem={problem} code={paths.length ? "工程工作区" : null}
                             prepareSource={snapshot} finished={finished}/>

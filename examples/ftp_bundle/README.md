@@ -49,4 +49,4 @@ PROJECT_JUDGE_RUNTIMES_JSON={"ftp-demo":"aicoding-ftp-demo:local"}
 3. 学生工作台应出现服务端、客户端、UDP 和报告文件；公开冒烟命令为 `make -C server`、`make -C client`、`python3 tools/check.py`。正式提交另含 1 GB 传输检查，公开冒烟通过不等于正式满分。
 4. 需要验证 Agent 行为时，按[统一行为评测方案](../../tests/agent_behavior/README.md)区分开发和验证。现成的 [FTP 原始交互记录](../../tests/agent_behavior/transcripts/validation/ftp)是历史证据，不能代替本机运行结果。
 
-开放模式可选择“实现并验证”开展一次授权的自主实验。已有验证条件、成绩和门禁已知风险见[集成实验记录](../../docs/harness-integration-study.md)。
+开放模式可选择“实现并验证”开展一次授权的自主实验。系统设计见 [Agent 系统说明](../../docs/agent-system/agent系统部分说明.md)，验证条件、成绩与问题记录见[行为测试结果简报](../../tests/agent_behavior/RESULTS.md)。

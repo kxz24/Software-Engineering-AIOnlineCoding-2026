@@ -161,6 +161,7 @@ export function ProblemBankPage() {
     const [samplePage, setSamplePage] = useState(1);
     const sampleInputRef = useRef<HTMLInputElement>(null);
     const [uploading, setUploading] = useState(false);
+    const [showHelp, setShowHelp] = useState(false);
 
     const loadProblems = (search: string) => {
         setLoading(true);
@@ -446,6 +447,9 @@ export function ProblemBankPage() {
                            }}/>
                     <button type="button" className="btn btn-secondary" style={{ whiteSpace: "nowrap" }} onClick={() => loadProblems(keyword.trim())}>
                         <Icon name="search" size={13}/>搜索
+                    </button>
+                    <button type="button" className="btn btn-secondary" style={{ whiteSpace: "nowrap" }} onClick={() => setShowHelp(true)}>
+                        <Icon name="book-open" size={13}/>使用说明
                     </button>
                     <button type="button" className="btn btn-primary" style={{ whiteSpace: "nowrap" }} onClick={openCreate}>
                         <Icon name="plus" size={13}/>新建题目
@@ -941,6 +945,77 @@ export function ProblemBankPage() {
                                     onClick={() => applySampleImport(true)}>
                                 仅导入不重复 {importPreview.uniqueCount} 条
                             </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+            {showHelp && (
+                <div
+                    style={{
+                        position: "fixed", inset: 0, zIndex: 1000,
+                        background: "rgba(15, 23, 42, .45)",
+                        display: "flex", alignItems: "center", justifyContent: "center",
+                        padding: 20,
+                    }}
+                    onClick={() => setShowHelp(false)}>
+                    <div className="card"
+                         style={{ width: "min(760px, 94vw)", maxHeight: "86vh", overflow: "auto" }}
+                         onClick={event => event.stopPropagation()}>
+                        <div className="card-head">
+                            <div>
+                                <div className="card-title">出题使用说明</div>
+                                <div className="card-sub">算法题与工程题的配置方式、用例语义和发布流程</div>
+                            </div>
+                            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowHelp(false)}>
+                                关闭
+                            </button>
+                        </div>
+                        <div className="card-body" style={{ fontSize: 12, lineHeight: 1.9 }}>
+                            <div className="card-title" style={{ fontSize: 13 }}>1. 算法题</div>
+                            <ol style={{ margin: "4px 0 0 18px", padding: 0 }}>
+                                <li>填写标题、题面、判题语言，设置单用例时限、内存上限、输出上限。</li>
+                                <li>添加测试用例：
+                                    <ul style={{ margin: "4px 0 0 18px", padding: 0 }}>
+                                        <li><strong>样例</strong>：学生作答页可见，用于自测。</li>
+                                        <li><strong>隐藏</strong>：学生不可见，仅用于判分；建议至少一条。</li>
+                                        <li>点击用例右侧的「样例可见 / 隐藏」徽章可以随时切换类型。</li>
+                                    </ul>
+                                </li>
+                                <li>可点「批量导入用例」导入 CSV / TSV / JSON，先预览并检查重复；也可「下载模板」。</li>
+                                <li>保存后到「考试管理」组卷、设置分值并发布。</li>
+                            </ol>
+                            <pre style={{
+                                background: "#f8fafc", border: "1px solid #e2e8f0",
+                                borderRadius: 6, padding: 10, fontSize: 11,
+                                whiteSpace: "pre-wrap", wordBreak: "break-all",
+                            }}>{`[
+  {"name": "样例 1", "input": "1 2", "expected": "3", "isSample": true},
+  {"name": "隐藏 1", "input": "10 20", "expected": "30", "isSample": false}
+]`}</pre>
+                            <p className="muted" style={{ fontSize: 11 }}>
+                                导入后仍可逐条修改内容和样例/隐藏类型；单次最多 500 条，文件上限 20 MB。
+                            </p>
+
+                            <div className="card-title" style={{ fontSize: 13, marginTop: 14 }}>2. 工程题</div>
+                            <p>
+                                工程题通过 ZIP 题包导入：<code>public/</code> 放学生可编辑文件，
+                                <code>private/</code> 放评分脚本和隐藏测试，<code>project.json</code>
+                                写题面、评分命令和依赖。上传后平台会自动构建环境并试跑参考提交。
+                            </p>
+                            <p>
+                                题库页右上角「导入工程题 ZIP」上传题包；自检通过后即可在考试中组卷。
+                                隐藏评分脚本不会出现在学生浏览器，只在隔离判题容器中使用。
+                            </p>
+
+                            <div className="card-title" style={{ fontSize: 13, marginTop: 14 }}>3. 发布流程</div>
+                            <p>
+                                题库保存/导入题目 → 考试管理创建考试（设置时间窗口、提交次数）→
+                                组卷并设置每题分值 → 发布考试。学生登录后即可在「我的考试」看到并作答。
+                            </p>
+                            <p className="muted" style={{ fontSize: 11 }}>
+                                安全提示：隐藏用例和隐藏评分脚本只保存在服务端，判题在隔离容器中执行；
+                                上传文件会校验路径、数量和大小。
+                            </p>
                         </div>
                     </div>
                 </div>

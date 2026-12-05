@@ -2,8 +2,8 @@
 
 
   .wb-root .canvas {
-    width: 1440px;
-    height: 900px;
+    width: 100%;
+    height: 100vh;
     background: #f5f7fb;
     display: flex;
     flex-direction: column;
@@ -85,9 +85,9 @@
 
 /* ---------- 左侧文件树 ---------- */
   .wb-root .sidebar-left {
-    width: 240px; background: #ffffff;
+    background: #ffffff;
     border-right: 1px solid #e2e8f0;
-    display: flex; flex-direction: column; flex-shrink: 0;
+    display: flex; flex-direction: column; overflow: hidden;
   }
   .wb-root .panel-head {
     height: 46px; padding: 0 14px;
@@ -134,13 +134,12 @@
   .wb-root .tl-time { font-size: 10px; color: #a8b3c2; margin-top: 1px; }
 
 /* ---------- 中间区域 ---------- */
-  .wb-root .center { flex: 1; min-width: 0; display: flex; flex-direction: column; background: #f5f7fb; }
 
 /* 题目面板 */
   .wb-root .problem {
-    height: 220px; background: #ffffff;
+    background: #ffffff;
     border-bottom: 1px solid #e2e8f0;
-    display: flex; flex-direction: column; flex-shrink: 0;
+    display: flex; flex-direction: column; overflow: hidden;
   }
   .wb-root .tabs {
     height: 40px; display: flex; align-items: flex-end; gap: 22px;
@@ -334,9 +333,9 @@
 
 /* ---------- 右侧 Agent ---------- */
   .wb-root .agent {
-    width: 380px; background: #ffffff;
+    background: #ffffff;
     border-left: 1px solid #e2e8f0;
-    display: flex; flex-direction: column; flex-shrink: 0;
+    display: flex; flex-direction: column; overflow: hidden;
   }
   .wb-root .agent-head {
     height: 54px; padding: 0 16px;
@@ -523,10 +522,9 @@
 }
 
 .project-workspace-main {
-    display: grid;
-    grid-template-columns: minmax(116px, 28%) minmax(0, 1fr);
+    display: flex;
     flex: 1 1 auto;
-    min-height: 260px;
+    min-height: 0;
 }
 
 .project-workspace-tree {
