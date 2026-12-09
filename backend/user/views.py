@@ -9,15 +9,23 @@ from rest_framework.views import APIView
 
 from utils.jwt import encrypt_password, generate_jwt, login_required, role_required
 
+from utils.pagination import page_params
 from .controllers import (
     change_password,
     create_user,
     get_user,
     get_user_with_pass,
+    list_notifications,
     list_users,
+    mark_all_notifications_read,
+    mark_notification_read,
+    notification_payload,
     profile_payload,
     recent_audit_logs,
     record_audit,
+    request_password_reset,
+    reset_password,
+    unread_notification_count,
     update_self,
     update_user,
 )
@@ -192,6 +200,11 @@ class RegisterView(APIView):
                         "description": "密码，6-64 个字符",
                     },
                     "nickname": {"type": "string", "description": "姓名 / 昵称"},
+                    "email": {"type": "string", "description": "邮箱（可选，用于找回密码）"},
+                    "role": {
+                        "type": "string",
+                        "description": "角色：student / teacher，默认 student",
+                    },
                 },
                 "required": ["username", "password", "nickname"],
             }
@@ -226,6 +239,8 @@ class RegisterView(APIView):
         username = str(content.get("username") or "").strip()
         password = str(content.get("password") or "")
         nickname = str(content.get("nickname") or "").strip()
+        email = str(content.get("email") or "").strip()
+        role = content.get("role") or User.ROLE_STUDENT
 
         if not username or not password or not nickname:
             return Response(
@@ -247,12 +262,18 @@ class RegisterView(APIView):
                 {"message": "公开注册仅支持学生账号"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        if email and ("@" not in email or "." not in email.split("@")[-1]):
+            return Response(
+                {"message": "邮箱格式不正确"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         user, result = create_user(
             username=username,
             password=encrypt_password(password),
             nickname=nickname,
-            role=User.ROLE_STUDENT,
+            role=role,
+            email=email,
         )
         if not result:
             if user == "exists":
@@ -758,5 +779,92 @@ class AuditLogView(APIView):
                     for log in logs
                 ]
             },
+            status=status.HTTP_200_OK,
+        )
+
+
+# ---------------------------------------------------------------------------
+# 忘记密码
+# ---------------------------------------------------------------------------
+class PasswordForgotView(APIView):
+    """申请密码重置验证码：账号与邮箱匹配时发送六位验证码。"""
+
+    def post(self, request, *args, **kwargs):
+        content = request.data or {}
+        result = request_password_reset(
+            content.get("username"), content.get("email")
+        )
+        return Response(result, status=status.HTTP_200_OK)
+
+
+class PasswordResetView(APIView):
+    """用邮箱验证码设置新密码。"""
+
+    def post(self, request, *args, **kwargs):
+        content = request.data or {}
+        username = content.get("username")
+        code = content.get("code")
+        new_password = content.get("newPassword")
+        message, ok = reset_password(username, code, new_password)
+        if not ok:
+            return Response({"message": message}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"message": message}, status=status.HTTP_200_OK)
+
+
+# ---------------------------------------------------------------------------
+# 站内通知
+# ---------------------------------------------------------------------------
+class NotificationListView(APIView):
+    """当前用户的站内通知（分页）。"""
+
+    @login_required
+    def get(self, request, *args, **kwargs):
+        page, page_size = page_params(request.query_params, default_page_size=10)
+        unread_only = str(request.query_params.get("unreadOnly") or "").lower() in (
+            "1", "true", "yes",
+        )
+        items, meta = list_notifications(
+            request.user, unread_only=unread_only, page=page, page_size=page_size
+        )
+        return Response(
+            {
+                "notifications": items,
+                "pagination": meta,
+                "unreadCount": unread_notification_count(request.user),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class NotificationUnreadCountView(APIView):
+    @login_required
+    def get(self, request, *args, **kwargs):
+        return Response(
+            {"unreadCount": unread_notification_count(request.user)},
+            status=status.HTTP_200_OK,
+        )
+
+
+class NotificationReadView(APIView):
+    @login_required
+    def patch(self, request, notification_id, *args, **kwargs):
+        item = mark_notification_read(request.user, notification_id)
+        if item is None:
+            return Response({"message": "通知不存在"}, status=status.HTTP_404_NOT_FOUND)
+        return Response(
+            {
+                "notification": notification_payload(item),
+                "unreadCount": unread_notification_count(request.user),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class NotificationReadAllView(APIView):
+    @login_required
+    def post(self, request, *args, **kwargs):
+        count = mark_all_notifications_read(request.user)
+        return Response(
+            {"message": "已全部标记为已读", "count": count, "unreadCount": 0},
             status=status.HTTP_200_OK,
         )

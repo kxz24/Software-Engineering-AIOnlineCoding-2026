@@ -4,7 +4,9 @@ import { useSelector } from "react-redux";
 import { StudentLayout } from "../../layouts/StudentLayout";
 import { Icon } from "../../components/Icon";
 import { CodeEditor } from "../../components/CodeEditor";
+import { CodeHighlight } from "../../components/CodeHighlight";
 import { MarkdownText } from "../../components/MarkdownText";
+import { Pagination } from "../../components/Pagination";
 import { toast } from "../../components/Toast";
 import { Store } from "../../store";
 import { Routes } from "../../api/urls";
@@ -12,6 +14,7 @@ import { formatDateTime } from "../../api/format";
 import { ApiError } from "../../api/client";
 import { verdictMeta } from "../../api/judge";
 import {
+    PageInfo,
     PracticeComment,
     PracticeProblemDetail,
     PracticeSubmission,
@@ -20,7 +23,10 @@ import {
     fetchPracticeComments,
     fetchPracticeProblem,
     fetchPracticeSubmission,
+    fetchPracticeSubmissions,
+    reportPracticeComment,
     submitPracticeCode,
+    togglePracticeCommentLike,
 } from "../../api/practice";
 
 const DifficultyLabels: Record<string, string> = {
@@ -83,8 +89,14 @@ export function PracticePage() {
     const [submitting, setSubmitting] = useState(false);
     const [submission, setSubmission] = useState<PracticeSubmission | null>(null);
     const [submitError, setSubmitError] = useState<string | null>(null);
+    const [submissions, setSubmissions] = useState<PracticeSubmission[]>([]);
+    const [submissionPage, setSubmissionPage] = useState(1);
+    const [submissionPagination, setSubmissionPagination] = useState<PageInfo | null>(null);
 
     const [comments, setComments] = useState<PracticeComment[]>([]);
+    const [commentPage, setCommentPage] = useState(1);
+    const [commentPagination, setCommentPagination] = useState<PageInfo | null>(null);
+    const [commentTotal, setCommentTotal] = useState(0);
     const [commentText, setCommentText] = useState("");
     const [attachCode, setAttachCode] = useState(false);
     const [commentCode, setCommentCode] = useState("");
@@ -92,6 +104,11 @@ export function PracticePage() {
     const [posting, setPosting] = useState(false);
     const [commentError, setCommentError] = useState<string | null>(null);
     const [replyTo, setReplyTo] = useState<PracticeComment | null>(null);
+    const [reportTarget, setReportTarget] = useState<PracticeComment | null>(null);
+    const [reportReason, setReportReason] = useState("spam");
+    const [reportDetail, setReportDetail] = useState("");
+    const [reporting, setReporting] = useState(false);
+    const [reportError, setReportError] = useState<string | null>(null);
     const commentFormRef = useRef<HTMLDivElement>(null);
 
     const load = () => {
@@ -99,11 +116,19 @@ export function PracticePage() {
         setError(null);
         setSubmission(null);
         setSubmitError(null);
+        setSubmissions([]);
+        setSubmissionPage(1);
+        setSubmissionPagination(null);
+        setComments([]);
+        setCommentPage(1);
+        setCommentPagination(null);
+        setCommentTotal(0);
         setCommentText("");
         setCommentCode("");
         setAttachCode(false);
         setCommentError(null);
         setReplyTo(null);
+        setReportTarget(null);
         fetchPracticeProblem(numericId)
             .then(detail => {
                 setProblem(detail);
@@ -117,33 +142,85 @@ export function PracticePage() {
             });
     };
 
+    const loadComments = (page: number) => {
+        if (!problem) {
+            return;
+        }
+        fetchPracticeComments(problem.id, page, 10)
+            .then(result => {
+                setComments(result.comments);
+                setCommentPagination(result.pagination);
+                setCommentTotal(result.commentTotal);
+            })
+            .catch(() => {
+                // 评论区加载失败不阻塞做题
+            });
+    };
+
+    const loadSubmissions = (page: number) => {
+        if (!problem) {
+            return;
+        }
+        fetchPracticeSubmissions(problem.id, page, 8)
+            .then(result => {
+                setSubmissions(result.submissions);
+                setSubmissionPagination(result.pagination);
+            })
+            .catch(() => {
+                // 提交记录加载失败不阻塞做题
+            });
+    };
+
     useEffect(load, [numericId]);
     useEffect(() => {
         if (!problem) {
             return;
         }
-        fetchPracticeComments(problem.id)
-            .then(result => setComments(result.comments))
+        fetchPracticeComments(problem.id, commentPage, 10)
+            .then(result => {
+                setComments(result.comments);
+                setCommentPagination(result.pagination);
+                setCommentTotal(result.commentTotal);
+            })
             .catch(() => {
                 // 评论区加载失败不阻塞做题
             });
-    }, [problem?.id]);
+    }, [problem, commentPage]);
+
+    useEffect(() => {
+        if (!problem) {
+            return;
+        }
+        fetchPracticeSubmissions(problem.id, submissionPage, 8)
+            .then(result => {
+                setSubmissions(result.submissions);
+                setSubmissionPagination(result.pagination);
+            })
+            .catch(() => {
+                // 提交记录加载失败不阻塞做题
+            });
+    }, [problem, submissionPage]);
 
     // 等待判题结果：pending / judging 时每 1.5 秒轮询一次
     const inFlight = !!submission && isPendingSubmission(submission.status);
+    const submissionId = submission ? submission.id : null;
     useEffect(() => {
-        if (!inFlight || !submission) {
+        if (!inFlight || !submissionId) {
             return;
         }
         const timer = window.setInterval(() => {
-            fetchPracticeSubmission(submission.id)
-                .then(result => setSubmission(result.submission))
+            fetchPracticeSubmission(submissionId)
+                .then(result => {
+                    setSubmission(result.submission);
+                    setSubmissions(current => current.map(item =>
+                        item.id === result.submission.id ? result.submission : item));
+                })
                 .catch(() => {
                     // 网络抖动不打断页面
                 });
         }, 1500);
         return () => window.clearInterval(timer);
-    }, [inFlight, submission?.id]);
+    }, [inFlight, submissionId]);
 
     const handleSubmit = () => {
         if (!problem || !code.trim() || submitting) {
@@ -154,6 +231,8 @@ export function PracticePage() {
         submitPracticeCode(problem.id, code, problem.language)
             .then(result => {
                 setSubmission(result.submission);
+                setSubmissionPage(1);
+                loadSubmissions(1);
                 toast("已提交，正在判题", "success");
             })
             .catch((e: ApiError) => setSubmitError(e.message))
@@ -168,6 +247,7 @@ export function PracticePage() {
             setCommentError("请填写讨论内容，或勾选并填写附带的代码。");
             return;
         }
+        const wasReply = !!replyTo;
         setPosting(true);
         setCommentError(null);
         createPracticeComment(problem.id, {
@@ -176,13 +256,18 @@ export function PracticePage() {
             language: commentLanguage,
             parentId: replyTo ? replyTo.id : undefined,
         })
-            .then(result => {
-                setComments(current => [result.comment, ...current]);
+            .then(() => {
+                if (wasReply) {
+                    loadComments(commentPage);
+                } else {
+                    setCommentPage(1);
+                    loadComments(1);
+                }
                 setCommentText("");
                 setAttachCode(false);
                 setCommentCode("");
                 setReplyTo(null);
-                toast(replyTo ? "回复已发布" : "评论已发布", "success");
+                toast(wasReply ? "回复已发布" : "评论已发布", "success");
             })
             .catch((e: ApiError) => setCommentError(e.message))
             .finally(() => setPosting(false));
@@ -194,11 +279,47 @@ export function PracticePage() {
         }
         deletePracticeComment(comment.id)
             .then(() => {
-                setComments(current => current.filter(item =>
-                    item.id !== comment.id && item.parentId !== comment.id));
+                const topCount = comments.filter(item => !item.parentId).length;
+                const lastTop = !comment.parentId && topCount <= 1;
+                if (lastTop && commentPage > 1) {
+                    setCommentPage(commentPage - 1);
+                } else {
+                    loadComments(commentPage);
+                }
                 toast("评论已删除", "success");
             })
             .catch((e: ApiError) => toast(e.message, "warning"));
+    };
+
+    const handleLike = (comment: PracticeComment) => {
+        togglePracticeCommentLike(comment.id)
+            .then(result => {
+                setComments(current => current.map(item =>
+                    item.id === comment.id
+                        ? { ...item, likeCount: result.likeCount, likedByMe: result.likedByMe }
+                        : item));
+            })
+            .catch((e: ApiError) => toast(e.message, "warning"));
+    };
+
+    const submitReport = () => {
+        if (!reportTarget || reporting) {
+            return;
+        }
+        setReporting(true);
+        setReportError(null);
+        reportPracticeComment(reportTarget.id, {
+            reason: reportReason,
+            detail: reportDetail.trim(),
+        })
+            .then(result => {
+                toast(result.message, result.created ? "success" : "warning");
+                setReportTarget(null);
+                setReportDetail("");
+                setReportReason("spam");
+            })
+            .catch((e: ApiError) => setReportError(e.message))
+            .finally(() => setReporting(false));
     };
 
     const sampleItems = useMemo(() => problem?.samples || [], [problem]);
@@ -245,14 +366,29 @@ export function PracticePage() {
                 <span className="muted" style={{ fontSize: 10 }}>
                     {comment.username} · {formatDateTime(comment.created)}
                 </span>
-                <span className="link"
-                      style={{ marginLeft: "auto", fontSize: 10 }}
-                      onClick={() => startReply(comment)}>
-                    回复
+                <span className="comment-action"
+                      style={{ marginLeft: "auto" }}
+                      title={comment.likedByMe ? "取消点赞" : "点赞"}
+                      onClick={() => handleLike(comment)}>
+                    {comment.likedByMe ? "♥" : "♡"} {comment.likeCount}
                 </span>
-                {user && user.username === comment.username && (
-                    <span className="link"
-                          style={{ fontSize: 10, color: "#dc2626" }}
+                <span className="comment-action"
+                      onClick={() => startReply(comment)}>
+                    回复{comment.replyCount > 0 ? ` ${comment.replyCount}` : ""}
+                </span>
+                {user && user.username !== comment.username && (
+                    <span className="comment-action"
+                          onClick={() => {
+                              setReportTarget(comment);
+                              setReportError(null);
+                              setReportDetail("");
+                              setReportReason("spam");
+                          }}>
+                        举报
+                    </span>
+                )}
+                {(comment.canDelete || (user && user.username === comment.username)) && (
+                    <span className="comment-action danger"
                           onClick={() => handleDeleteComment(comment)}>
                         删除
                     </span>
@@ -273,7 +409,8 @@ export function PracticePage() {
                     <span className="badge gray" style={{ marginBottom: 4 }}>
                         代码 · {LanguageLabels[comment.language] || comment.language}
                     </span>
-                    <pre style={CodeBlockStyle}>{comment.code}</pre>
+                    <CodeHighlight code={comment.code} language={comment.language}
+                                   style={CodeBlockStyle}/>
                 </div>
             )}
         </div>
@@ -445,6 +582,49 @@ export function PracticePage() {
                             </div>
                         </div>
                     )}
+
+                    <div className="card">
+                        <div className="card-head">
+                            <div>
+                                <div className="card-title">我的提交</div>
+                                <div className="card-sub">点击记录查看当次判题结果</div>
+                            </div>
+                        </div>
+                        <div className="card-body" style={{ paddingTop: 8 }}>
+                            {submissions.length === 0 && (
+                                <div className="muted" style={{ fontSize: 11.5 }}>还没有提交记录</div>
+                            )}
+                            {submissions.map(item => (
+                                <div key={item.id}
+                                     className={"submission-history-item" + (submission?.id === item.id ? " active" : "")}
+                                     onClick={() => {
+                                         fetchPracticeSubmission(item.id)
+                                             .then(result => setSubmission(result.submission))
+                                             .catch((e: ApiError) => toast(e.message, "warning"));
+                                     }}>
+                                    <span className="badge gray">#{item.id}</span>
+                                    <span className={"badge " + (
+                                        isPendingSubmission(item.status) ? "amber" :
+                                        verdictMeta(item.verdict).tone
+                                    )}>
+                                        {isPendingSubmission(item.status)
+                                            ? (item.status === "judging" ? "判题中" : "排队中")
+                                            : verdictMeta(item.verdict).label}
+                                    </span>
+                                    {item.totalCount > 0 && (
+                                        <span className="muted" style={{ fontSize: 10.5 }}>
+                                            {item.passedCount}/{item.totalCount}
+                                        </span>
+                                    )}
+                                    <span className="muted" style={{ marginLeft: "auto", fontSize: 10 }}>
+                                        {formatDateTime(item.created)}
+                                    </span>
+                                </div>
+                            ))}
+                            <Pagination page={submissionPagination} compact
+                                        onChange={page => setSubmissionPage(page)}/>
+                        </div>
+                    </div>
                 </div>
             </div>
 
@@ -453,7 +633,7 @@ export function PracticePage() {
                 <div className="card-head">
                     <div>
                         <div className="card-title">题目讨论</div>
-                        <div className="card-sub">{comments.length} 条评论 · 可以讨论思路并附上代码</div>
+                        <div className="card-sub">{commentTotal} 条评论 · 可以讨论思路并附上代码</div>
                     </div>
                 </div>
                 <div className="card-body">
@@ -523,8 +703,68 @@ export function PracticePage() {
                             {(repliesByParent.get(comment.id) || []).map(reply => renderComment(reply, true))}
                         </div>
                     ))}
+                    <Pagination page={commentPagination} label="讨论"
+                                onChange={page => setCommentPage(page)}/>
                 </div>
             </div>
+
+            {reportTarget && (
+                <div className="modal-backdrop"
+                     onClick={() => {
+                         if (!reporting) {
+                             setReportTarget(null);
+                         }
+                     }}>
+                    <div className="modal-card" onClick={event => event.stopPropagation()}>
+                        <div className="modal-head">
+                            <div>
+                                <div className="card-title">举报讨论</div>
+                                <div className="card-sub">
+                                    @{reportTarget.nickname}：{reportTarget.content.slice(0, 40) || "（代码）"}
+                                </div>
+                            </div>
+                            <span className="link" onClick={() => !reporting && setReportTarget(null)}>关闭</span>
+                        </div>
+                        <div className="modal-body">
+                            <div className="field">
+                                <div className="label">举报原因</div>
+                                <select className="select" value={reportReason}
+                                        onChange={event => setReportReason(event.target.value)}>
+                                    <option value="spam">垃圾广告</option>
+                                    <option value="abuse">人身攻击</option>
+                                    <option value="inappropriate">不当内容</option>
+                                    <option value="other">其他</option>
+                                </select>
+                            </div>
+                            <div className="field" style={{ marginTop: 10 }}>
+                                <div className="label">补充说明（可选）</div>
+                                <textarea className="input"
+                                          style={{ minHeight: 70, fontSize: 11.5 }}
+                                          value={reportDetail}
+                                          placeholder="请说明举报原因，便于教师处理…"
+                                          onChange={event => setReportDetail(event.target.value)}/>
+                            </div>
+                            {reportError && (
+                                <div className="login-error" style={{ marginTop: 8 }}>
+                                    <Icon name="alert-triangle" size={12}/>{reportError}
+                                </div>
+                            )}
+                        </div>
+                        <div className="modal-foot">
+                            <button type="button" className="btn btn-secondary btn-sm"
+                                    disabled={reporting}
+                                    onClick={() => setReportTarget(null)}>
+                                取消
+                            </button>
+                            <button type="button" className="btn btn-primary btn-sm"
+                                    disabled={reporting}
+                                    onClick={submitReport}>
+                                <Icon name="flag" size={12}/>{reporting ? "提交中…" : "提交举报"}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </StudentLayout>
     );
 }

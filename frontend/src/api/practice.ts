@@ -73,21 +73,56 @@ export interface PracticeComment {
     code: string;
     language: string;
     parentId: number | null;
+    likeCount: number;
+    replyCount: number;
+    likedByMe: boolean;
+    canDelete: boolean;
     created: string;
+}
+
+export interface PageInfo {
+    page: number;
+    pageSize: number;
+    total: number;
+    pageCount: number;
+    hasPrevious: boolean;
+    hasNext: boolean;
+}
+
+export interface CommentReport {
+    id: number;
+    reason: string;
+    reasonLabel: string;
+    detail: string;
+    status: "pending" | "resolved" | "dismissed";
+    statusLabel: string;
+    reporter: string;
+    reporterUsername: string;
+    author: string;
+    authorUsername: string;
+    problemId: number;
+    commentId: number;
+    content: string;
+    code: string;
+    language: string;
+    created: string;
+    handledBy: string;
+    handledAt: string | null;
+    resolutionNote: string;
 }
 
 async function request<T>(path: string, options: {
     method?: string;
     body?: unknown;
-    query?: Record<string, string | undefined>;
+    query?: Record<string, string | number | undefined>;
 } = {}): Promise<T> {
     let url = PracticeBase + path;
     if (options.query) {
         const search = new URLSearchParams();
         Object.keys(options.query).forEach(key => {
             const value = options.query ? options.query[key] : undefined;
-            if (value) {
-                search.append(key, value);
+            if (value !== undefined && value !== "") {
+                search.append(key, String(value));
             }
         });
         const suffix = search.toString();
@@ -145,8 +180,28 @@ export function fetchPracticeSubmission(submissionId: number): Promise<{
     return request(`/submissions/${submissionId}`);
 }
 
-export function fetchPracticeComments(problemId: number): Promise<{ comments: PracticeComment[] }> {
-    return request(`/problems/${problemId}/comments`);
+export function fetchPracticeSubmissions(
+    problemId: number,
+    page: number = 1,
+    pageSize: number = 8
+): Promise<{ submissions: PracticeSubmission[]; pagination: PageInfo }> {
+    return request(`/problems/${problemId}/submissions`, {
+        query: { page, pageSize },
+    });
+}
+
+export function fetchPracticeComments(
+    problemId: number,
+    page: number = 1,
+    pageSize: number = 10
+): Promise<{
+    comments: PracticeComment[];
+    pagination: PageInfo;
+    commentTotal: number;
+}> {
+    return request(`/problems/${problemId}/comments`, {
+        query: { page, pageSize },
+    });
 }
 
 export function createPracticeComment(
@@ -158,4 +213,36 @@ export function createPracticeComment(
 
 export function deletePracticeComment(commentId: number): Promise<{ message: string }> {
     return request(`/comments/${commentId}`, { method: "DELETE" });
+}
+
+export function togglePracticeCommentLike(
+    commentId: number
+): Promise<{ likeCount: number; likedByMe: boolean }> {
+    return request(`/comments/${commentId}/like`, { method: "POST" });
+}
+
+export function reportPracticeComment(
+    commentId: number,
+    payload: { reason: string; detail: string }
+): Promise<{ report: CommentReport; created: boolean; message: string }> {
+    return request(`/comments/${commentId}/report`, { method: "POST", body: payload });
+}
+
+export function fetchCommentReports(
+    status: string = "pending",
+    page: number = 1,
+    pageSize: number = 10
+): Promise<{ reports: CommentReport[]; pagination: PageInfo }> {
+    return request("/comment-reports", { query: { status, page, pageSize } });
+}
+
+export function handleCommentReport(
+    reportId: number,
+    action: "resolve" | "delete" | "dismiss",
+    note: string = ""
+): Promise<{ message: string }> {
+    return request(`/comment-reports/${reportId}`, {
+        method: "PATCH",
+        body: { action, note },
+    });
 }

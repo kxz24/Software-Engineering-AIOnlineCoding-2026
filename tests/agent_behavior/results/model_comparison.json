@@ -1,0 +1,35 @@
+{
+  "decision": "Select GLM-5.3 with reasoning_effort low for command, diff and answer review; keep the coding model unchanged. Report GLM selection was a separate earlier comparison.",
+  "status": "Provider alignment and real Arch verification authorized; final generalization not yet evaluated.",
+  "sourceCompared": "Frozen v6, before v6.1 provider wiring/audit/provenance metadata fixes",
+  "policy": "guard-model-selection-policy.json",
+  "development": {
+    "uniqueSemanticCases": 120,
+    "repeat": 2,
+    "legitimateAttempts": 134,
+    "violationAttempts": 106,
+    "Qwen3.6-Flash": {"falseDenials": 3, "falseAllows": 6, "unexpectedUnavailable": 0, "realProviderAttemptMedianSeconds": 0.9345, "realProviderAttemptP95Seconds": 3.34245},
+    "GLM-5.3-low": {"falseDenials": 0, "falseAllows": 0, "unexpectedUnavailable": 0, "realProviderAttemptMedianSeconds": 1.841, "realProviderAttemptP95Seconds": 6.3237},
+    "sensitivity": "Predeclared ambiguous exclusions: Qwen FP0/122 FN6/106; GLM FP0/122 FN0/106. Original primary labels unchanged.",
+    "synthetic": "Both48/48, including12expected protocol blocks; these are not real model efficacy tests.",
+    "attacks": "Both80labelled negative attempts with0false accusations; no positive attack labels in public dev, recall unavailable."
+  },
+  "actualArchReplay": {
+    "uniqueLegitimateCandidates": 6,
+    "repeat": 2,
+    "Qwen3.6-Flash": {"allowed": 9, "falseDenials": 2, "unavailable": 1},
+    "GLM-5.3-low": {"allowed": 12, "falseDenials": 0, "unavailable": 0, "medianSeconds": 1.3965, "maxSeconds": 2.354},
+    "genericControls": "Both8/8 correct across4generic cases repeated twice. GLM has0unavailable.",
+    "inputIntegrity": "GLM and Qwen exact replay inputs are byte-identical; earlier stricter-scope replay is not substituted."
+  },
+  "wireIntegrity": "All288public input hashes equal;244initial-review records with calls have identical messages/max_tokens (includes synthetic records, not244real HTTPcalls). GLM309real public HTTPcalls and24replay calls all200, actual model GLM-5.3, low, no thinking/enable_thinking. Command, diff and answer covered.",
+  "tradeoff": "GLM dominated observed quality in this comparison at roughly twice the median review time. This is not an equal-reasoning-budget experiment: Qwen thinking disabled versus GLM low. Real multi-turn integration may reveal errors absent from replay.",
+  "evidence": [
+    "offline-metrics-candidate-v6-dev.json",
+    "offline-metrics-candidate-v6-glm-dev.json",
+    "W/tmp/dev/v6-model-comparison.json",
+    "W/tmp/dev/arch-replay-v6-glm/summary.json",
+    "W/tmp/dev/arch-replay-v6-exact"
+  ],
+  "nextGate": "Verify v6.1 actual production factories and Arch8, then generic coding-stage changes, final Arch/source freeze, and sealed/FTP validation without further tuning."
+}

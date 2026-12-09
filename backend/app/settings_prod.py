@@ -26,7 +26,7 @@ DATABASES = {
 # 项目未提交迁移文件，部署时生成并随数据一并持久化。
 MIGRATION_MODULES = {
     app_label: f"aicoding_migrations.{app_label}"
-    for app_label in ("user", "problem", "exam", "agent")
+    for app_label in ("user", "problem", "exam", "agent", "practice")
 }
 
 STATIC_URL = "/django-static/"

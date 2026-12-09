@@ -6,14 +6,19 @@ import { Icon } from "../components/Icon";
 import { register } from "../api/client";
 import { Routes } from "../api/urls";
 import { tokenSlice, userSlice } from "../store";
-import { roleHome } from "../roles";
+import { Role, roleHome, Roles } from "../roles";
+
+/** 注册开放的角色：管理员账号由后台分配，不开放自助注册 */
+const RegisterTabs: Role[] = ["student", "teacher"];
 
 export function RegisterPage() {
     const dispatch = useDispatch();
     const history = useHistory();
 
+    const [role, setRole] = useState<Role>("student");
     const [username, setUsername] = useState("");
     const [nickname, setNickname] = useState("");
+    const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [confirm, setConfirm] = useState("");
     const [error, setError] = useState<string | null>(null);
@@ -31,7 +36,7 @@ export function RegisterPage() {
             return;
         }
         if (name.length < 3 || name.length > 32) {
-            setError("学号需为 3-32 个字符。");
+            setError("学号 / 工号需为 3-32 个字符。");
             return;
         }
         if (password.length < 6) {
@@ -42,11 +47,15 @@ export function RegisterPage() {
             setError("两次输入的密码不一致。");
             return;
         }
+        if (email.trim() && (!email.includes("@") || !email.split("@")[1].includes("."))) {
+            setError("邮箱格式不正确。");
+            return;
+        }
         setSubmitting(true);
         setError(null);
 
         // 与登录一致：后端没起来时 fetch 直接抛异常，统一转成界面提示
-        const result = await register(name, password, display).catch(() => null);
+        const result = await register(name, password, display, role, email.trim()).catch(() => null);
         setSubmitting(false);
 
         if (result === null) {
@@ -59,7 +68,7 @@ export function RegisterPage() {
             return;
         }
 
-        // 注册即登录，直接进入学生工作台
+        // 注册即登录，直接进入对应角色的工作台
         dispatch(tokenSlice.actions.setToken(result.jwt));
         dispatch(userSlice.actions.updateUserStatus({
             id: result.userId,
@@ -84,22 +93,41 @@ export function RegisterPage() {
             <div className="login-wrap">
                 <form className="login-card" onSubmit={handleSubmit}>
                     <div className="login-title">注册</div>
-                    <div className="login-sub">创建学生账号，注册成功后直接进入平台</div>
+                    <div className="login-sub">创建课程账号，注册成功后直接进入平台</div>
+
+                    <div className="role-tabs">
+                        {RegisterTabs.map(tab => (
+                            <span key={tab}
+                                  className={"role-tab" + (role === tab ? " active" : "")}
+                                  onClick={() => setRole(tab)}>
+                                {Roles[tab].label}
+                            </span>
+                        ))}
+                    </div>
 
                     <div className="field">
-                        <div className="label">学号</div>
+                        <div className="label">{role === "teacher" ? "工号" : "学号"}</div>
                         <input className="input"
                                value={username}
                                autoComplete="username"
-                               placeholder="如 2023012345"
+                               placeholder={role === "teacher" ? "如 T2026001" : "如 2023012345"}
                                onChange={e => setUsername(e.target.value)}/>
                     </div>
                     <div className="field">
                         <div className="label">姓名</div>
                         <input className="input"
                                value={nickname}
-                               placeholder="如 李同学"
+                               placeholder={role === "teacher" ? "如 刘老师" : "如 李同学"}
                                onChange={e => setNickname(e.target.value)}/>
+                    </div>
+                    <div className="field">
+                        <div className="label">邮箱（可选，用于找回密码）</div>
+                        <input className="input"
+                               type="email"
+                               value={email}
+                               autoComplete="email"
+                               placeholder="name@example.com"
+                               onChange={e => setEmail(e.target.value)}/>
                     </div>
                     <div className="field">
                         <div className="label">密码</div>

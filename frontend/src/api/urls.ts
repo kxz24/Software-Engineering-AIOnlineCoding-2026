@@ -10,6 +10,13 @@ export const Urls = {
     user: "/api/v1/user", // GET
     profile: "/api/v1/profile", // GET / PATCH 个人中心
     profilePassword: "/api/v1/profile/password", // PATCH 修改密码
+    passwordForgot: "/api/v1/password/forgot", // POST 申请重置验证码
+    passwordReset: "/api/v1/password/reset", // POST 验证码重置密码
+    notifications: "/api/v1/notifications", // GET 站内通知
+    notificationsUnread: "/api/v1/notifications/unread-count", // GET 未读数
+    notificationsReadAll: "/api/v1/notifications/read-all", // POST 全部已读
+    notificationRead: (notificationId: number) =>
+        `/api/v1/notifications/${notificationId}/read`, // PATCH 单条已读
 
     users: "/api/v1/users", // GET 管理员列表 / POST 创建
     usersImport: "/api/v1/users/import", // POST 批量导入
@@ -20,6 +27,7 @@ export const Urls = {
     projectImport: "/api/v1/problems/import-project", // POST ZIP
     projectPrepare: (problemId: number) => `/api/v1/problems/${problemId}/prepare`,
     problemDetail: (problemId: number) => `/api/v1/problems/${problemId}`, // GET / PATCH / DELETE
+    problemSampleImport: "/api/v1/problems/samples/import", // POST multipart 批量用例
 
     exams: "/api/v1/exams", // GET 教师 / POST 创建
     examDetail: (examId: number) => `/api/v1/exams/${examId}`, // GET / PATCH / DELETE
@@ -53,6 +61,7 @@ export const Urls = {
 export const Routes = {
     login: "/login",
     register: "/register",
+    forgotPassword: "/forgot-password",
 
     examList: "/exams",
     examPrecheck: (examId: string | number) => `/exams/${examId}/precheck`,
@@ -79,4 +88,6 @@ export const Routes = {
     problemBank: "/manage/problems",
     /** 账号管理（管理员） */
     accounts: "/manage/accounts",
+    /** 评论举报审核（教师 / 管理员） */
+    commentReports: "/manage/comment-reports",
 };

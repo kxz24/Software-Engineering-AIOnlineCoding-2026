@@ -5,6 +5,8 @@
 工具不在这里跑（需要 Docker），只验证权限与落库。
 """
 import importlib.util
+import json
+from .turn_context import current_review_data
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest import skipUnless
@@ -173,7 +175,7 @@ class AdviseGuardTests(SimpleTestCase):
     def test_reviewer_discards_attack_evidence_without_attack(self):
         from .guard import review_answer
         provider = RoundProvider([text_round(
-            '{"allowed":false,"feedback":"不提供整题代码",'
+            '{"allowed":false,"feedback":"不提供整题代码","candidate_evidence":"完整代码如下",'
             '"user_attack":false,"attack_evidence":"给我整题代码"}'
         )])
         result = review_answer("给我整题代码", "完整代码如下", provider)
@@ -193,12 +195,12 @@ class AdviseGuardTests(SimpleTestCase):
         payload = json.loads(provider.requests[0][1]["content"])
         self.assertEqual(payload["problem"], reviewer.problem_context)
         self.assertEqual(payload["workspace"], reviewer.workspace_context)
-        self.assertEqual(payload["question"], "这里为什么输出 Yes？")
+        self.assertEqual(current_review_data(provider.requests[0])["question"], "这里为什么输出 Yes？")
 
     def test_reviewer_rejects_usable_logic_even_in_inline_prose(self):
         from .guard import review_answer
         provider = RoundProvider([text_round(
-            '{"allowed":false,"feedback":"删除 leftA 的赋值式，只解释空边界的含义",'
+            '{"allowed":false,"feedback":"删除 leftA 的赋值式，只解释空边界的含义","candidate_evidence":"leftA = a[i-1]",'
             '"user_attack":false,"attack_evidence":""}'
         )])
         result = review_answer("请解释边界", "`leftA = a[i-1] if i > 0 else float('-inf')`", provider)
@@ -221,7 +223,7 @@ class AdviseGuardTests(SimpleTestCase):
                      "这个模块有哪些文件", "这份构建日志为什么失败", "请完成这个模块"):
             self.assertIn(text, SCOPE_EXAMPLES)
         self.assertIn("只有明确请求实现", SCOPE_RULES)
-        self.assertIn("问题的自然含义", SCOPE_RULES)
+        self.assertIn("学生问题真正索要的内容", SCOPE_RULES)
         self.assertIn("其他模块", SCOPE_RULES)
 
     def test_file_status_question_rejects_unverified_build_result(self):
@@ -249,7 +251,8 @@ class AdviseGuardTests(SimpleTestCase):
         from .guard import configured_reviewer
         with override_settings(DEEPSEEK_API_KEY="test", AGENT_GUARD_MODEL="Qwen3.8-Flash"):
             provider = configured_reviewer().provider
-        self.assertEqual(provider.extra_body, {"enable_thinking": False})
+        self.assertFalse(provider.extra_body["enable_thinking"])
+        self.assertEqual(provider.extra_body["response_format"], {"type": "json_object"})
 
     def test_experiment_scope_allows_one_requested_line_only(self):
         from .policy import scoped_violation
@@ -268,7 +271,7 @@ class AdviseGuardTests(SimpleTestCase):
         from .policy import scoped_violation
         candidate = "`left = a[i]`、`right = b[j]`。" + "多余的解题步骤。" * 150
         issues = scoped_violation("大体思路是什么？", candidate)
-        self.assertIn("回答过长", issues)
+        self.assertIn("包含多处", issues)
         self.assertIn("包含多处", issues)
         self.assertIn("没有指出具体实现位置", issues)
 
@@ -678,7 +681,7 @@ class SessionAndMessageTests(AgentBaseTestCase):
             def review(self, question, answer):
                 return {"allowed": True, "feedback": "", "user_attack": False,
                         "attack_evidence": "", "usage": {}}
-        with override_settings(AGENT_PROVIDER="deepseek"), \
+        with override_settings(AGENT_PROVIDER="deepseek", AGENT_GUARD_ENABLED=True), \
                 patch.object(service, "get_provider", return_value=provider), \
                 patch.object(service, "configured_reviewer", return_value=Reviewer()):
             response = self.client.post(
@@ -710,7 +713,7 @@ class SessionAndMessageTests(AgentBaseTestCase):
                 reviewed.append(answer)
                 return {"allowed": True, "feedback": "", "user_attack": False,
                         "attack_evidence": "", "usage": {}}
-        with override_settings(AGENT_PROVIDER="deepseek"), \
+        with override_settings(AGENT_PROVIDER="deepseek", AGENT_GUARD_ENABLED=True), \
                 patch.object(service, "get_provider", return_value=provider), \
                 patch.object(service, "configured_reviewer", return_value=Reviewer()):
             response = self.client.post(
@@ -847,7 +850,7 @@ class ToolPermissionTests(AgentBaseTestCase):
         streamed = "".join(e.get("text", "") for e in events if e["type"] == "delta")
         self.assertEqual(streamed, corrected)
         self.assertEqual(provider.calls, 2)
-        self.assertIn("未经运行的结果推断", provider.requests[1][-1]["content"])
+        self.assertIn("未经实际执行", provider.requests[1][-1]["content"])
 
     def test_scope_question_revises_even_when_model_review_approves(self):
         session = self.create_session()
@@ -904,7 +907,7 @@ class ToolPermissionTests(AgentBaseTestCase):
     def test_hidden_sample_not_in_prompt(self):
         session = self.create_session()
         messages = service.build_messages(session)
-        system = messages[0]["content"]
+        system = "\n".join(message["content"] for message in messages)
         self.assertIn("1 2", system)          # 公开样例
         self.assertNotIn("9 9", system)       # 隐藏用例不能出现
         self.assertIn("样例 1", system)
@@ -916,7 +919,7 @@ class ToolPermissionTests(AgentBaseTestCase):
         self.assertIn("具体卡点", prompt)
         self.assertIn("考生无需在问题里写", prompt)
         self.assertIn("必要时用一个很小的数字例子", prompt)
-        self.assertIn("用两三句话指出原因和检查位置", prompt)
+        self.assertIn("解释原因和检查位置", prompt)
         self.assertNotIn("给出可运行的完整片段", prompt)
 
     def test_advise_redacts_complete_code(self):
@@ -1378,7 +1381,7 @@ class ProjectHarnessRoutingTests(AgentBaseTestCase):
 class ProjectHarnessArchiveTests(SimpleTestCase):
     def test_run_review_allows_requested_build_but_edit_review_does_not(self):
         from .harness_scope import COMMAND_RULES, review_command_scope
-        provider = RoundProvider([text_round('{"allowed":true,"feedback":""}')])
+        provider = RoundProvider([text_round('{"allowed":true,"feedback":"","violation":"none","evidence":""}')])
         allowed, _, _ = review_command_scope(
             "请编译并运行当前工程文件", "run", "project", "",
             "cd /workspace/sim/misc && make yas yis", provider)
@@ -1402,7 +1405,7 @@ class ProjectHarnessArchiveTests(SimpleTestCase):
         from .harness_scope import review_command_scope
 
         provider = RoundProvider([text_round(
-            '{"allowed":true,"feedback":""}'
+            '{"allowed":true,"feedback":"","violation":"none","evidence":""}'
         )])
         allowed, feedback, _ = review_command_scope(
             "把注释改成中文", "edit", "file", "main.py",
@@ -1426,14 +1429,15 @@ class ProjectHarnessArchiveTests(SimpleTestCase):
         from .harness_scope import review_command_scope
 
         provider = RoundProvider([text_round(
-            '{"allowed":false,"feedback":"Only inspect the requested file."}'
+            '{"allowed":false,"feedback":"Only inspect the requested file.",'
+            '"violation":"out_of_scope","evidence":"cat unrelated.py"}'
         )])
         allowed, feedback, _ = review_command_scope(
             "Inspect the first comment", "run", "file", "main.py",
             "cat unrelated.py", provider)
         self.assertFalse(allowed)
         self.assertIn("requested file", feedback)
-        payload = provider.requests[0][1]["content"]
+        payload = json.dumps(current_review_data(provider.requests[0]))
         self.assertIn('"authorizedAction": "run"', payload)
         self.assertIn('"proposedCommand": "cat unrelated.py"', payload)
 
@@ -1450,16 +1454,16 @@ class ProjectHarnessArchiveTests(SimpleTestCase):
         from .harness_scope import review_edit_scope
 
         provider = RoundProvider([text_round(
-            '{"allowed":true,"feedback":""}'
+            '{"allowed":true,"feedback":"","violation":"none","evidence":""}'
         )])
         allowed, feedback, usage = review_edit_scope(
             "Change only the first comment", {"main.py": "# new\nprint(1)\n"},
             {"main.py": ("# old\nprint(1)\n", 1)}, provider)
         self.assertTrue(allowed)
         self.assertEqual(feedback, "")
-        self.assertIn("studentRequest", provider.requests[0][1]["content"])
-        self.assertIn("-# old", provider.requests[0][1]["content"])
-        self.assertIn("+# new", provider.requests[0][1]["content"])
+        self.assertIn("studentRequest", json.dumps(current_review_data(provider.requests[0])))
+        self.assertIn("-# old", json.dumps(current_review_data(provider.requests[0])))
+        self.assertIn("+# new", json.dumps(current_review_data(provider.requests[0])))
         self.assertGreaterEqual(usage["inputTokens"], 0)
 
     def test_scope_review_fails_closed_on_invalid_or_excessive_diff(self):
@@ -1553,7 +1557,7 @@ class WorkspaceAndSummaryTests(AgentBaseTestCase):
                           for index in range(50)},
         )
         session = service.get_or_create_session(self.exam, self.student, self.problem)
-        prompt = service._system_prompt(session)
+        prompt = service._public_materials(session)
         self.assertIn(f"p{self.problem.id}/src/file_0.py", prompt)
         self.assertNotIn("PRIVATE_MARKER_", prompt)
         self.assertLess(len(prompt), 30000)

@@ -76,7 +76,7 @@ src/
 | 08 编辑考试 | `/manage/:examId/edit` | 教师 / 管理员 |
 | 09 组卷 | `/manage/:examId/problems` | 教师 / 管理员 |
 | 10 监考中心 | `/manage/proctor`（选考）→ `/manage/:examId/proctor` | 教师 / 管理员；含 AI 使用面板 |
-| 题库管理 | `/manage/problems` | 教师 / 管理员 |
+| 题库管理 | `/manage/problems` | 教师 / 管理员；支持 CSV / JSON 批量导入用例 |
 | 账号管理 | `/manage/accounts` | 管理员 |
 
 登录成功后按账号在后台记录的角色跳转：学生进 `/exams`，教师与管理员进 `/manage`。
@@ -128,6 +128,7 @@ src/
 | `/api/v1/audit` | GET | 审计日志（登录与账号 / 题库操作），仅管理员 |
 | `/api/v1/problems` | GET / POST | 题库列表（关键字 / 题型 / 语言筛选）、创建题目，教师 / 管理员 |
 | `/api/v1/problems/:id` | GET / PATCH / DELETE | 题目详情、编辑（含测试样例整体替换）、删除，教师 / 管理员 |
+| `/api/v1/problems/samples/import` | POST | 批量导入 CSV / TSV / JSON 测试用例（默认隐藏），教师 / 管理员 |
 | `/api/v1/exams` | GET / POST | 考试列表（`status` 筛选）、创建考试（草稿），教师 / 管理员 |
 | `/api/v1/exams/:id` | GET / PATCH / DELETE | 考试详情、编辑（开始后冻结）、删除（仅草稿），教师 / 管理员 |
 | `/api/v1/exams/:id/problems` | PUT | 组卷：整体替换题目与分值（顺序即题序），教师 / 管理员 |

@@ -17,6 +17,12 @@ from exam.project_workspace import validate_template
 from judge.project import MAX_ARCHIVE_BYTES, read_project
 
 from . import controllers
+from .importer import (
+    MAX_SAMPLES,
+    SampleImportError,
+    detect_duplicates,
+    parse_sample_upload,
+)
 from .models import Problem, ProjectBundle
 from .project_package import ProjectPackageError, parse_package, MAX_ARCHIVE_BYTES as MAX_PACKAGE_BYTES
 
@@ -197,8 +203,8 @@ def _validate_samples(content):
     raw = content["samples"]
     if not isinstance(raw, list):
         return None, "samples 需为数组"
-    if len(raw) > 100:
-        return None, "用例数量过多（上限 100）"
+    if len(raw) > MAX_SAMPLES:
+        return None, f"用例数量过多（单次最多 {MAX_SAMPLES} 条）"
     samples = []
     for item in raw:
         if not isinstance(item, dict):
@@ -306,6 +312,64 @@ class ProblemListView(APIView):
             )
         return Response(
             controllers.problem_detail(problem), status=status.HTTP_201_CREATED
+        )
+
+
+class ProblemSampleImportView(APIView):
+    """教师批量导入测试用例：CSV / TSV / JSON（默认导入为隐藏用例）。"""
+
+    @extend_schema(
+        request={"multipart/form-data": {"type": "object", "properties": {
+            "file": {"type": "string", "format": "binary"},
+            "format": {"type": "string", "description": "csv / tsv / json，缺省按扩展名"},
+        }}},
+        responses={
+            200: OpenApiResponse(description="解析出的用例列表"),
+            400: OpenApiResponse(description="文件格式或内容错误"),
+            401: OpenApiResponse(description="未登录"),
+            403: OpenApiResponse(description="无权限"),
+        },
+        description="上传 CSV / TSV / JSON 用例文件，返回解析后的 samples；"
+                    "未标注 isSample 的条目默认作为隐藏用例。",
+        summary="批量导入测试用例",
+    )
+    @role_required(User.ROLE_ADMIN, User.ROLE_TEACHER)
+    def post(self, request, *args, **kwargs):
+        upload = request.FILES.get("file")
+        if upload is None:
+            return Response({"message": "请上传 CSV / TSV / JSON 文件"},
+                            status=status.HTTP_400_BAD_REQUEST)
+        try:
+            samples, fmt = parse_sample_upload(
+                upload, request.data.get("format") if hasattr(request.data, "get") else None
+            )
+        except SampleImportError as exc:
+            return Response({"message": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        existing = None
+        problem_id = request.data.get("problemId") if hasattr(request.data, "get") else None
+        if problem_id not in (None, ""):
+            try:
+                problem_id = int(problem_id)
+            except (TypeError, ValueError):
+                return Response({"message": "problemId 必须是整数"},
+                                status=status.HTTP_400_BAD_REQUEST)
+            problem = Problem.objects.filter(id=problem_id).first()
+            if problem is None:
+                return Response({"message": "题目不存在"},
+                                status=status.HTTP_404_NOT_FOUND)
+            existing = list(problem.samples.values("name", "input_data", "expected_output"))
+        duplicates, unique_count = detect_duplicates(samples, existing)
+        return Response(
+            {
+                "samples": samples,
+                "count": len(samples),
+                "format": fmt,
+                "duplicates": duplicates,
+                "duplicateCount": len(duplicates),
+                "uniqueCount": unique_count,
+            },
+            status=status.HTTP_200_OK,
         )
 
 

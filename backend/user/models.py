@@ -39,6 +39,71 @@ class User(models.Model):
         return f"{self.username}（{self.get_role_display()}）"
 
 
+class Notification(models.Model):
+    """站内通知：回复、点赞、举报处理等。"""
+
+    TYPE_REPLY = "reply"
+    TYPE_LIKE = "like"
+    TYPE_REPORT = "report"
+    TYPE_REPORT_RESULT = "report_result"
+    TYPE_SYSTEM = "system"
+
+    TYPE_CHOICES = [
+        (TYPE_REPLY, "回复"),
+        (TYPE_LIKE, "点赞"),
+        (TYPE_REPORT, "举报"),
+        (TYPE_REPORT_RESULT, "举报处理"),
+        (TYPE_SYSTEM, "系统"),
+    ]
+
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="notifications", verbose_name="接收人"
+    )
+    actor = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="sent_notifications", verbose_name="触发人",
+    )
+    type = models.CharField(max_length=32, choices=TYPE_CHOICES, default=TYPE_SYSTEM)
+    title = models.CharField(max_length=160)
+    content = models.TextField(blank=True, default="")
+    link = models.CharField(max_length=255, blank=True, default="")
+    read_at = models.DateTimeField(null=True, blank=True, verbose_name="读取时间")
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created", "-id"]
+        indexes = [
+            models.Index(fields=["user", "read_at", "-created"]),
+        ]
+        verbose_name = "站内通知"
+        verbose_name_plural = "站内通知"
+
+    def __str__(self):
+        return f"{self.user.username}: {self.title}"
+
+
+class PasswordResetCode(models.Model):
+    """忘记密码的六位验证码；只保存加盐摘要，且短时有效、限制尝试次数。"""
+
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="password_reset_codes"
+    )
+    code_hash = models.CharField(max_length=64)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    used_at = models.DateTimeField(null=True, blank=True)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created", "-id"]
+        indexes = [models.Index(fields=["user", "-created"])]
+        verbose_name = "密码重置验证码"
+        verbose_name_plural = "密码重置验证码"
+
+    def __str__(self):
+        return f"{self.user.username}@{self.created:%Y-%m-%d %H:%M}"
+
+
 class AuditLog(models.Model):
     """
     关键操作审计日志。

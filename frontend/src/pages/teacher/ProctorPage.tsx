@@ -112,7 +112,7 @@ function exportCsv(exam: ExamDetail, submissions: ExamSubmissionEntry[]) {
         item.username,
         item.problemTitle,
         item.language,
-        `${submissionLabel(item).label}${item.status === "judged" ? ` ${item.score ?? 0} 分` : ""}`,
+        `${submissionLabel(item).label}${item.needsReview ? "（需复核）" : ""}${item.status === "judged" ? ` ${item.score ?? 0} 分` : ""}`,
     ]);
     const csv = [header, ...lines]
         .map(row => row.map(cell => `"${cell.replace(/"/g, '""')}"`).join(","))
@@ -495,6 +495,7 @@ function ProctorDashboard({ examId }: { examId: number }) {
                                                 <div className="log-sub">
                                                     {formatDateTime(item.created)} · {item.language} ·{" "}
                                                     {submissionLabel(item).label}
+                                                    {item.needsReview ? " · 需复核" : ""}
                                                     {item.status === "judged" ? ` · ${item.score ?? 0} 分` : ""}
                                                 </div>
                                                 {item.hasProject && <ProjectResultPanel submissionId={item.id}/>}

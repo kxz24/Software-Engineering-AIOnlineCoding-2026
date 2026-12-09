@@ -257,8 +257,18 @@ export function WorkbenchPage() {
 
     // 工作区：按题目（文件路径）组织的代码内容与「未保存」标记。
     // 代码是学生的实际作答内容，按考试存为本地草稿，刷新 / 断网不丢失
-    const draftKey = `workbench-draft-${examId}`;
+    // 草稿必须按「用户 + 考试」隔离，否则同一浏览器切换账号会读到上一个人的代码
+    const draftKey = `workbench-draft-${user?.id ?? "anonymous"}-${examId}`;
     const [savedDraft] = useState(() => loadDraft(draftKey));
+
+    // 清理旧版本按考试共享的草稿，避免切换账号时把上一个人的缓存带过来
+    useEffect(() => {
+        try {
+            localStorage.removeItem(`workbench-draft-${examId}`);
+        } catch (e) {
+            // localStorage 不可用时忽略
+        }
+    }, [examId]);
     const [contents, setContents] = useState<Record<string, string>>({});
     const [selectedProjectFile, setSelectedProjectFile] = useState<Record<number, string>>({});
     const [modified, setModified] = useState<Record<string, boolean>>({});
@@ -350,7 +360,7 @@ export function WorkbenchPage() {
     // path -> 服务端工作区版本号；发送消息时带上，后端据此决定是否用编辑器内容覆盖
     const [agentRevisions, setAgentRevisions] = useState<Record<string, number>>({});
     const [agentDraft, setAgentDraft] = useState("");
-    const [agentAction, setAgentAction] = useState<"answer" | "run" | "edit">("answer");
+    const [agentAction, setAgentAction] = useState<"answer" | "run" | "edit" | "solve">("answer");
     const [agentScope, setAgentScope] = useState<"file" | "project">("file");
     const [agentProgress, setAgentProgress] = useState<number | null>(null);
     const [agentJobId, setAgentJobId] = useState<number | null>(null);
@@ -379,6 +389,12 @@ export function WorkbenchPage() {
     const remaining = detail ? Math.max(0, detail.submitLimit - used) : 0;
     const finished = !!detail && (detail.status === "finished" || seconds <= 0);
     const currentCode = (currentPath && contents[currentPath]) || "";
+    const terminalCode = problem && problem.publicFiles ? {
+        files: Object.fromEntries(Object.keys(problem.publicFiles).map(name => [
+            name,
+            contents[`p${problem.problemId}/${name}`] ?? problem.publicFiles![name],
+        ])),
+    } : currentCode;
 
     /** 编辑代码：写入内容、打上未保存标记 */
     const handleCodeChange = (path: string, value: string) => {
@@ -696,9 +712,9 @@ export function WorkbenchPage() {
             return;
         }
         const projectFiles = problem.publicFiles ? Object.fromEntries(
-            Object.keys(problem.publicFiles).map(name => [
-                name, contents[`p${problem.problemId}/${name}`] ?? "",
-            ])
+            Object.entries(problem.publicFiles).map(([name, initial]) => [
+                name, contents[`p${problem.problemId}/${name}`] ?? initial,
+            ]).filter(([name, content]) => content !== problem.publicFiles![name])
         ) : undefined;
         if (projectProblem && !projectWorkspace.current) return;
         const confirmed = window.confirm(
@@ -1127,9 +1143,7 @@ export function WorkbenchPage() {
                             </div>
                             {problem && (
                                 <TerminalPanel examId={detail.id} problem={problem}
-                                                code={problem.publicFiles ? { files: Object.fromEntries(Object.keys(problem.publicFiles).map(name => [
-                                                    name, contents[`p${problem.problemId}/${name}`] ?? problem.publicFiles![name],
-                                                ])) } : currentCode} finished={finished}/>
+                                                code={terminalCode} finished={finished}/>
                             )}
                             </>}
                         </div>}
@@ -1294,13 +1308,14 @@ export function WorkbenchPage() {
                                             <select value={agentAction}
                                                     disabled={agentStreaming}
                                                     aria-label="本轮 AI 授权"
-                                                    onChange={event => setAgentAction(event.target.value as "answer" | "run" | "edit")}>
+                                                    onChange={event => setAgentAction(event.target.value as "answer" | "run" | "edit" | "solve")}>
                                                 <option value="answer">仅回答</option>
                                                 <option value="run">运行验证</option>
                                                 <option value="edit">允许修改</option>
+                                                {problem?.publicFiles && <option value="solve">实现并验证</option>}
                                             </select>
                                         )}
-                                        {agentCaps?.canEditCode && problem?.publicFiles && agentAction === "edit" && (
+                                        {agentCaps?.canEditCode && problem?.publicFiles && ["edit", "solve"].includes(agentAction) && (
                                             <select value={agentScope}
                                                     disabled={agentStreaming}
                                                     aria-label="本轮修改范围"

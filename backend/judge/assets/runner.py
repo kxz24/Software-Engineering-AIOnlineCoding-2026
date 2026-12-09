@@ -73,11 +73,10 @@ def _exit_code(status):
     return 1
 
 
-def _run_case(run_cmd, case, time_limit_ms, memory_limit_mb, output_limit_kb,
-              use_rlimit_as):
+def _run_case(run_cmd, case, expected, time_limit_ms, memory_limit_mb,
+              output_limit_kb, use_rlimit_as):
     index = case["index"]
     input_path = os.path.join(SANDBOX, case["input"])
-    expected_path = os.path.join(SANDBOX, case["expected"])
     output_path = os.path.join(WORK, "cases", f"{index}.actual")
     error_path = os.path.join(WORK, "cases", f"{index}.err")
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
@@ -127,7 +126,6 @@ def _run_case(run_cmd, case, time_limit_ms, memory_limit_mb, output_limit_kb,
     output_size = os.path.getsize(output_path)
     output_limit_bytes = output_limit_kb * 1024
     actual = _read_text(output_path, output_limit_bytes + 1)
-    expected = _read_text(expected_path)
     error_text = _read_text(error_path, EXCERPT_LIMIT)
 
     if timed_out or signal_number == signal.SIGXCPU:
@@ -198,6 +196,23 @@ def main():
             compile_info = {"ok": False, "output": f"编译命令执行失败: {exc}"}
 
     cases = manifest.get("cases") or []
+    # 先把期望输出读入内存，再删除磁盘上的 .out，避免选手程序直接读取答案。
+    expected_texts = {}
+    for case in cases:
+        expected_path = os.path.join(SANDBOX, case["expected"])
+        expected_texts[case["index"]] = _read_text(expected_path)
+    for case in cases:
+        expected_path = os.path.join(SANDBOX, case["expected"])
+        try:
+            os.unlink(expected_path)
+        except OSError:
+            pass
+        if os.path.exists(expected_path):
+            print(json.dumps({
+                "error": "无法隔离期望输出文件，拒绝判题",
+            }, ensure_ascii=False))
+            return
+
     results = []
     if not compile_info["ok"]:
         # 编译失败时每个用例都标记 compile_error，便于前端按用例展示
@@ -216,6 +231,7 @@ def main():
                 results.append(_run_case(
                     manifest["run"],
                     case,
+                    expected_texts.get(case["index"], ""),
                     int(manifest["time_limit_ms"]),
                     int(manifest["memory_limit_mb"]),
                     int(manifest["output_limit_kb"]),

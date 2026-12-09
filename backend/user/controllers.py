@@ -1,7 +1,18 @@
-from django.core.exceptions import ObjectDoesNotExist
-from django.db.models import Q
+import secrets
+from datetime import timedelta
 
-from .models import AuditLog, User
+from django.conf import settings
+from django.core.exceptions import ObjectDoesNotExist
+from django.core.mail import send_mail
+from django.db.models import Q
+from django.utils import timezone
+from django.utils.crypto import constant_time_compare, salted_hmac
+
+from .models import AuditLog, Notification, PasswordResetCode, User
+
+RESET_CODE_TTL_MINUTES = 10
+RESET_CODE_MAX_ATTEMPTS = 5
+RESET_REQUEST_COOLDOWN_SECONDS = 60
 
 
 def get_user(user_id):
@@ -88,7 +99,7 @@ def get_user_by_username(username):
         return "errors", False
 
 
-def create_user(username, password, nickname, role=User.ROLE_STUDENT):
+def create_user(username, password, nickname, role=User.ROLE_STUDENT, email=""):
     """
     创建用户。密码需为 encrypt_password 之后的密文。
     :return: (User, True) 创建成功；(原因字符串, False) 创建失败
@@ -102,6 +113,7 @@ def create_user(username, password, nickname, role=User.ROLE_STUDENT):
             username=username,
             password=password,
             nickname=nickname,
+            email=str(email or "").strip(),
             role=role,
         )
         return u, True
@@ -217,3 +229,192 @@ def change_password(user, old_password, new_password):
     user.password = encrypt_password(str(new_password))
     user.save(update_fields=["password", "updated"])
     return user, True
+
+
+# ---------------------------------------------------------------------------
+# 站内通知
+# ---------------------------------------------------------------------------
+def notify_user(user, type, title, content="", link="", actor=None):
+    """给单个用户写一条站内通知；通知失败不影响主业务。"""
+    if user is None or (actor is not None and actor.id == user.id):
+        return None
+    try:
+        return Notification.objects.create(
+            user=user,
+            actor=actor,
+            type=type,
+            title=str(title)[:160],
+            content=str(content or ""),
+            link=str(link or "")[:255],
+        )
+    except Exception as e:
+        print(e)
+        return None
+
+
+def notify_roles(roles, type, title, content="", link="", actor=None):
+    """给指定角色批量写通知；用于举报后提醒教师 / 管理员。"""
+    users = User.objects.filter(role__in=roles)
+    for user in users:
+        notify_user(user, type, title, content, link, actor)
+
+
+def notification_payload(item):
+    return {
+        "id": item.id,
+        "type": item.type,
+        "title": item.title,
+        "content": item.content,
+        "link": item.link,
+        "actor": item.actor.nickname if item.actor else "",
+        "read": item.read_at is not None,
+        "created": item.created.isoformat() if item.created else None,
+    }
+
+
+def list_notifications(user, unread_only=False, page=1, page_size=10):
+    from utils.pagination import paginate
+
+    query = Notification.objects.filter(user=user).select_related("actor")
+    if unread_only:
+        query = query.filter(read_at__isnull=True)
+    items, meta = paginate(query, page, page_size)
+    return [notification_payload(item) for item in items], meta
+
+
+def unread_notification_count(user):
+    return Notification.objects.filter(user=user, read_at__isnull=True).count()
+
+
+def mark_notification_read(user, notification_id):
+    item = Notification.objects.filter(id=notification_id, user=user).first()
+    if item is None:
+        return None
+    if item.read_at is None:
+        item.read_at = timezone.now()
+        item.save(update_fields=["read_at"])
+    return item
+
+
+def mark_all_notifications_read(user):
+    now = timezone.now()
+    return Notification.objects.filter(user=user, read_at__isnull=True).update(
+        read_at=now
+    )
+
+
+# ---------------------------------------------------------------------------
+# 忘记密码（邮箱验证码）
+# ---------------------------------------------------------------------------
+def _reset_code_hash(code):
+    return salted_hmac(
+        "user.password_reset", str(code), secret=settings.SECRET_KEY
+    ).hexdigest()
+
+
+def _send_reset_code(user, code):
+    """配置 SMTP 后发送邮件；开发环境可用控制台后端在终端查看。"""
+    subject = "AICoding 密码重置验证码"
+    body = (
+        f"{user.nickname}，你好：\n\n"
+        f"你的密码重置验证码是 {code}，{RESET_CODE_TTL_MINUTES} 分钟内有效。\n"
+        "如非本人操作，请忽略这封邮件。\n"
+    )
+    try:
+        send_mail(
+            subject,
+            body,
+            getattr(settings, "DEFAULT_FROM_EMAIL", "noreply@example.com"),
+            [user.email],
+            fail_silently=False,
+        )
+        return True
+    except Exception as e:
+        print(e)
+        return False
+
+
+def request_password_reset(username, email):
+    """
+    申请密码重置验证码。
+
+    无论账号是否存在都返回同样的提示，避免账号枚举；DEBUG 下额外返回验证码，
+    方便没有配置 SMTP 的课程环境联调。生产环境应配置真实邮件后端。
+    """
+    username = str(username or "").strip()
+    email = str(email or "").strip()
+    result = {
+        "message": "如果账号与邮箱匹配，验证码已发送，请在 10 分钟内完成重置。",
+        "delivery": "none",
+    }
+    if not username or not email:
+        return result
+
+    user = User.objects.filter(username=username).first()
+    if user is None or not user.email or user.email.casefold() != email.casefold():
+        return result
+
+    now = timezone.now()
+    recent = PasswordResetCode.objects.filter(
+        user=user,
+        created__gte=now - timedelta(seconds=RESET_REQUEST_COOLDOWN_SECONDS),
+    ).exists()
+    if recent:
+        result["retryAfter"] = RESET_REQUEST_COOLDOWN_SECONDS
+        return result
+
+    # 旧验证码立即失效，避免多个有效码并存
+    PasswordResetCode.objects.filter(user=user, used_at__isnull=True).update(used_at=now)
+    code = f"{secrets.randbelow(1000000):06d}"
+    PasswordResetCode.objects.create(
+        user=user,
+        code_hash=_reset_code_hash(code),
+        expires_at=now + timedelta(minutes=RESET_CODE_TTL_MINUTES),
+    )
+    sent = _send_reset_code(user, code)
+    result["delivery"] = "email" if sent else "unavailable"
+    if settings.DEBUG:
+        result["debugCode"] = code
+    return result
+
+
+def reset_password(username, code, new_password):
+    """校验邮箱验证码并重置密码；返回 (message, ok)。"""
+    from utils.jwt import encrypt_password
+
+    username = str(username or "").strip()
+    code = str(code or "").strip()
+    new_password = str(new_password or "")
+    if not 6 <= len(new_password) <= 64:
+        return "新密码长度需在 6-64 个字符之间", False
+    if not username or not code:
+        return "账号与验证码不能为空", False
+
+    user = User.objects.filter(username=username).first()
+    if user is None:
+        return "验证码无效或已过期", False
+    record = PasswordResetCode.objects.filter(
+        user=user, used_at__isnull=True
+    ).order_by("-created", "-id").first()
+    now = timezone.now()
+    if record is None or record.expires_at <= now:
+        return "验证码无效或已过期", False
+    if record.attempts >= RESET_CODE_MAX_ATTEMPTS:
+        return "验证码尝试次数过多，请重新获取", False
+
+    if not constant_time_compare(record.code_hash, _reset_code_hash(code)):
+        record.attempts += 1
+        fields = ["attempts"]
+        if record.attempts >= RESET_CODE_MAX_ATTEMPTS:
+            record.used_at = now
+            fields.append("used_at")
+        record.save(update_fields=fields)
+        return "验证码不正确", False
+
+    record.used_at = now
+    record.save(update_fields=["used_at"])
+    PasswordResetCode.objects.filter(user=user, used_at__isnull=True).update(used_at=now)
+    user.password = encrypt_password(new_password)
+    user.save(update_fields=["password", "updated"])
+    record_audit(user, "account.password_reset", "通过邮箱验证码重置密码")
+    return "密码已重置，请使用新密码登录", True

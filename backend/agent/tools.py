@@ -9,6 +9,7 @@ import json
 import logging
 import time
 import uuid
+from django.db import transaction
 
 from .levels import can_edit_code, tools_for_level
 from .models import AgentToolCall, CodeChange, WorkspaceFile
@@ -173,9 +174,12 @@ def _diff(before, after, path):
 class ToolContext:
     """一次工具调用需要的上下文与事件回调。"""
 
-    def __init__(self, session, emit):
+    def __init__(self, session, emit, user_message=None):
         self.session = session
         self.emit = emit  # emit(event_name, data) -> None
+        if user_message is not None and (user_message.session_id != session.pk or user_message.role != "user"):
+            raise ValueError("Tool origin must be a user turn in this session")
+        self.user_message = user_message
 
 
 def _tool_error(message):
@@ -231,7 +235,23 @@ def _execute_read_workspace(ctx, arguments):
             "nextOffset": end if end < len(content) else None,
             "truncated": end < len(content),
         })
-    return _json({"ok": True, "files": payload})
+    result = _json({"ok": True, "files": payload})
+    # Bound the JSON transport, not its serialized bytes halfway through an escape.
+    # read_workspace returns at most one file; preserve the actual returned offset.
+    if len(result) > MAX_TOOL_RESULT_CHARS and payload:
+        item = payload[0]
+        text = item["content"]
+        low, high = 0, len(text)
+        while low < high:
+            middle = (low + high + 1) // 2
+            item.update(content=text[:middle], nextOffset=offset + middle, truncated=True)
+            if len(_json({"ok": True, "files": payload})) <= MAX_TOOL_RESULT_CHARS:
+                low = middle
+            else:
+                high = middle - 1
+        item.update(content=text[:low], nextOffset=offset + low, truncated=True)
+        result = _json({"ok": True, "files": payload})
+    return result
 
 
 def _execute_get_problem(ctx, _arguments):
@@ -346,6 +366,7 @@ def _execute_run_sample_tests(ctx, arguments):
     })
 
 
+@transaction.atomic
 def _execute_write_file(ctx, arguments):
     """三级会话专用：写入工作区并记录 CodeChange。"""
     session = ctx.session
@@ -367,12 +388,12 @@ def _execute_write_file(ctx, arguments):
         except (TypeError, ValueError):
             return _tool_error("expected_revision 必须是整数")
 
-    file = WorkspaceFile.objects.filter(
+    file = WorkspaceFile.objects.select_for_update().filter(
         exam=session.exam, student=session.student, problem=session.problem, path=path
     ).first()
     before = file.content if file else ""
     revision_before = file.revision if file else 0
-    if expected is not None and file is not None and int(expected) != revision_before:
+    if expected is not None and int(expected) != revision_before:
         return _tool_error(
             f"文件已被修改（当前版本 {revision_before}），请重新读取后再写入"
         )
@@ -457,6 +478,7 @@ def execute_tool(name, arguments, context, session, call_id="", allowed_tools=No
     call_id = str(call_id or "").strip() or f"local-{uuid.uuid4().hex[:12]}"
     AgentToolCall.objects.create(
         session=session,
+        message=context.user_message,
         call_id=call_id[:64],
         name=name,
         arguments=arguments or {},

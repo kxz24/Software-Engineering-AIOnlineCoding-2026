@@ -3,13 +3,15 @@
 import logging
 
 from celery import shared_task
+from django.conf import settings
 
 from .models import AgentHarnessJob
 
 logger = logging.getLogger(__name__)
 
 
-@shared_task(bind=True, time_limit=900, soft_time_limit=870)
+@shared_task(bind=True, time_limit=settings.AGENT_HARNESS_WALL_SECONDS + 300,
+             soft_time_limit=settings.AGENT_HARNESS_WALL_SECONDS + 240)
 def run_agent_harness_job(self, job_id):
     job = AgentHarnessJob.objects.select_related("session__problem").get(pk=job_id)
     started = AgentHarnessJob.objects.filter(

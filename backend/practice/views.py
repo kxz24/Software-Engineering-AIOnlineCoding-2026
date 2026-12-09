@@ -5,10 +5,12 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from utils.jwt import login_required
+from user.models import User
+from utils.jwt import login_required, role_required
+from utils.pagination import page_params
 
 from . import controllers
-from .models import PracticeSubmission, ProblemComment
+from .models import CommentReport, PracticeSubmission, ProblemComment
 
 
 class PracticeProblemListView(APIView):
@@ -53,12 +55,12 @@ class PracticeSubmissionView(APIView):
         if problem is None:
             return Response({"message": "题目不存在或未开放练习"},
                             status=status.HTTP_404_NOT_FOUND)
-        submissions = (
-            PracticeSubmission.objects.filter(student=request.user, problem=problem)
-            .order_by("-id")[:20]
+        page, page_size = page_params(request.query_params, default_page_size=10)
+        submissions, meta = controllers.list_submissions(
+            request.user, problem, page, page_size
         )
         return Response(
-            {"submissions": [controllers.submission_payload(s) for s in submissions]},
+            {"submissions": submissions, "pagination": meta},
             status=status.HTTP_200_OK,
         )
 
@@ -117,13 +119,16 @@ class PracticeCommentView(APIView):
         if problem is None:
             return Response({"message": "题目不存在或未开放练习"},
                             status=status.HTTP_404_NOT_FOUND)
-        try:
-            limit = int(request.query_params.get("limit") or 100)
-        except (TypeError, ValueError):
-            limit = 100
-        comments = controllers.list_comments(problem, limit)
+        page, page_size = page_params(request.query_params, default_page_size=10)
+        comments, meta, total = controllers.list_comments(
+            problem, request.user, page, page_size
+        )
         return Response(
-            {"comments": [controllers.comment_payload(c) for c in comments]},
+            {
+                "comments": comments,
+                "pagination": meta,
+                "commentTotal": total,
+            },
             status=status.HTTP_200_OK,
         )
 
@@ -181,3 +186,86 @@ class PracticeCommentDetailView(APIView):
                             status=status.HTTP_403_FORBIDDEN)
         comment.delete()
         return Response({"message": "已删除"}, status=status.HTTP_200_OK)
+
+
+class PracticeCommentLikeView(APIView):
+    """点赞 / 取消点赞一条评论。"""
+
+    @login_required
+    def post(self, request, comment_id, *args, **kwargs):
+        comment = ProblemComment.objects.select_related("author").filter(
+            id=comment_id
+        ).first()
+        if comment is None:
+            return Response({"message": "评论不存在"}, status=status.HTTP_404_NOT_FOUND)
+        return Response(
+            controllers.toggle_comment_like(request.user, comment),
+            status=status.HTTP_200_OK,
+        )
+
+
+class PracticeCommentReportView(APIView):
+    """举报一条评论；同一用户对同一条评论只生成一条举报。"""
+
+    @login_required
+    def post(self, request, comment_id, *args, **kwargs):
+        comment = ProblemComment.objects.select_related("author", "problem").filter(
+            id=comment_id
+        ).first()
+        if comment is None:
+            return Response({"message": "评论不存在"}, status=status.HTTP_404_NOT_FOUND)
+        content = request.data or {}
+        try:
+            report, created = controllers.report_comment(
+                request.user,
+                comment,
+                str(content.get("reason") or ""),
+                content.get("detail"),
+            )
+        except controllers.PracticeError as exc:
+            return Response({"message": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {
+                "report": controllers.report_payload(report),
+                "created": created,
+                "message": "举报已提交" if created else "你已经举报过这条评论",
+            },
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+
+class PracticeReportListView(APIView):
+    """教师 / 管理员：举报列表，分页并支持按状态筛选。"""
+
+    @role_required(User.ROLE_TEACHER, User.ROLE_ADMIN)
+    def get(self, request, *args, **kwargs):
+        page, page_size = page_params(request.query_params, default_page_size=10)
+        status_value = request.query_params.get("status") or CommentReport.STATUS_PENDING
+        reports, meta = controllers.list_reports(status_value, page, page_size)
+        return Response(
+            {"reports": reports, "pagination": meta},
+            status=status.HTTP_200_OK,
+        )
+
+
+class PracticeReportDetailView(APIView):
+    """教师 / 管理员处理举报：resolve / delete / dismiss。"""
+
+    @role_required(User.ROLE_TEACHER, User.ROLE_ADMIN)
+    def patch(self, request, report_id, *args, **kwargs):
+        report = CommentReport.objects.select_related(
+            "comment", "comment__author", "reporter", "handled_by"
+        ).filter(id=report_id).first()
+        if report is None:
+            return Response({"message": "举报不存在"}, status=status.HTTP_404_NOT_FOUND)
+        content = request.data or {}
+        try:
+            message = controllers.handle_report(
+                request.user,
+                report,
+                str(content.get("action") or ""),
+                content.get("note"),
+            )
+        except controllers.PracticeError as exc:
+            return Response({"message": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"message": message}, status=status.HTTP_200_OK)

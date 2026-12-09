@@ -50,6 +50,14 @@ def thinking_off_body(model):
     return {"thinking": {"type": "disabled"}}
 
 
+def review_thinking_body(model, disable_thinking=True, reasoning_effort="low"):
+    """Gateway compatibility for review/report models, separate from main generation."""
+    if model.lower() == "glm-5.3":
+        # This gateway's GLM-5.3 always reasons and rejects a disabled switch.
+        return {"reasoning_effort": reasoning_effort}
+    return thinking_off_body(model) if disable_thinking else {}
+
+
 class ProviderError(Exception):
     """模型调用失败（网络 / 鉴权 / 返回格式异常）。"""
 
