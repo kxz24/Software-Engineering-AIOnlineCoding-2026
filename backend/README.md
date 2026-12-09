@@ -28,10 +28,10 @@ AI 助教需要模型配置：`cp .env.example .env` 后填写 `DEEPSEEK_API_KEY
 
 接口前缀 `/api/v1`，开发时前端由 CRA 的 proxy 转发到本服务。
 
-**创建第一个管理员**：注册接口不开放 admin 角色，第一个管理员用 shell 建：
+**创建第一个管理员**：在后端目录运行以下命令，按提示输入并确认初始密码。
 
 ```bash
-python manage.py shell -c "from user.models import User; from utils.jwt import encrypt_password; User.objects.create(username='admin1', password=encrypt_password('secret6'), nickname='admin', role='admin')"
+python manage.py create_admin admin1
 ```
 
 之后可在 `/manage/accounts`（管理员登录前端）创建教师、管理员账号，

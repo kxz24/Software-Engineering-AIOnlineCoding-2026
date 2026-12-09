@@ -37,6 +37,16 @@ docker compose -f docker-compose.yml -f docker-compose.public.yml ps -a
 docker compose -f docker-compose.yml -f docker-compose.public.yml exec edge caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
 ```
 
+## 初始化管理员
+
+首次部署完成后，在服务器的 `backend` 目录创建管理员。命令会提示输入并确认初始密码。
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.public.yml run --rm --no-deps app python manage.py create_admin admin1
+```
+
+使用创建的账号和密码在网站登录，进入“账号”管理教师、学生和管理员账号。
+
 ## 发布后检查
 
 - `migrate` 应显示 `Exited (0)`，MySQL 和 Redis 应为 `healthy`，应用、判题、Nginx 和 Caddy 应为运行状态。
@@ -50,7 +60,7 @@ docker compose -f docker-compose.yml -f docker-compose.public.yml logs --tail=80
 
 ## 学生交互终端
 
-工作台终端载入启动时的源码快照，学生可输入命令、自行编译、提供标准输入及中断程序。编辑器修改后使用“重新载入代码”。终端生成的文件与修改仅在该会话保留，不写回编辑器，也不占正式提交次数。
+工作台终端载入启动时的源码快照，学生可输入命令、自行编译、提供标准输入及中断程序。编辑器修改后使用“重新载入代码”。“关闭终端”收起面板并结束会话，用“打开终端”展开面板。拖动“终端高度”滑块可调整窗口大小。终端生成的文件与修改仅在该会话保留，不写回编辑器，也不占正式提交次数。
 
 终端请求由 Nginx 转发到 `terminal-api`。该服务从独立的 `terminal-redis` 等待终端输出，并保留考生身份和考试权限校验。`terminal-worker` 用线程连接学生容器，正式判题继续由 `judge` 执行。每位学生最多使用一个会话。默认共 8 个名额，满额直接提示。用 `TERMINAL_MAX_SESSIONS` 同时调整名额和执行线程数，通过服务器验收后可设为 30。参见 [30 人并发考试实施方案](EXAM_CONCURRENCY.md)。
 

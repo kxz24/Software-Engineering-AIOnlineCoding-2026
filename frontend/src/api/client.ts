@@ -64,7 +64,7 @@ export async function login(username: string, password: string): Promise<LoginRe
     if (response.status !== 200 || json.jwt == null || json.role == null) {
         return {
             "success": false,
-            "message": json.message || "账号或密码不正确。",
+            "message": response.status === 401 ? "账号或密码不正确。" : json.message || "登录失败，请稍后重试。",
         };
     }
 
