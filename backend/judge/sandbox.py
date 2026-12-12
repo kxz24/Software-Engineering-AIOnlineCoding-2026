@@ -35,9 +35,9 @@ class SandboxResult:
 _client = None
 
 
-def _docker_client():
+def _docker_client(timeout=None):
     global _client
-    if _client is not None:
+    if timeout is None and _client is not None:
         return _client
     if os.name == "nt" and not os.environ.get("DOCKER_HOST"):
         # Docker Desktop 在 Windows 上使用命名管道
@@ -47,6 +47,8 @@ def _docker_client():
     except ImportError as exc:  # pragma: no cover - 部署环境已装依赖
         raise SandboxError("缺少 docker Python 依赖") from exc
     try:
+        if timeout is not None:
+            return docker.from_env(timeout=timeout)
         _client = docker.from_env()
     except Exception as exc:
         raise SandboxError(f"无法连接 Docker: {exc}") from exc

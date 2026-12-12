@@ -34,7 +34,9 @@ def run_project(package_bytes, submission, timeout=100):
                 if info.is_dir():
                     continue
                 name = _safe(info.filename)
-                if name.parts[0] == "public":
+                if name.parts[0] == "fixtures":
+                    target = source.joinpath(*name.parts)
+                elif name.parts[0] == "public":
                     target = source.joinpath(*name.parts[1:])
                 elif name.parts[0] == "private":
                     target = private.joinpath(*name.parts[1:])
@@ -48,7 +50,7 @@ def run_project(package_bytes, submission, timeout=100):
             raise ValueError("submission files missing")
         for name, content in files.items():
             path = _safe(name)
-            if path.parts[0] == "private" or not isinstance(content, str):
+            if path.parts[0] in ("private", "fixtures", "materials") or not isinstance(content, str):
                 raise ValueError("invalid submitted file")
             target = source.joinpath(*path.parts)
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -63,7 +65,7 @@ def run_project(package_bytes, submission, timeout=100):
         if completed.returncode != 0:
             raise RuntimeError(f"grader exited {completed.returncode}: {(completed.stdout + completed.stderr)[-1000:]}")
         result = json.loads((root / "result.json").read_text(encoding="utf-8"))
-        max_score = config["maxScore"]
+        max_score = config.get("maxScore", 100)
         if (not isinstance(result, dict) or
                 type(result.get("score")) not in (int, float) or
                 not math.isfinite(result["score"]) or

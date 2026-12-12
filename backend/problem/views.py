@@ -1,4 +1,3 @@
-import ast
 import json
 
 from drf_spectacular.utils import OpenApiResponse, extend_schema
@@ -13,10 +12,13 @@ from rest_framework.views import APIView
 from user.models import User
 from utils.jwt import role_required
 
-from exam.project_workspace import validate_template
-from judge.project import MAX_ARCHIVE_BYTES, read_project
-
 from . import controllers
+from .importer import (
+    MAX_SAMPLES,
+    SampleImportError,
+    detect_duplicates,
+    parse_sample_upload,
+)
 from .models import Problem, ProjectBundle
 from .project_package import ProjectPackageError, parse_package, MAX_ARCHIVE_BYTES as MAX_PACKAGE_BYTES
 
@@ -112,7 +114,7 @@ def _validate_fields(content, partial=False):
 
 
 def _problem_payload(request, existing=None):
-    """从编辑表单读取题目元数据和可独立替换的工程附件。"""
+    """工程题只从题包导入，编辑仅更新未发布题目的元数据。"""
     uploads = request.FILES
     payload = request.data
     if "payload" in payload:
@@ -126,47 +128,23 @@ def _problem_payload(request, existing=None):
     if error:
         raise ValueError(error)
     kind = fields.get("type", existing.type if existing else Problem.TYPE_ENGINEERING)
-    if kind != Problem.TYPE_ENGINEERING:
-        if uploads or fields.get("judge_profile"):
-            raise ValueError("只有工程题支持评分脚本和起始项目")
-        fields["judge_profile"] = ""
-        return payload, fields
-    if existing is not None and hasattr(existing, "project_bundle"):
-        return payload, fields
-    if not uploads and fields.get("judge_profile", getattr(existing, "judge_profile", "")) != Problem.JUDGE_SCRIPT:
-        raise ValueError("工程题须上传公开和隐藏评分脚本")
-    fields["judge_profile"] = Problem.JUDGE_SCRIPT
-    for key, field, label in (
-        ("starterArchive", "project_starter", "课程资料包"),
-        ("workspaceTemplate", "project_template", "在线工作区模板"),
-        ("publicScript", "project_public", "公开评分脚本"),
-        ("hiddenScript", "project_hidden", "隐藏评分脚本"),
+    if existing and kind != existing.type:
+        raise ValueError("不能更换题目类型")
+    if uploads or fields.get("judge_profile") or set(payload).intersection(
+        {"starterArchive", "workspaceTemplate", "publicScript", "hiddenScript"}
     ):
-        item = uploads.get(key)
-        if item is None:
-            if field in {"project_public", "project_hidden"} and not getattr(existing, field, None):
-                raise ValueError(f"请上传{label}")
-            continue
-        if field in {"project_starter", "project_template"}:
-            if item.size > MAX_ARCHIVE_BYTES:
-                raise ValueError(f"{label}不能超过 16 MB")
-            data = item.read()
-            if field == "project_template":
-                validate_template(data)
-            else:
-                read_project(data)
-        else:
-            if item.size > 256 * 1024:
-                raise ValueError(f"{label}不能超过 256 KB")
-            try:
-                data = item.read().decode("utf-8-sig")
-                tree = ast.parse(data)
-                if not any(isinstance(node, ast.FunctionDef) and node.name == "grade" for node in tree.body):
-                    raise ValueError("缺少 grade 函数")
-                compile(tree, "grade.py", "exec")
-            except (UnicodeError, SyntaxError, ValueError) as exc:
-                raise ValueError(f"{label}必须是有效的 Python 文件，并定义 grade(project)") from exc
-        fields[field] = data
+        raise ValueError("请通过导入工程题 ZIP 创建工程题，不能单独上传附件")
+    if kind == Problem.TYPE_ENGINEERING:
+        if not existing or not hasattr(existing, "project_bundle"):
+            raise ValueError("请通过导入工程题 ZIP 创建工程题")
+        if controllers.frozen(existing):
+            raise ValueError("已发布的题目已锁定，请导入新版本")
+        if set(fields) - {"title", "description", "difficulty", "type"}:
+            raise ValueError("题包只允许修改题面、标题和难度")
+        if "description" in fields and (not fields["description"].strip() or len(fields["description"].encode()) > 262144):
+            raise ValueError("题面须非空且不超过 256 KB")
+        if payload.get("samples"):
+            raise ValueError("工程测试需在题包中配置")
     return payload, fields
 
 
@@ -197,8 +175,8 @@ def _validate_samples(content):
     raw = content["samples"]
     if not isinstance(raw, list):
         return None, "samples 需为数组"
-    if len(raw) > 100:
-        return None, "用例数量过多（上限 100）"
+    if len(raw) > MAX_SAMPLES:
+        return None, f"用例数量过多（单次最多 {MAX_SAMPLES} 条）"
     samples = []
     for item in raw:
         if not isinstance(item, dict):
@@ -257,7 +235,7 @@ class ProblemListView(APIView):
                     "language": {"type": "string", "description": "python / cpp / c / java"},
                     "difficulty": {"type": "string", "description": "easy / medium / hard"},
                     "starterCode": {"type": "string", "description": "初始代码"},
-                    "judgeProfile": {"type": "string", "description": "工程评测方案：script 或空"},
+                    "judgeProfile": {"type": "string", "description": "仅兼容空值，请使用工程题 ZIP 导入接口"},
                     "image": {"type": "string", "description": "依赖镜像"},
                     "practiceEnabled": {"type": "boolean", "description": "是否开放自由练习"},
                     "timeLimitMs": {"type": "integer", "description": "单用例时限（毫秒）"},
@@ -277,7 +255,7 @@ class ProblemListView(APIView):
             401: OpenApiResponse(description="未登录"),
             403: OpenApiResponse(description="无权限（需要教师或管理员）"),
         },
-        description="创建题目（工程题 / 算法题），可同时携带测试样例与隐藏测试",
+        description="创建算法题，可同时携带测试样例与隐藏测试",
         summary="创建题目",
     )
     @role_required(User.ROLE_ADMIN, User.ROLE_TEACHER)
@@ -306,6 +284,64 @@ class ProblemListView(APIView):
             )
         return Response(
             controllers.problem_detail(problem), status=status.HTTP_201_CREATED
+        )
+
+
+class ProblemSampleImportView(APIView):
+    """教师批量导入测试用例：CSV / TSV / JSON（默认导入为隐藏用例）。"""
+
+    @extend_schema(
+        request={"multipart/form-data": {"type": "object", "properties": {
+            "file": {"type": "string", "format": "binary"},
+            "format": {"type": "string", "description": "csv / tsv / json，缺省按扩展名"},
+        }}},
+        responses={
+            200: OpenApiResponse(description="解析出的用例列表"),
+            400: OpenApiResponse(description="文件格式或内容错误"),
+            401: OpenApiResponse(description="未登录"),
+            403: OpenApiResponse(description="无权限"),
+        },
+        description="上传 CSV / TSV / JSON 用例文件，返回解析后的 samples；"
+                    "未标注 isSample 的条目默认作为隐藏用例。",
+        summary="批量导入测试用例",
+    )
+    @role_required(User.ROLE_ADMIN, User.ROLE_TEACHER)
+    def post(self, request, *args, **kwargs):
+        upload = request.FILES.get("file")
+        if upload is None:
+            return Response({"message": "请上传 CSV / TSV / JSON 文件"},
+                            status=status.HTTP_400_BAD_REQUEST)
+        try:
+            samples, fmt = parse_sample_upload(
+                upload, request.data.get("format") if hasattr(request.data, "get") else None
+            )
+        except SampleImportError as exc:
+            return Response({"message": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        existing = None
+        problem_id = request.data.get("problemId") if hasattr(request.data, "get") else None
+        if problem_id not in (None, ""):
+            try:
+                problem_id = int(problem_id)
+            except (TypeError, ValueError):
+                return Response({"message": "problemId 必须是整数"},
+                                status=status.HTTP_400_BAD_REQUEST)
+            problem = Problem.objects.filter(id=problem_id).first()
+            if problem is None:
+                return Response({"message": "题目不存在"},
+                                status=status.HTTP_404_NOT_FOUND)
+            existing = list(problem.samples.values("name", "input_data", "expected_output"))
+        duplicates, unique_count = detect_duplicates(samples, existing)
+        return Response(
+            {
+                "samples": samples,
+                "count": len(samples),
+                "format": fmt,
+                "duplicates": duplicates,
+                "duplicateCount": len(duplicates),
+                "uniqueCount": unique_count,
+            },
+            status=status.HTTP_200_OK,
         )
 
 
@@ -408,6 +444,8 @@ class ProblemDetailView(APIView):
         problem, ok = controllers.get_problem(kwargs.get("problem_id"))
         if not ok:
             return Response({"message": "题目不存在"}, status=status.HTTP_404_NOT_FOUND)
+        if problem.problem_exams.exists() or (problem.type == Problem.TYPE_ENGINEERING and not hasattr(problem, "project_bundle")):
+            return Response({"message": "历史工程题或已加入试卷的题目不能删除"}, status=409)
         if not controllers.delete_problem(request.user, problem):
             return Response(
                 {"message": "删除失败，请稍后重试"}, status=status.HTTP_400_BAD_REQUEST
@@ -434,6 +472,9 @@ class ProjectImportView(APIView):
             return Response({"message": "difficulty 无效"}, status=400)
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9+#.-]{0,15}", metadata["language"]):
             return Response({"message": "language 需为不超过 16 字符的语言标签"}, status=400)
+        fixed_image = settings.PROJECT_JUDGE_RUNTIMES[metadata["runtime"]] if metadata["environment"] is None else ""
+        if len(fixed_image) > 128:
+            return Response({"message": "固定镜像引用过长，请联系管理员配置镜像摘要"}, status=400)
         with transaction.atomic():
             problem = Problem.objects.create(
                 title=metadata["title"], description=metadata["description"],
@@ -442,7 +483,7 @@ class ProjectImportView(APIView):
             )
             bundle = ProjectBundle.objects.create(
                 problem=problem, archive=raw, public_files=public,
-                runtime=metadata["runtime"],
+                runtime=metadata["runtime"], prepared_image=fixed_image,
                 grader_command=metadata["grader_command"],
                 max_score=metadata["max_score"],
                 environment=metadata["environment"],
@@ -462,6 +503,8 @@ class ProjectPreparationView(APIView):
         bundle = ProjectBundle.objects.filter(problem_id=problem_id).first()
         if bundle is None or bundle.environment is None:
             return Response({"message": "此题没有自动环境配置"}, status=404)
+        if controllers.frozen(bundle.problem):
+            return Response({"message": "已发布的工程环境已锁定"}, status=409)
         if bundle.preparation_status == "preparing":
             return Response({"message": "正在准备，请稍后查看"}, status=409)
         bundle.preparation_status = "pending"
