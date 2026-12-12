@@ -28,7 +28,7 @@ function pointText(item: EvaluationPoint) {
 export function OtherMetrics({ metrics }: { metrics?: ReviewMetrics }) {
     const [open, setOpen] = useState(false);
     return <section className="settlement-metrics" aria-labelledby="other-metrics-title">
-        <header><h2 id="other-metrics-title">其他指标</h2>
+        <header><h2 id="other-metrics-title">统计指标</h2>
             <button type="button" className="metrics-help" aria-label="指标解读说明" aria-expanded={open}
                 aria-controls="metrics-explanation" onClick={() => setOpen(value => !value)}>?</button></header>
         {open && <p id="metrics-explanation" role="note">这些指标在不同任务或考核目标下越高越好还是越低越好差异很大，故仅仅列出供面试官参考</p>}
@@ -82,7 +82,7 @@ export function ExaminerSettlement({ data, loadCall, assessment, model, onModelC
             </aside>
             <div className="settlement-main">
                 <section className="settlement-assessment" aria-labelledby="assessment-title">
-                    <header><h2 id="assessment-title">考生表现</h2>
+                    <header><h2 id="assessment-title">智能总结：考生表现</h2>
                         <div className="settlement-controls">
                             <select aria-label="切换评价模型" value={model} disabled={assessing} onChange={event => onModelChange(event.target.value)}>
                                 {REVIEW_MODELS.map(name => <option key={name} value={name}>{name}</option>)}</select>

@@ -24,7 +24,7 @@ def main():
         page.on("request", lambda request: requests.append(request.url))
         page.goto(args.url)
         expect(page.get_by_role("heading", name="考生结算", exact=True)).to_be_visible()
-        expect(page.get_by_role("heading", name="其他指标", exact=True)).to_be_visible()
+        expect(page.get_by_role("heading", name="统计指标", exact=True)).to_be_visible()
         page.get_by_role("button", name="指标解读说明").click()
         expect(page.get_by_role("note")).to_contain_text("故仅仅列出供面试官参考")
         assert not any("/calls/" in request for request in requests), "执行证据应按需读取"
