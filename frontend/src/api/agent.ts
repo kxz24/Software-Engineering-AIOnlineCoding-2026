@@ -10,8 +10,19 @@
  *   GET/PUT /api/v1/agent/workspace
  */
 import { ApiError, getToken } from "./client";
+import { ReplayData, CallDetail } from "../components/AgentReplay";
 
 const AgentBase = "/api/v1/agent";
+
+export function fetchAgentReplay(sessionId: number): Promise<ReplayData> {
+    return request(`/sessions/${sessionId}/replay`);
+}
+export function fetchAgentCall(sessionId: number, callId: string): Promise<CallDetail> {
+    return request(`/sessions/${sessionId}/replay/calls/${encodeURIComponent(callId)}`);
+}
+export function generateAgentReplaySummary(sessionId: number, model: string): Promise<ReplayData> {
+    return request(`/sessions/${sessionId}/replay/summaries`, { method: "POST", body: { model } });
+}
 
 export type AgentLevel = "none" | "advise" | "edit";
 
