@@ -24,6 +24,42 @@
     "metrics": {
       "type": "object"
     },
+    "codeScore": {
+      "type": "object",
+      "required": [
+        "submissionId",
+        "status"
+      ],
+      "properties": {
+        "submissionId": {
+          "type": "integer"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "judging",
+            "failed",
+            "review",
+            "judged"
+          ]
+        },
+        "score": {
+          "type": "integer"
+        },
+        "maxScore": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "verdict": {
+          "type": "string"
+        },
+        "low": {
+          "type": "boolean"
+        }
+      }
+    },
     "turns": {
       "type": "array",
       "items": {

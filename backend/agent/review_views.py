@@ -119,6 +119,7 @@ class AssessmentView(GenerationView):
         item = session.assessments.filter(model=model, input_hash=source["inputHash"],
             prompt_version=ASSESSMENT_VERSION).exclude(content={}).order_by("-id").first()
         return Response({"assessment": item.content if item else None,
+            "codeScore": source.get("codeScore", {"status": "unsubmitted"}),
             "inputHash": source["inputHash"], "models": MODELS})
 
 

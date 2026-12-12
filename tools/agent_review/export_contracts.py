@@ -9,7 +9,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "app.settings")
 import django
 django.setup()
-from agent.assessment import PROJECT_PROSE, PROJECT_EDITOR_PROMPT, PROJECT_PROMPT, ACTOR_GUIDE, TIMELINE_GUIDE, ASSESSMENT_PROMPT, EDITOR_PROMPT, OVERVIEW_LIMITS, OVERVIEW_REPAIR_PROMPT
+from agent.assessment import SCORE_GUIDE, PROJECT_PROSE, PROJECT_EDITOR_PROMPT, PROJECT_PROMPT, ACTOR_GUIDE, TIMELINE_GUIDE, ASSESSMENT_PROMPT, EDITOR_PROMPT, OVERVIEW_LIMITS, OVERVIEW_REPAIR_PROMPT
 from agent.replay_summary import PROJECT_EDITOR, PROJECT_TURN_PROMPT, PROJECT_REPAIR_PROMPT, CALL_PROMPT, TURN_PROMPT, CALL_REPAIR_PROMPT, TURN_REPAIR_PROMPT
 
 OUTPUT = ROOT / "docs/agent-system/review/contracts"
@@ -17,7 +17,8 @@ OUTPUT = ROOT / "docs/agent-system/review/contracts"
 
 def main():
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    for name, text in {"工程题评价系统提示词.txt": TIMELINE_GUIDE + PROJECT_PROMPT,
+    for name, text in {"正式判分附加说明.txt": SCORE_GUIDE,
+                       "工程题评价系统提示词.txt": TIMELINE_GUIDE + PROJECT_PROMPT,
                        "工程题Qwen评价系统提示词.txt": ACTOR_GUIDE + PROJECT_PROMPT,
                        "工程题评语复核提示词.txt": PROJECT_EDITOR_PROMPT,
                        "工程题评语润色提示词.txt": PROJECT_PROSE,
@@ -56,6 +57,11 @@ def main():
     source_schema = {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
         "required": ["schemaVersion", "session", "turns", "evidence", "metrics", "captureIssues", "captureNote", "inputHash"],
         "properties": {"schemaVersion": {"const": 1}, "session": {"type": "object"}, "problem": text, "metrics": {"type": "object"},
+            "codeScore": {"type": "object", "required": ["submissionId", "status"],
+                "properties": {"submissionId": {"type": "integer"},
+                    "status": {"enum": ["pending", "judging", "failed", "review", "judged"]},
+                    "score": {"type": "integer"}, "maxScore": {"type": ["integer", "null"]},
+                    "verdict": text, "low": {"type": "boolean"}}},
             "turns": {"type": "array", "items": {"type": "object", "required": ["number", "userText", "action", "brief", "expanded", "callEvidenceIds"],
                 "properties": {"number": {"type": "integer", "minimum": 1}, **{name: text for name in ("userText", "action", "brief", "expanded")}, "callEvidenceIds": ids}}},
             "evidence": {"type": "array", "items": {"type": "object", "required": ["id", "turn", "actor"],

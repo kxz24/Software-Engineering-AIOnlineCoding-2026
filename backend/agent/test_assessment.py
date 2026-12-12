@@ -202,6 +202,64 @@ class AssessmentAccessTests(AgentBaseTestCase):
         self.user = AgentMessage.objects.create(session=self.session, seq=1, role='user', content='先解释工程结构。')
         self.url = f'/api/v1/agent/sessions/{self.session.pk}/assessment'
 
+    def test_latest_submission_scoped_to_this_student_exam_and_problem(self):
+        from exam.models import Submission
+        from .assessment import PROMPT_VERSION
+        self.auth(self.teacher_token)
+        self.assertEqual(self.client.get(self.url).json()["codeScore"], {"status": "unsubmitted"})
+        self.exam.exam_problems.update(score=50)
+        fields = dict(exam=self.exam, student=self.student, problem=self.problem,
+                      status="judged", verdict="accepted", score=50)
+        Submission.objects.create(**fields)
+        first = session_assessment_input(self.session)
+        AgentAssessment.objects.create(session=self.session, model="GLM-5.3", input_hash=first["inputHash"],
+            prompt_version=PROMPT_VERSION, content={"report": normal_report()})
+        current = Submission.objects.create(**{**fields, "score": 29, "verdict": "partial"},
+                                            code="PRIVATE_SOURCE", judge_error="PRIVATE_ERROR")
+        Submission.objects.create(**{**fields, "student": self.other_student})
+        Submission.objects.create(**{**fields, "exam": self.create_exam("open")})
+        other = type(self.problem).objects.get(pk=self.problem.pk)
+        other.pk = None
+        other.title = "另一道题"
+        other.save()
+        Submission.objects.create(**{**fields, "problem": other})
+        data = self.client.get(self.url + "?model=GLM-5.3").json()
+        self.assertIsNone(data["assessment"])
+        self.assertEqual(data["codeScore"], {"status": "judged", "submissionId": current.pk,
+                         "score": 29, "maxScore": 50, "verdict": "partial", "low": True})
+        source = session_assessment_input(self.session)
+        for model in ("GLM-5.3", "Qwen3.6-Flash", "DeepSeek-V4-Pro-0813"):
+            prompt, material = initial_assessment(source, model)
+            self.assertIn("officialCodeScore", prompt)
+            self.assertEqual(material["officialCodeScore"]["score"], 29)
+            self.assertNotIn("PRIVATE_", str(material))
+        current.score = 30
+        current.save(update_fields=["score"])
+        revised = self.client.get(self.url).json()
+        self.assertFalse(revised["codeScore"]["low"])
+        self.assertNotEqual(revised["inputHash"], data["inputHash"])
+
+    def test_unconfirmed_score_never_appears_as_zero_or_previous_grade(self):
+        from exam.models import Submission
+        self.auth(self.teacher_token)
+        fields = dict(exam=self.exam, student=self.student, problem=self.problem)
+        Submission.objects.create(**fields, status="judged", verdict="accepted", score=100)
+        current = Submission.objects.create(**fields)
+        for status, verdict, review, expected in [
+                ("pending", "", False, "pending"), ("judging", "", False, "judging"),
+                ("failed", "system_error", True, "failed"), ("judged", "system_error", False, "failed"),
+                ("judged", "partial", True, "review")]:
+            Submission.objects.filter(pk=current.pk).update(status=status, verdict=verdict, needs_review=review)
+            result = self.client.get(self.url).json()["codeScore"]
+            self.assertEqual(result, {"status": expected, "submissionId": current.pk})
+            self.assertNotIn("officialCodeScore", assessment_material(session_assessment_input(self.session)))
+        Submission.objects.filter(pk=current.pk).update(status="judged", verdict="compile_error", needs_review=False)
+        result = self.client.get(self.url).json()["codeScore"]
+        self.assertEqual(result["score"], 0)
+        self.assertTrue(result["low"])
+        self.exam.exam_problems.update(score=0)
+        self.assertFalse(self.client.get(self.url).json()["codeScore"]["low"])
+
     def test_project_edits_show_real_change_beyond_initial_excerpt(self):
         from .models import AgentHarnessJob
         problem = self.session.problem

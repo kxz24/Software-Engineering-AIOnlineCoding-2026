@@ -56,6 +56,30 @@
 .settlement-heading strong { color: var(--ink); }
 .settlement-heading p span { border-left: 1px solid #cfd8df; padding-left: 12px; line-height: 1.2; }
 .settlement-prompt-status { color: #865416; background: #fff2d9; border-radius: 4px; padding: 2px 8px; font-size: 12px; }
+.settlement-score {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    margin-bottom: 16px;
+    padding: 14px 22px;
+    color: var(--muted);
+    background: white;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+}
+.settlement-score h2 { color: var(--ink); }
+.settlement-score strong { color: var(--accent); font-size: 26px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.settlement-score small { color: var(--muted); font-size: 16px; font-weight: 500; }
+.settlement-score > div { margin-left: auto; display: flex; flex-wrap: wrap; gap: 12px; font-size: 13px; }
+.settlement-score button { border: none; background: none; color: var(--accent); padding: 0; }
+.settlement-assessment .settlement-score-note {
+    margin: 16px 0;
+    padding: 10px 14px;
+    border-radius: 6px;
+    background: #fff7e6;
+    color: #854d0e;
+}
 .settlement-layout { display: grid; grid-template-columns: minmax(0, 1fr) 252px; gap: 22px; align-items: start; }
 .settlement-main { grid-column: 1; grid-row: 1; min-width: 0; }
 .settlement-layout > aside {

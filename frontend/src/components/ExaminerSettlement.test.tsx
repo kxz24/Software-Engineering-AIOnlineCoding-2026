@@ -53,3 +53,25 @@ test("新版评语按观察分点，证据直接跳转到原始轮次", () => {
     act(() => { root.querySelector<HTMLButtonElement>(".settlement-refs button")!.click(); });
     expect(root.querySelector(".settlement-nav [aria-current]")!.textContent).toBe("01");
 });
+
+test("代码得分先于智能总结，未生成评语也能看到低分提示和真实零分", () => {
+    const refresh = jest.fn();
+    const props = { data, loadCall: jest.fn(), assessment: null, model: "GLM-5.3",
+        onModelChange: jest.fn(), onAssess: jest.fn(), onSummarize: jest.fn(), onRefresh: refresh };
+    act(() => { ReactDOM.render(<ExaminerSettlement {...props} codeScore={{
+        status: "judged", submissionId: 12, score: 0, maxScore: 50, verdict: "compile_error", low: true,
+    }}/>, root); });
+    expect(root.querySelector("h2")!.textContent).toBe("代码得分");
+    expect(root.querySelector(".settlement-score strong")!.textContent).toBe("0 / 50");
+    expect(root.querySelector(".settlement-score-note")!.textContent).toContain("编译错误");
+    act(() => { root.querySelector<HTMLButtonElement>(".settlement-score button")!.click(); });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    act(() => { ReactDOM.render(<ExaminerSettlement {...props} codeScore={{
+        status: "judged", submissionId: 13, score: 30, maxScore: 50, verdict: "partial", low: false,
+    }}/>, root); });
+    expect(root.querySelector(".settlement-score-note")).toBeNull();
+    expect(root.querySelector(".settlement-score strong")!.textContent).toBe("30 / 50");
+    act(() => { ReactDOM.render(<ExaminerSettlement {...props} codeScore={{ status: "review", submissionId: 14 }}/>, root); });
+    expect(root.querySelector(".settlement-score")!.textContent).toContain("待人工复核");
+    expect(root.querySelector(".settlement-score strong")).toBeNull();
+});

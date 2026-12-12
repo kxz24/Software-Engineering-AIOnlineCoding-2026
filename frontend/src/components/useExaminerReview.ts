@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CallDetail, ReplayData } from "./AgentReplay";
-import { AssessmentData, AssessmentResponse, REVIEW_MODELS } from "./ExaminerSettlement";
+import { AssessmentData, AssessmentResponse, CodeScore, REVIEW_MODELS } from "./ExaminerSettlement";
 
 export interface ReviewTransport {
     replay: () => Promise<ReplayData>;
@@ -12,6 +12,7 @@ export interface ReviewTransport {
 export function useExaminerReview(transport: ReviewTransport) {
     const [data, setData] = useState<ReplayData | null>(null);
     const [assessment, setAssessment] = useState<AssessmentData | null>(null);
+    const [codeScore, setCodeScore] = useState<CodeScore>();
     const [model, setModel] = useState(REVIEW_MODELS[0]);
     const [error, setError] = useState("");
     const [assessing, setAssessing] = useState(false);
@@ -20,22 +21,26 @@ export function useExaminerReview(transport: ReviewTransport) {
     const [revision, setRevision] = useState(0);
     const epoch = useRef(0);
     useEffect(() => {
-        let alive = true; epoch.current += 1; setData(null); setError(""); setAssessing(false); setSummarizing(false);
+        let alive = true; epoch.current += 1; setData(null); setCodeScore(undefined); setError(""); setAssessing(false); setSummarizing(false);
         transport.replay().then(result => { if (alive) setData(result); })
             .catch(reason => { if (alive) setError(reason.message); });
         return () => { alive = false; epoch.current += 1; };
     }, [transport]);
+    const applyResult = useCallback((result: AssessmentResponse) => {
+        setAssessment(result.assessment);
+        setCodeScore(result.codeScore);
+    }, []);
     useEffect(() => {
         let alive = true; setAssessment(null); setAssessmentLoading(true);
-        transport.assessment(model).then(result => { if (alive) setAssessment(result.assessment); })
+        transport.assessment(model).then(result => { if (alive) applyResult(result); })
             .catch(reason => { if (alive) setError(reason.message); })
             .finally(() => { if (alive) setAssessmentLoading(false); });
         return () => { alive = false; };
-    }, [transport, model, revision]);
+    }, [transport, model, revision, applyResult]);
     const onModelChange = useCallback((value: string) => { setError(""); setModel(value); }, []);
     const onAssess = () => {
         const current = epoch.current; setAssessing(true); setError("");
-        transport.assess(model).then(result => { if (current === epoch.current) setAssessment(result.assessment); })
+        transport.assess(model).then(result => { if (current === epoch.current) applyResult(result); })
             .catch(reason => { if (current === epoch.current) setError(reason.message); })
             .finally(() => { if (current === epoch.current) setAssessing(false); });
     };
@@ -46,6 +51,7 @@ export function useExaminerReview(transport: ReviewTransport) {
         } }).catch(reason => { if (current === epoch.current) setError(reason.message); })
             .finally(() => { if (current === epoch.current) setSummarizing(false); });
     };
-    return { data, error, assessment, model, onModelChange, onAssess, onSummarize,
+    const onRefresh = () => { setError(""); setRevision(value => value + 1); };
+    return { data, error, assessment, codeScore, onRefresh, model, onModelChange, onAssess, onSummarize,
         assessing, summarizing, assessmentLoading, loadCall: transport.call };
 }

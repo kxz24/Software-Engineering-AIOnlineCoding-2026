@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { AgentReplay, ReplayData, CallDetail } from "./AgentReplay";
+import { verdictMeta } from "../api/judge";
 import "./ExaminerSettlement.css";
 
 export const REVIEW_MODELS = ["DeepSeek-V4-Pro-0813", "Qwen3.6-Flash", "GLM-5.3"];
@@ -17,7 +18,37 @@ export interface ReviewMetrics {
     dialogueRounds: number; modelActionRounds: number | null; recordedModelActionRounds: number;
     userPromptCharacters: number; promptLengthUnit: string; modelActionDefinition: string;
 }
-export interface AssessmentResponse { assessment: AssessmentData | null; inputHash: string; models: string[]; }
+export type CodeScore =
+    | { status: "unsubmitted" }
+    | { status: "pending" | "judging" | "failed" | "review"; submissionId: number }
+    | { status: "judged"; submissionId: number; score: number; maxScore: number | null; verdict: string; low: boolean };
+
+export interface AssessmentResponse {
+    assessment: AssessmentData | null;
+    inputHash: string;
+    models: string[];
+    codeScore?: CodeScore;
+}
+
+const scoreStatus = {
+    unsubmitted: "尚未正式提交",
+    pending: "等待判题",
+    judging: "判题中",
+    failed: "判题失败",
+    review: "待人工复核",
+};
+
+function CodeScoreCard({ result, refresh }: { result: CodeScore; refresh?: () => void }) {
+    return <section className="settlement-score" aria-labelledby="code-score-title">
+        <h2 id="code-score-title">代码得分</h2>
+        {result.status === "judged" ? <>
+            <strong>{result.score}{result.maxScore !== null && <small> / {result.maxScore}</small>}</strong>
+            {result.verdict && <span>{verdictMeta(result.verdict).label}</span>}
+        </> : <span>{scoreStatus[result.status]}</span>}
+        <div>{result.status !== "unsubmitted" && <span>本题最后一次正式提交 #{result.submissionId}</span>}
+            {refresh && <button type="button" onClick={refresh}>刷新结果</button>}</div>
+    </section>;
+}
 
 // 已有可跳转的轮次按钮，正文不重复显示系统绑定的内部编号。
 function pointText(item: EvaluationPoint) {
@@ -43,9 +74,10 @@ export function OtherMetrics({ metrics }: { metrics?: ReviewMetrics }) {
     </section>;
 }
 
-export function ExaminerSettlement({ data, loadCall, assessment, model, onModelChange, onAssess, onSummarize,
+export function ExaminerSettlement({ data, loadCall, assessment, codeScore, onRefresh, model, onModelChange, onAssess, onSummarize,
     assessing = false, summarizing = false, assessmentLoading = false, error = "" }: {
     data: ReplayData; loadCall: (id: string) => Promise<CallDetail>; assessment: AssessmentData | null;
+    codeScore?: CodeScore; onRefresh?: () => void;
     model: string; onModelChange: (model: string) => void; onAssess: () => void; onSummarize: () => void;
     assessing?: boolean; summarizing?: boolean; assessmentLoading?: boolean; error?: string;
 }) {
@@ -66,6 +98,8 @@ export function ExaminerSettlement({ data, loadCall, assessment, model, onModelC
             <p><strong>{data.session.student || "考生"}</strong><span>{data.session.problemTitle || "工程题"}</span>
                 {level && <span>{({ none: "无 AI", advise: "AI 建议", edit: "AI 协作" } as Record<string, string>)[level] || level}</span>}</p>
         </header>
+        {codeScore && <CodeScoreCard result={codeScore}
+            refresh={assessmentLoading || assessing || summarizing ? undefined : onRefresh}/>}
         <div className="settlement-layout">
             <aside>
                 <OtherMetrics metrics={data.metrics}/>
@@ -90,6 +124,12 @@ export function ExaminerSettlement({ data, loadCall, assessment, model, onModelC
                                 {assessing ? "正在生成评价…" : report ? "重新生成评价" : "生成评价"}</button>
                         </div>
                     </header>
+                    {codeScore?.status === "judged" && codeScore.low && (
+                        <p className="settlement-score-note" role="note">
+                            <strong>交付结果偏低</strong>　本题最后一次提交得 {codeScore.score} 分，低于满分的 60%。
+                            {codeScore.verdict && <>判题结果为“{verdictMeta(codeScore.verdict).label}”。</>}
+                        </p>
+                    )}
                     {error && <p role="alert" className="settlement-error">{error}</p>}
                     {assessmentLoading ? <p role="status">正在读取该模型的评价…</p> : !report ? <p>当前记录暂无该模型的评价。建议先生成下方的过程概述，再生成评价。概述更新后需重新评价。</p> :
                         report.mode === "alert" ? <div className="settlement-alert">

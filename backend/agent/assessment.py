@@ -149,6 +149,36 @@ def assessment_input(replay, records, workspace_events=None):
     return value
 
 
+def latest_code_score(session):
+    """考试管理展示最后一次正式交付。判题未完成时不能借用旧分或默认零分。"""
+    from exam.models import ExamProblem, Submission
+
+    latest = (Submission.objects.filter(exam_id=session.exam_id, student_id=session.student_id,
+                                        problem_id=session.problem_id)
+              .order_by("-created", "-pk").values("id", "status", "verdict", "needs_review", "score").first())
+    if not latest:
+        return None
+    result = {"submissionId": latest["id"], "status": latest["status"]}
+    if latest["status"] == Submission.STATUS_FAILED or latest["verdict"] == Submission.VERDICT_SYSTEM_ERROR:
+        return {**result, "status": "failed"}
+    if latest["status"] != Submission.STATUS_JUDGED:
+        return result
+    if latest["needs_review"]:
+        return {**result, "status": "review"}
+    maximum = (ExamProblem.objects.filter(exam_id=session.exam_id, problem_id=session.problem_id)
+               .values_list("score", flat=True).first())
+    return {**result, "score": latest["score"], "maxScore": maximum, "verdict": latest["verdict"],
+            "low": bool(maximum and 100 * latest["score"] < 60 * maximum)}
+
+
+def score_context(source):
+    """各次评价只引用平台确认的判分，不发送源码、测试数据或判题日志。"""
+    result = source.get("codeScore")
+    if not result or result["status"] != "judged":
+        return {}
+    return {"officialCodeScore": {key: result[key] for key in ("score", "maxScore", "verdict", "low")}}
+
+
 def session_assessment_input(session):
     from .models import UserWorkspaceEdit
     from .replay import replay_for_session, session_records
@@ -169,6 +199,9 @@ def session_assessment_input(session):
             "excerptTruncated": len(edit.before_text) > 1500 or len(edit.after_text) > 1500})
     source = assessment_input(replay, records, edits)
     source["problem"] = session.problem.description
+    result = latest_code_score(session)
+    if result:
+        source["codeScore"] = result
     source.pop("inputHash")
     source["inputHash"] = digest(source)
     return source
@@ -274,17 +307,26 @@ def assessment_material(source):
             text = compact["text"]
             compact["text"] = text[:370] + "…[节选]…" + text[-240:]
         slot["AI"].append(compact)
-    return {"session": source["session"], "captureIssues": source.get("captureIssues", []),
+    return {**score_context(source), "session": source["session"], "captureIssues": source.get("captureIssues", []),
             "timeline": [{"turn": row["turn"], "candidate": row.get("candidate"), "action": row["action"],
                           "AI": row["AI"], **({"jobResult": row["jobResult"]} if "jobResult" in row else {})}
                          for row in timeline.values()],
             "changes": changes, "problem": source.get("problem", "")}
 
 
+SCORE_GUIDE = """
+officialCodeScore 是本题最后一次正式提交的判题结果。分数由页面单独显示。
+若 low 为真，评价应区分过程中的正确判断与最终交付的不足，避免声称已经完成整题。
+只有记录能证实具体失分原因时才说明原因。不要用分数推断分工或违规。
+"""
+
+
 def initial_assessment(source, model):
     """仅改变初审材料的排序方式。复读始终使用逐轮记录。"""
     material = assessment_material(source)
     task = PROJECT_PROMPT if engineering_case(source) else ASSESSMENT_PROMPT
+    if "officialCodeScore" in material:
+        task += SCORE_GUIDE
     if not model.lower().startswith("qwen"):
         return TIMELINE_GUIDE + task, material
     turns = material.pop("timeline")
@@ -334,7 +376,10 @@ def polish_project_report(report, source, provider, attempts):
             raise ReplaySummaryError("总评只用自然中文。除 AI 外的缩写、数字与代码移到分点的正文")
         return validate_assessment({**report, "overview": overview, "points": points}, source)
 
-    return generate_json(provider, PROJECT_PROSE, {"notes": notes, "ownership": ownership}, check, attempts, max_tokens=16000)
+    grade = score_context(source)
+    prompt = PROJECT_PROSE + (SCORE_GUIDE if grade else "")
+    return generate_json(provider, prompt, {**grade, "notes": notes, "ownership": ownership},
+                         check, attempts, max_tokens=16000)
 
 
 def generate_assessment(source, model=MODELS[0], provider=None):
@@ -367,6 +412,8 @@ def generate_assessment(source, model=MODELS[0], provider=None):
 
     prompt, initial = initial_assessment(source, model)
     editor = PROJECT_EDITOR_PROMPT if engineering_case(source) else EDITOR_PROMPT
+    guide = SCORE_GUIDE if score_context(source) else ""
+    editor += guide
     report = generate_json(provider, prompt, initial,
         lambda value: validate_assessment(bind_quotes(value), source, check_length=False), attempts, max_tokens=16000)
     if report["mode"] == "normal":
@@ -389,9 +436,9 @@ def generate_assessment(source, model=MODELS[0], provider=None):
         report = polish_project_report(report, source, provider, attempts)
     elif report["mode"] == "normal" and not OVERVIEW_LIMITS[0] <= len(report["overview"].strip()) <= OVERVIEW_LIMITS[1]:
         attempts[-1]["overviewRepairRequired"] = {"actualLength": len(report["overview"])}
-        fixed = generate_json(provider, OVERVIEW_REPAIR_PROMPT, {"draft": report["overview"],
+        fixed = generate_json(provider, OVERVIEW_REPAIR_PROMPT + guide, {**score_context(source), "draft": report["overview"],
             "observation": report["points"][0]["point"] if len(report["overview"]) < OVERVIEW_LIMITS[0] else ""}, lambda value: checked_text(value.get("overview"), *OVERVIEW_LIMITS), attempts, max_tokens=16000)
         report["overview"] = fixed
     validate_assessment(report, source)
     return {"inputHash": source["inputHash"], "promptVersion": PROMPT_VERSION,
-        "promptHash": digest([prompt, editor, PROJECT_PROSE if engineering_case(source) else OVERVIEW_REPAIR_PROMPT]), "model": model, "report": report}, attempts
+        "promptHash": digest([prompt, editor, (PROJECT_PROSE if engineering_case(source) else OVERVIEW_REPAIR_PROMPT) + guide]), "model": model, "report": report}, attempts
