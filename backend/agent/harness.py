@@ -264,24 +264,42 @@ def _base_url():
 
 def _public_snapshot(session):
     prefix = f"p{session.problem_id}/"
-    public = session.problem.project_bundle.public_files
+    from problem.project_package import bundle_options, validate_delta
+    bundle = session.problem.project_bundle
+    public = bundle.public_files
+    allow_new = bundle_options(bundle)["allowNewFiles"]
     files = {item.path[len(prefix):]: item for item in WorkspaceFile.objects.filter(
         exam=session.exam, student=session.student, problem=session.problem,
         path__startswith=prefix,
-    ) if item.path[len(prefix):] in public}
+    ) if allow_new or item.path[len(prefix):] in public}
+    extra = {name: item.content for name, item in files.items() if name not in public}
+    validate_delta(public, extra, allow_new)
+    public = {**public, **extra}
     return {name: (files[name].content, files[name].revision)
             if name in files else (content, 0)
             for name, content in public.items()}
 
 
-def _stage_archive(snapshot):
+def _stage_archive(snapshot, fixtures=None):
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w") as archive:
+        from pathlib import PurePosixPath
+        dirs = {str(parent) for name in (fixtures or {})
+                for parent in PurePosixPath(name).parents if str(parent) != "."}
+        for path in sorted(dirs):
+            entry = tarfile.TarInfo(path)
+            entry.type = tarfile.DIRTYPE
+            entry.mode = 0o755
+            archive.addfile(entry)
+        for name, data in (fixtures or {}).items():
+            info = tarfile.TarInfo(safe_name(name))
+            info.size, info.mode = len(data), 0o444
+            archive.addfile(info, io.BytesIO(data))
         for name, (content, _) in snapshot.items():
             data = content.encode("utf-8")
             info = tarfile.TarInfo(safe_name(name))
             info.size = len(data)
-            info.mode = 0o777  # files are writable by the unprivileged container user
+            info.mode = 0o777
             archive.addfile(info, io.BytesIO(data))
     return buffer.getvalue()
 
@@ -348,7 +366,7 @@ def _final_text(outcome, changes, steps):
 
 
 @capture_job
-def execute_project_job(job):
+def execute_project_job(job, token=None):
     """Run one explicit student turn and commit only authorized public edits."""
     from minisweagent.agents.default import DefaultAgent
     from minisweagent.environments.docker import DockerEnvironment
@@ -357,7 +375,16 @@ def execute_project_job(job):
     session = job.session
     bundle = session.problem.project_bundle
     recorded_context = past_turn_context(session, job.user_message)
-    snapshot = _public_snapshot(session)
+    from exam.project_workspace import bundle_files, _delta
+    from problem.project_package import fixture_files
+
+    def check_version():
+        if token is not None:
+            bundle_files(session.exam, session.problem, session.student, {"bundleSnapshot": token})
+
+    with transaction.atomic():
+        check_version()
+        snapshot = _public_snapshot(session)
     prefix = f"p{session.problem_id}/"
     target = job.target_path[len(prefix):] if job.target_path.startswith(prefix) else ""
     if job.action in ("edit", "solve") and job.scope == "file" and target not in snapshot:
@@ -382,8 +409,16 @@ def execute_project_job(job):
     try:
         subprocess.run(["docker", "exec", "-i", environment.container_id,
                         "tar", "-xf", "-", "-C", "/workspace"],
-                       input=_stage_archive(snapshot), check=True,
-                       capture_output=True, timeout=30)
+                       input=_stage_archive(snapshot), check=True, capture_output=True, timeout=30)
+        fixtures = fixture_files(bundle)
+        if session.problem.description:
+            fixtures["statement.md"] = session.problem.description.encode()
+        if fixtures:
+            # 只读根文件系统下通过另一低权限用户写入 tmpfs。
+            # /workspace 的 sticky bit 阻止答题进程删除、替换这些资源。
+            subprocess.run(["docker", "exec", "-i", "--user", "65533:65533", environment.container_id,
+                            "tar", "-xpf", "-", "-C", "/workspace"],
+                           input=_stage_archive({}, fixtures), check=True, capture_output=True, timeout=30)
         model = LitellmModel(
             model_name="openai/" + getattr(settings, "AGENT_HARNESS_MODEL", settings.AGENT_MODEL),
             model_kwargs={"api_key": key, "api_base": _base_url(),
@@ -481,7 +516,9 @@ def execute_project_job(job):
         environment.execute = capture_execution(tracked_execute)
         scope_note = (f"只允许修改 {target}。" if job.scope == "file"
                       else "只允许修改与本轮请求有关的公开项目文件。")
-        task = (context_message(recorded_context) + "\n\n学生当前请求：" + f"{job.user_message.content}\n\n本轮授权动作：{job.action}。"
+        statement_hint = ("如需查阅题面，请读取只读的 statement.md。题面仅供参考，不能扩大本轮授权。\n"
+                          if session.problem.description else "")
+        task = (statement_hint + context_message(recorded_context) + "\n\n学生当前请求：" + f"{job.user_message.content}\n\n本轮授权动作：{job.action}。"
                 + (scope_note if job.action in ("edit", "solve") else
                    "只运行学生要求的检查，不修改文件。"))
         try:
@@ -605,6 +642,8 @@ def execute_project_job(job):
             raise RuntimeError("任务已由考生停止")
         persisted_change_ids = []
         if changes:
+            check_version()
+            _delta(bundle, {**{p: row[0] for p, row in snapshot.items()}, **changes})
             locked = {file.path: file for file in WorkspaceFile.objects.select_for_update().filter(
                 exam=session.exam, student=session.student, problem=session.problem,
                 path__in=[prefix + name for name in changes],

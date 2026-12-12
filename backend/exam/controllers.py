@@ -7,11 +7,12 @@ from django.db import transaction
 from django.db.models import Exists, Max, OuterRef
 from django.utils import timezone
 
+from problem.project_package import bundle_options
 from problem.models import Problem
 from user.controllers import record_audit
 from user.models import User
 
-from .models import Exam, ExamCandidate, ExamProblem, ProjectSubmission, Submission
+from .models import Exam, ExamCandidate, ExamProblem, Submission
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +106,10 @@ def set_exam_problems(user, exam, items):
     if missing:
         return f"题目不存在：{missing}", False
 
+    if any(p.type == Problem.TYPE_ENGINEERING and not hasattr(p, "project_bundle")
+           for p in problems.values()):
+        return "工程题须先导入工程题 ZIP", False
+
     exam.exam_problems.all().delete()
     ExamProblem.objects.bulk_create([
         ExamProblem(exam=exam, problem=problems[item["problemId"]], order=index,
@@ -143,8 +148,10 @@ def publish_exam(user, exam):
         return "结束时间必须晚于开始时间", False
     if not exam.exam_problems.exists():
         return "请先从题库选题组卷", False
-    for item in exam.exam_problems.select_related("problem"):
+    for item in exam.exam_problems.select_related("problem", "problem__project_bundle"):
         bundle = getattr(item.problem, "project_bundle", None)
+        if item.problem.type == Problem.TYPE_ENGINEERING and bundle is None:
+            return f"工程题「{item.problem.title}」请重新导入工程题 ZIP", False
         if bundle is not None and bundle.preparation_status != "ready":
             return f"工程题「{item.problem.title}」的环境尚未自检通过", False
     if not open_to_all(exam) and not exam.exam_candidates.exists():
@@ -276,6 +283,7 @@ def _problem_for_student(item, best_score=0):
         "starterCode": problem.starter_code,
         "judgeProfile": problem.judge_profile,
         "hasStarterArchive": getattr(item, "has_starter", False),
+        "bundleOptions": bundle_options(problem.project_bundle) if hasattr(problem, "project_bundle") else None,
         "publicFiles": problem.project_bundle.public_files if hasattr(problem, "project_bundle") else None,
         "samples": [
             {"name": s.name, "input": s.input_data, "expected": s.expected_output}
@@ -334,6 +342,8 @@ def student_exam_detail(student, exam):
             _problem_for_student(item, best.get(item.problem_id, 0)) for item in items
         ],
     }
+    if detail["status"] == "upcoming":
+        detail["problems"] = []
     return detail, True
 
 
@@ -344,7 +354,7 @@ def submission_count(exam, problem_id, student):
     ).count()
 
 
-def create_submission(student, exam, problem_id, code, language, archive=None):
+def create_submission(student, exam, problem_id, code, language):
     """
     学生提交代码：校验后落库，并交给 Celery 异步判题。
 
@@ -377,27 +387,16 @@ def create_submission(student, exam, problem_id, code, language, archive=None):
                 False,
             )
 
-        profile = item.problem.judge_profile if item.problem.type == Problem.TYPE_ENGINEERING else ""
         bundle = getattr(item.problem, "project_bundle", None)
         if bundle is not None and bundle.preparation_status != "ready":
             return "此工程题运行环境尚未准备完成", 400, False
-        if item.problem.type == Problem.TYPE_ENGINEERING and bundle is None and (
-            profile != Problem.JUDGE_SCRIPT or not item.problem.project_public or not item.problem.project_hidden
-        ):
-            return "此工程题尚未配置公开和隐藏评分脚本", 400, False
-        if (bundle is None and profile == Problem.JUDGE_SCRIPT) != (archive is not None):
-            detail = "此题需要上传 ZIP 工程包" if profile else "此题只接受代码文本"
-            return detail, 400, False
+        if item.problem.type == Problem.TYPE_ENGINEERING and bundle is None:
+            return "请联系教师重新导入工程题 ZIP", 400, False
 
         submission = Submission.objects.create(
             exam=locked_exam, problem=item.problem, student=student,
             code=code, language=language or item.problem.language,
         )
-        if archive is not None:
-            ProjectSubmission.objects.create(
-                submission=submission, profile=profile, archive=archive,
-                public_script=item.problem.project_public, hidden_script=item.problem.project_hidden,
-            )
         # 事务提交后再入队，避免 worker 读到尚未可见的记录
         transaction.on_commit(
             lambda sid=submission.id: _enqueue_judge(sid)

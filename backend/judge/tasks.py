@@ -17,9 +17,6 @@ from judge.constants import (
     STATUS_PENDING,
     VERDICT_SYSTEM_ERROR,
 )
-from judge.ftp import judge_ftp
-from judge.project import read_project
-from judge.project_scoring import judge_project, project_preview
 from judge.languages import normalize_language
 from judge.sandbox import CaseSpec, run_sandbox
 from judge.scoring import summarize
@@ -41,6 +38,8 @@ SAMPLE_RUN_EXECUTION_TTL = 130
 def prepare_project_bundle(self, bundle_id):
     """Build a teacher-declared image and verify the private reference submission."""
     bundle = ProjectBundle.objects.get(pk=bundle_id)
+    if bundle.problem.problem_exams.exclude(exam__status="draft").exists():
+        return
     bundle.preparation_status = "preparing"
     bundle.preparation_message = "正在准备工具并试跑参考提交"
     bundle.save(update_fields=["preparation_status", "preparation_message"])
@@ -106,14 +105,8 @@ def _build_case_specs(samples):
 
 def _judge(submission):
     """执行一次判题；异常由调用方转成 failed 状态。"""
-    project = ProjectSubmission.objects.filter(submission=submission).first()
-    if project is not None:
-        if project.profile == Problem.JUDGE_SCRIPT:
-            judge_project(submission, project)
-        else:
-            judge_ftp(submission, project)
-        record_audit(submission.student, "submission.judged", f"{submission.id} 工程题评测完成")
-        return
+    if ProjectSubmission.objects.filter(submission=submission).exists():
+        raise RuntimeError("历史分附件提交已停用，请教师人工复核")
 
     problem = submission.problem
     if problem.type == Problem.TYPE_ENGINEERING:
@@ -310,11 +303,14 @@ def run_sample_tests(run_key, lock_key, problem_id, code):
     cache.set(run_key, {"status": "running"}, SAMPLE_RUN_EXECUTION_TTL)
     try:
         problem = Problem.objects.get(pk=problem_id)
-        if "archive" in queued:
-            outcome = project_preview(read_project(queued["archive"]), queued["script"], problem.memory_limit_mb)
+        if "bundleFiles" in queued:
+            from .project_cases import run_bundle_cases
+            outcome = run_bundle_cases(problem.project_bundle, queued["bundleFiles"], preview=True)
             cache.set(run_key, outcome, SAMPLE_RUN_RESULT_TTL)
             cache.delete(lock_key)
             return
+        if "archive" in queued or problem.type != Problem.TYPE_ALGORITHM:
+            raise ValueError("不支持该试运行格式")
         specs = _build_case_specs(problem.samples.filter(is_sample=True).order_by("id"))
         result = run_sandbox(
             language_key=problem.language,

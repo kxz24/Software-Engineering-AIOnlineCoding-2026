@@ -13,7 +13,7 @@ from rest_framework.views import APIView
 from redis.exceptions import RedisError
 
 from exam.project_workspace import (
-    WorkspaceConflict, open_workspace, save_workspace, workspace_archive, workspace_payload,
+    WorkspaceConflict, bundle_files, open_workspace, save_workspace, workspace_archive, workspace_payload,
 )
 from judge.languages import LANGUAGES
 from judge.project import MAX_ARCHIVE_BYTES, read_project
@@ -249,6 +249,8 @@ class ExamProblemsView(APIView):
         frozen = _frozen_error(exam)
         if frozen:
             return frozen
+        if exam.status != Exam.STATUS_DRAFT:
+            return Response({"message": "请先撤回发布，再修改题目或分值"}, status=400)
         items, error = _validate_problem_items(request.data or {})
         if error:
             return Response({"message": error}, status=status.HTTP_400_BAD_REQUEST)
@@ -392,19 +394,25 @@ class MyProjectWorkspaceView(APIView):
         if request.user.role != User.ROLE_STUDENT or not controllers.is_candidate(exam, request.user):
             return Response({"message": "仅本场考生可访问工作区"}, status=403)
         phase = controllers._student_status(exam)
-        if phase == "upcoming" or (save and phase != "ongoing"):
+        if phase == "upcoming" or (save and (phase != "ongoing" or exam.status != Exam.STATUS_PUBLISHED)):
             return Response({"message": "仅可在考试进行期间编辑工程"}, status=403)
         problem = Problem.objects.filter(
             pk=problem_id, problem_exams__exam=exam,
-            type=Problem.TYPE_ENGINEERING, judge_profile=Problem.JUDGE_SCRIPT,
+            type=Problem.TYPE_ENGINEERING,
         ).defer("project_starter", "project_public", "project_hidden").first()
-        if problem is None:
+        if problem is None or not hasattr(problem, "project_bundle"):
             return Response({"message": "本场考试没有可用的工程工作区"}, status=404)
         try:
             workspace = open_workspace(exam, problem, request.user)
             if save:
                 body = request.data if isinstance(request.data, dict) else {}
-                return Response(save_workspace(workspace, body.get("files"), body.get("workspaceRevisions"),
+                files = body.get("files")
+                if "bundleChanges" in body:
+                    delta = body["bundleChanges"]
+                    if "files" in body or not hasattr(problem, "project_bundle") or not isinstance(delta, dict):
+                        raise ValueError("工程差量格式不正确")
+                    files = {**problem.project_bundle.public_files, **delta}
+                return Response(save_workspace(workspace, files, body.get("workspaceRevisions"),
                                                body.get("workspaceVersion")))
             return Response(workspace_payload(workspace))
         except WorkspaceConflict as exc:
@@ -421,19 +429,29 @@ class MyProjectAssetView(APIView):
             return Response({"message": "考试不存在"}, status=404)
         if not controllers.is_candidate(exam, request.user):
             return Response({"message": "不在本场考试的名单中"}, status=403)
-        field = {"starter.zip": "project_starter", "public.py": "project_public"}.get(asset)
-        if field is None:
-            return Response({"message": "附件不存在"}, status=404)
-        problem = Problem.objects.filter(
-            pk=problem_id, problem_exams__exam=exam, judge_profile=Problem.JUDGE_SCRIPT,
-        ).values_list(field, flat=True).first()
-        if not problem:
-            return Response({"message": "附件不存在"}, status=404)
-        data = problem if isinstance(problem, str) else bytes(problem)
-        response = HttpResponse(data, content_type="application/octet-stream")
-        response["Content-Disposition"] = f'attachment; filename="{asset}"'
-        response["Cache-Control"] = "private, no-store"
-        return response
+        if asset.startswith(("materials-", "fixtures-")):
+            import io
+            import zipfile
+            from django.utils.http import content_disposition_header
+            from problem.project_package import bundle_options
+
+            if (request.user.role != User.ROLE_STUDENT or exam.status != Exam.STATUS_PUBLISHED
+                    or controllers._student_status(exam) != "ongoing"):
+                return Response({"message": "仅在考试中开放资料"}, status=403)
+            problem = Problem.objects.filter(pk=problem_id, problem_exams__exam=exam).first()
+            bundle = getattr(problem, "project_bundle", None)
+            group = asset.split("-")[0]
+            resource = next((item for item in bundle_options(bundle)[group]
+                             if asset == f"{group}-{item['id']}"), None) if bundle else None
+            if not resource:
+                return Response({"message": "资料不存在"}, status=404)
+            with zipfile.ZipFile(io.BytesIO(bytes(bundle.archive))) as archive:
+                raw = archive.read(group + "/" + resource["name"])
+            response = HttpResponse(raw, content_type="application/octet-stream")
+            response["Content-Disposition"] = content_disposition_header(True, resource["name"].split("/")[-1])
+            response["Cache-Control"] = "private, no-store"
+            return response
+        return Response({"message": "附件不存在"}, status=404)
 
 
 class MySampleRunCreateView(APIView):
@@ -455,16 +473,17 @@ class MySampleRunCreateView(APIView):
         problem = item.problem
         queued = {"status": "queued"}
         code = None
-        if problem.judge_profile == Problem.JUDGE_SCRIPT and problem.type == Problem.TYPE_ENGINEERING:
+        if hasattr(problem, "project_bundle"):
+            from problem.project_package import bundle_options
+            bundle = problem.project_bundle
+            if bundle.preparation_status != "ready" or not bundle_options(bundle)["publicTests"]:
+                return Response({"message": "未配置可运行的公开测试"}, status=400)
             try:
-                queued["archive"] = _uploaded_project(request, exam, problem_id)
+                queued["bundleFiles"] = bundle_files(exam, problem, request.user, request.data)
             except WorkspaceConflict as exc:
                 return Response({"message": str(exc)}, status=409)
             except ValueError as exc:
                 return Response({"message": str(exc)}, status=400)
-            if queued["archive"] is None or not problem.project_public:
-                return Response({"message": "请上传工程包，且题目须有公开评分脚本"}, status=400)
-            queued["script"] = problem.project_public
         else:
             config = LANGUAGES.get(problem.language)
             if problem.type != Problem.TYPE_ALGORITHM or config is None:
@@ -542,17 +561,13 @@ class MySubmissionView(APIView):
                 "type": "object",
                 "properties": {
                     "code": {"type": "string", "description": "代码正文"},
+                    "bundleSnapshot": {"type": "object", "description": "工程工作区版本"},
+                    "files": {"type": "object", "additionalProperties": {"type": "string"}},
                     "language": {"type": "string", "description": "语言，缺省用题目语言"},
                 },
-                "required": ["code"],
-            },
-            "multipart/form-data": {
-                "type": "object",
-                "properties": {"archive": {"type": "string", "format": "binary"}},
-                "required": ["archive"],
             },
         },
-        description="提交代码或工程源码包，由后台异步判题。",
+        description="算法题提交 code，工程题提交已保存的 bundleSnapshot 或文件映射 files。",
         summary="正式提交",
     )
     @login_required
@@ -561,40 +576,28 @@ class MySubmissionView(APIView):
         if not ok:
             return Response({"message": "考试不存在"}, status=status.HTTP_404_NOT_FOUND)
         content = request.data or {}
-        try:
-            archive = _uploaded_project(request, exam, kwargs.get("problem_id"))
-        except WorkspaceConflict as exc:
-            return Response({"message": str(exc)}, status=409)
-        except ValueError as exc:
-            return Response({"message": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        if not isinstance(content, dict) or "archive" in content or "workspaceRevisions" in content:
+            return Response({"message": "请提交代码或工程题工作区快照"}, status=400)
         problem = Problem.objects.filter(pk=kwargs.get("problem_id")).first()
         if problem and hasattr(problem, "project_bundle"):
-            files = content.get("files")
-            if not isinstance(files, dict) or len(files) > 100:
-                return Response({"message": "工程题需要提交文件对象（上限 100 个）"}, status=400)
-            from problem.project_package import ProjectPackageError, safe_name
             import json
             try:
-                for path, value in files.items():
-                    if (not isinstance(path, str) or safe_name(path) != path or
-                            path.startswith("private/") or not isinstance(value, str) or
-                            len(path) > 128):
-                        raise ProjectPackageError("提交文件路径或内容无效")
-            except ProjectPackageError as exc:
+                files = bundle_files(exam, problem, request.user, content)
+            except WorkspaceConflict as exc:
+                return Response({"message": str(exc)}, status=409)
+            except ValueError as exc:
                 return Response({"message": str(exc)}, status=400)
             code = json.dumps({"files": files}, ensure_ascii=False)
         else:
             code = str(content.get("code") or "")
-            if archive is None and not code.strip():
+            if not code.strip():
                 return Response({"message": "代码不能为空"}, status=status.HTTP_400_BAD_REQUEST)
-        if archive is not None:
-            code = ""
         if len(code.encode("utf-8")) > 200_000:
             return Response({"message": "代码过长（上限 200 KB）"}, status=400)
 
         submission, code_status, ok = controllers.create_submission(
             request.user, exam, kwargs.get("problem_id"), code,
-            str(content.get("language") or ""), archive=archive,
+            str(content.get("language") or ""),
         )
         if not ok:
             return Response({"message": submission}, status=code_status)

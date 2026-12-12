@@ -401,6 +401,8 @@ def _execute_write_file(ctx, arguments):
     file = WorkspaceFile.objects.select_for_update().filter(
         exam=session.exam, student=session.student, problem=session.problem, path=path
     ).first()
+    if not file and hasattr(session.problem, "project_bundle"):
+        return _tool_error("工程题只能修改已有的工作区文件")
     before = file.content if file else ""
     revision_before = file.revision if file else 0
     if expected is not None and int(expected) != revision_before:
