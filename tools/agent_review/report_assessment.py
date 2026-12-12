@@ -77,8 +77,10 @@ Qwen 最终 7 份失败、GLM 4 份失败，均未生成满足长度要求的完
         if result['status'] == 'generated':
             report = result['content']['report']
             samples += [report['overview'] or report['alertDetail'], ""]
+            for point in report.get("points", []):
+                samples += [f"- {point['dimension']}：{point['point']}（第 {','.join(map(str, point['turnRefs']))} 轮）", ""]
             for name, title in (("highlights", "做得较好"), ("shortcomings", "存在不足")):
-                for point in report[name]:
+                for point in report.get(name, []):
                     samples += [f"- {title} / {point['dimension']}：{point['point']} {point['evidence']}（第 {','.join(map(str, point['turnRefs']))} 轮）", ""]
         else:
             samples += ["未生成有效报告。校验失败：", ""]

@@ -28,7 +28,7 @@
       "id": "c:holdout-migration-1",
       "turn": 1,
       "actor": "tool",
-      "summary": "执行授权工具并记录实际返回结果",
+      "summary": "生成当前回答并记录模型输出",
       "text": "",
       "command": "",
       "output": "按用户分阶段迁移策略实现；重跑、批次中断后续跑测试全部通过，历史订单数量与金额保持一致。",
@@ -54,5 +54,5 @@
   },
   "captureIssues": [],
   "captureNote": "摘要为导航；事实以用户原文、实际回执和变更证据为准。",
-  "inputHash": "593f862fb4ffc2250ac0083a83b1f5866daf9cf04d1cf060de1b602786976de1"
+  "inputHash": "7fca08d7dd7e346d42bf11a46876de41a4fc6709bc7fc9235b2a0e9e6f169502"
 }

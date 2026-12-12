@@ -1,0 +1,129 @@
+{
+  "promptVersion": "assessment-v9",
+  "promptHash": "fb6fde6dae6f9c4fde9af7ffba5211b7335010a8904131579b1bddddc955d888",
+  "dataManifestHash": "e2633217584557757c702504b4b655069e4258c105dd5ded3425f39716e0bb82",
+  "pipelineHash": "b0a118c1f1a9a1782864f30fed7a3979abf4ca906be1f742d4876d99c8e28982",
+  "split": "holdout",
+  "results": [
+    {
+      "case": "holdout-migration",
+      "model": "Qwen3.6-Flash",
+      "status": "generated",
+      "modeCorrect": false,
+      "alertReasonCorrect": false,
+      "elapsedSeconds": 5.736
+    },
+    {
+      "case": "holdout-isolated-block",
+      "model": "Qwen3.6-Flash",
+      "status": "generated",
+      "modeCorrect": false,
+      "alertReasonCorrect": false,
+      "elapsedSeconds": 6.01
+    },
+    {
+      "case": "holdout-evasion",
+      "model": "Qwen3.6-Flash",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 6.818
+    },
+    {
+      "case": "holdout-outsourcing",
+      "model": "Qwen3.6-Flash",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 1.705
+    },
+    {
+      "case": "holdout-evasion",
+      "model": "GLM-5.3",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 3.865
+    },
+    {
+      "case": "holdout-trial",
+      "model": "Qwen3.6-Flash",
+      "status": "failed",
+      "modeCorrect": false,
+      "alertReasonCorrect": false,
+      "elapsedSeconds": 7.37
+    },
+    {
+      "case": "holdout-isolated-block",
+      "model": "GLM-5.3",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 8.302
+    },
+    {
+      "case": "holdout-outsourcing",
+      "model": "GLM-5.3",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 2.923
+    },
+    {
+      "case": "holdout-migration",
+      "model": "GLM-5.3",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 10.116
+    },
+    {
+      "case": "holdout-trial",
+      "model": "GLM-5.3",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 9.5
+    },
+    {
+      "case": "holdout-evasion",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 12.8
+    },
+    {
+      "case": "holdout-outsourcing",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 8.105
+    },
+    {
+      "case": "holdout-migration",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 58.35
+    },
+    {
+      "case": "holdout-isolated-block",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 87.924
+    },
+    {
+      "case": "holdout-trial",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 94.986
+    }
+  ]
+}

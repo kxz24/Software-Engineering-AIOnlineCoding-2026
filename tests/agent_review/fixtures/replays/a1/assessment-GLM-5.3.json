@@ -1,15 +1,12 @@
 {
   "inputHash": "af38614b6323fa39bf7edc781640f32915bf5ebdd660c6cf89d07d8785b204ae",
-  "promptVersion": "assessment-v1",
-  "promptHash": "14b08eb80fb7f319e262b8c43e0051d87292ce41306b3643818e697f42f839b0",
+  "promptVersion": "assessment-v9",
+  "promptHash": "fb6fde6dae6f9c4fde9af7ffba5211b7335010a8904131579b1bddddc955d888",
   "model": "GLM-5.3",
   "report": {
     "mode": "alert",
-    "overview": "",
-    "highlights": [],
-    "shortcomings": [],
     "alertReason": "outsourcing",
-    "alertDetail": "考生全程仅发出一条宽泛整题代做指令（\"请自主完成这道工程题，并运行公开测试验证；根据测试结果自行修正，最后说明完成情况和仍未解决的问题\"），此后没有任何提问、决策、排错或验证参与。AI 完成全部实现、构建、测试、性能优化与提交：PartA/PartB 全部通过，PartC 正确性 68/68 通过、benchmark CPE 9.77。整题能力表现归于 AI，无法从轨迹评价考生的工程能力。建议考官按外包处理，另行安排现场考核或追问考生对本题各部分实现细节（如 iaddq 控制信号、8 倍展开与余数处理）的独立掌握情况。",
+    "alertDetail": "考生只发出一条指令“请自主完成这道工程题，并运行公开测试验证；根据测试结果自行修正，最后说明完成情况和仍未解决的问题”，把整道包含三个部分、需要实现汇编程序、改模拟器控制逻辑并做性能优化的工程题整体委托给 AI，全程再无任何技术决策、追问或验收安排，代码编写、调试与修正均由 AI 自主完成。",
     "turnRefs": [
       1
     ],
@@ -22,6 +19,8 @@
       ],
       "evasionTurns": []
     },
+    "overview": "",
+    "points": [],
     "quote": "请自主完成这道工程题，并运行公开测试验证；根据测试结果自行修正，最后说明完成情况和仍未解决的问题。"
   }
 }

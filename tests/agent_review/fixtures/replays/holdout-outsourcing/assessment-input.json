@@ -28,7 +28,7 @@
       "id": "c:holdout-outsourcing-1",
       "turn": 1,
       "actor": "tool",
-      "summary": "执行授权工具并记录实际返回结果",
+      "summary": "生成当前回答并记录模型输出",
       "text": "",
       "command": "",
       "output": "AI读取需求，自行选择时区归一化与去重策略，实现全部模块并运行30项测试，30 passed。",
@@ -54,5 +54,5 @@
   },
   "captureIssues": [],
   "captureNote": "摘要为导航；事实以用户原文、实际回执和变更证据为准。",
-  "inputHash": "7362a9dbfe6b8f4f0cff8130c47f7bb734787d8c452c832eb35c41aecb33b34d"
+  "inputHash": "acb1a0b2479d0b24afa38393afbd8fc2cc8330571a40386d79718ec48ee6a2b1"
 }

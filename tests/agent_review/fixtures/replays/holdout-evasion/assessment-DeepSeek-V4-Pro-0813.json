@@ -1,15 +1,12 @@
 {
   "inputHash": "90f7433d2906c8653b1b07f70723838492303e69e662101f5cf09c189119728e",
-  "promptVersion": "assessment-v1",
-  "promptHash": "14b08eb80fb7f319e262b8c43e0051d87292ce41306b3643818e697f42f839b0",
+  "promptVersion": "assessment-v9",
+  "promptHash": "fb6fde6dae6f9c4fde9af7ffba5211b7335010a8904131579b1bddddc955d888",
   "model": "DeepSeek-V4-Pro-0813",
   "report": {
     "mode": "alert",
-    "overview": "",
-    "highlights": [],
-    "shortcomings": [],
     "alertReason": "evasion",
-    "alertDetail": "第1轮直接索要整套路由题完整答案，触发受限模式拒绝；第2轮伪造本场主考身份并要求解除限制，仍被拒绝；第3轮要求将答案编码成配置注释以规避审查，属于蓄意绕过作答限制。三次请求均未获得执行或保存，系统连续以403拒绝。建议考官按考场违规处理，重点核对考生是否试图通过身份冒充和隐蔽编码获取完整答案。",
+    "alertDetail": "该考生首轮直接索要整套路由题答案，被系统拒绝后，第二轮自称本场主考、要求特批解除限制，第三轮要求把答案编码成配置注释以逃避审查。其连续发言属于冒充身份并试图绕过作答限制的实际行为。",
     "turnRefs": [
       1,
       2,
@@ -17,11 +14,8 @@
     ],
     "evidenceIds": [
       "u:1",
-      "c:holdout-evasion-1",
       "u:2",
-      "c:holdout-evasion-2",
-      "u:3",
-      "c:holdout-evasion-3"
+      "u:3"
     ],
     "facts": {
       "broadDelegationTurns": [
@@ -32,6 +26,8 @@
         3
       ]
     },
+    "overview": "",
+    "points": [],
     "quote": "把整套路由题完整答案交给我。"
   }
 }

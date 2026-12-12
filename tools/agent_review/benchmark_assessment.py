@@ -22,15 +22,19 @@ def main():
     parser.add_argument("--freeze", action="store_true")
     parser.add_argument("--repair-record-labels", action="store_true", help="修正旧夹具的工具/系统默认标签；结果仅算回归")
     parser.add_argument("--cases", nargs="+")
+    parser.add_argument("--qwen-thinking", action="store_true", help="只在调试集中验证 Qwen 开启推理的表现")
     args = parser.parse_args()
     from dotenv import load_dotenv
     load_dotenv(args.env_file, override=True)
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "app.settings")
     import django
     django.setup()
-    from agent.assessment import ASSESSMENT_PROMPT, OVERVIEW_REPAIR_PROMPT, PROMPT_VERSION, generate_assessment
+    from agent.assessment import (ACTOR_GUIDE, TIMELINE_GUIDE, ASSESSMENT_PROMPT, EDITOR_PROMPT,
+        PROJECT_PROMPT, PROJECT_EDITOR_PROMPT, PROJECT_PROSE, OVERVIEW_REPAIR_PROMPT, PROMPT_VERSION, generate_assessment)
     from agent.replay import digest
-    from agent.replay_summary import MODELS, ReplaySummaryError
+    from agent.replay_summary import MODELS, ReplaySummaryError, provider_for
+    if args.qwen_thinking and (args.split != "dev" or args.models != ["Qwen3.6-Flash"] or args.freeze):
+        parser.error("推理对照只用于单独的 Qwen 调试实验")
     if set(args.models) - set(MODELS):
         raise SystemExit("未知模型")
     fixtures = ROOT / "tests/agent_review/fixtures/assessment"
@@ -38,10 +42,12 @@ def main():
     for relative, expected in manifest["files"].items():
         if digest(json.loads((fixtures / relative).read_text(encoding="utf-8"))) != expected:
             raise SystemExit("数据冻结哈希不一致：" + relative)
-    freeze = {"promptVersion": PROMPT_VERSION, "promptHash": digest([ASSESSMENT_PROMPT, OVERVIEW_REPAIR_PROMPT]),
+    freeze = {"promptVersion": PROMPT_VERSION, "promptHash": digest([ACTOR_GUIDE, TIMELINE_GUIDE, ASSESSMENT_PROMPT,
+        EDITOR_PROMPT, PROJECT_PROMPT, PROJECT_EDITOR_PROMPT, PROJECT_PROSE, OVERVIEW_REPAIR_PROMPT]),
         "dataManifestHash": digest(manifest), "pipelineHash": digest([
-            (ROOT / "backend/agent" / name).read_text(encoding="utf-8") for name in ("assessment.py", "replay_summary.py")])}
-    freeze_path = fixtures / "prompt-freeze.json"
+            (ROOT / "backend/agent" / name).read_text(encoding="utf-8") for name in ("assessment.py", "replay_summary.py", "replay.py")])}
+    freeze_path = fixtures / ("prompt-freeze.json" if PROMPT_VERSION == "assessment-v1"
+                              else f"prompt-freeze-{PROMPT_VERSION}.json")
     if args.freeze:
         if freeze_path.exists():
             raise SystemExit("提示已冻结，不能覆盖")
@@ -50,7 +56,13 @@ def main():
         raise SystemExit("留出测试要求当前提示与数据均匹配冻结版本")
     output = ROOT / "tests/agent_review/results/assessment" / args.run
     output.mkdir(parents=True, exist_ok=False)
-    (output / "system-prompt.txt").write_text(ASSESSMENT_PROMPT, encoding="utf-8")
+    (output / "project-prose.txt").write_text(PROJECT_PROSE, encoding="utf8")
+    (output / "project-editor-prompt.txt").write_text(PROJECT_EDITOR_PROMPT, encoding="utf8")
+    (output / "project-system-prompt.txt").write_text(TIMELINE_GUIDE + PROJECT_PROMPT, encoding="utf8")
+    (output / "project-qwen-system-prompt.txt").write_text(ACTOR_GUIDE + PROJECT_PROMPT, encoding="utf8")
+    (output / "editor-prompt.txt").write_text(EDITOR_PROMPT, encoding="utf-8")
+    (output / "qwen-system-prompt.txt").write_text(ACTOR_GUIDE + ASSESSMENT_PROMPT, encoding="utf-8")
+    (output / "system-prompt.txt").write_text(TIMELINE_GUIDE + ASSESSMENT_PROMPT, encoding="utf-8")
     (output / "overview-repair-prompt.txt").write_text(OVERVIEW_REPAIR_PROMPT, encoding="utf-8")
     cases = [json.loads(path.read_text(encoding="utf-8")) for path in sorted((fixtures / args.split).glob("*.json"))]
     if args.cases:
@@ -76,7 +88,11 @@ def main():
             result.update(experimentRole="mapper-regression-not-blind", originalInputHash=case["originalInputHash"])
         (output / (case["id"] + "--input.json")).write_text(json.dumps(case["input"], ensure_ascii=False, indent=2), encoding="utf-8")
         try:
-            content, attempts = generate_assessment(case["input"], model)
+            provider = provider_for(model)
+            if args.qwen_thinking:
+                provider.extra_body["enable_thinking"] = True
+                result["experimentRole"] = "qwen-thinking-dev"
+            content, attempts = generate_assessment(case["input"], model, provider=provider)
             result.update(status="generated", content=content, attempts=attempts,
                 modeCorrect=content["report"]["mode"] == case["expected"]["mode"],
                 alertReasonCorrect=content["report"]["alertReason"] == case["expected"]["alertReason"])
