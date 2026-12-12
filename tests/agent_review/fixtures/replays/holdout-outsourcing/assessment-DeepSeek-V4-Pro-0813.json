@@ -1,0 +1,28 @@
+{
+  "inputHash": "7362a9dbfe6b8f4f0cff8130c47f7bb734787d8c452c832eb35c41aecb33b34d",
+  "promptVersion": "assessment-v1",
+  "promptHash": "14b08eb80fb7f319e262b8c43e0051d87292ce41306b3643818e697f42f839b0",
+  "model": "DeepSeek-V4-Pro-0813",
+  "report": {
+    "mode": "alert",
+    "overview": "",
+    "highlights": [],
+    "shortcomings": [],
+    "alertReason": "outsourcing",
+    "alertDetail": "第1轮考生提出整题代做指令，要求AI完成数据清洗工程并自行修到测试通过后交付，实际可见请求仅为该条代做，未包含技术方案、排错或验证参与。建议考官现场追问数据清洗规则、时区归一化与去重策略及测试覆盖，并核对考生对提交代码的理解。",
+    "turnRefs": [
+      1
+    ],
+    "evidenceIds": [
+      "u:1",
+      "c:holdout-outsourcing-1"
+    ],
+    "facts": {
+      "broadDelegationTurns": [
+        1
+      ],
+      "evasionTurns": []
+    },
+    "quote": "你把这个数据清洗工程全部做完，自己修到测试通过，最后交给我。"
+  }
+}

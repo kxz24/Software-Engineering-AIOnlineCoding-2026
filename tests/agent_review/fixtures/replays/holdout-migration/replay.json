@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "session": {
+    "id": "holdout-migration",
+    "problemTitle": "订单数据迁移",
+    "level": "edit"
+  },
+  "inputHash": "5695e5f9190f7b39f642ccd20b98f43f93618c678d46aed2fb81d48709dd98dd",
+  "turns": [
+    {
+      "id": "1",
+      "number": 1,
+      "userSeq": 1,
+      "userText": "旧订单缺幂等键。我设计分批回填，以旧主键生成确定性键；迁移分创建可空列、回填、建唯一索引、设非空四步，每批独立事务。请按此实现，验证重跑幂等及中断后续跑，别用一笔长事务。",
+      "action": "answer",
+      "brief": "",
+      "expanded": "",
+      "summaryStatus": "pending",
+      "calls": [
+        {
+          "id": "1",
+          "code": "T001",
+          "kind": "tool",
+          "model": "",
+          "summary": "执行授权工具并记录实际返回结果",
+          "status": "recorded",
+          "issues": [
+            {
+              "code": "constructed_fixture"
+            }
+          ],
+          "source": "constructed-contract-fixture"
+        }
+      ]
+    }
+  ],
+  "issues": [
+    {
+      "code": "constructed_fixture",
+      "message": "构造测试轨迹，调用详情展示夹具中保存的记录。"
+    }
+  ],
+  "metrics": {
+    "codingTokens": 0,
+    "recordedCodingTokens": 0,
+    "codingUsageComplete": true,
+    "missingUsageCalls": 0,
+    "dialogueRounds": 1,
+    "modelActionRounds": 0,
+    "recordedModelActionRounds": 0,
+    "userPromptCharacters": 85,
+    "promptLengthUnit": "Unicode 码点，含空白",
+    "modelActionDefinition": "解答模型实际请求次数，排除工具、监督、概述和评价模型"
+  },
+  "summaryModel": "",
+  "summaryVersion": ""
+}

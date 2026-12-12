@@ -1,23 +1,18 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { AgentReplay, ReplayData } from "./AgentReplay";
-import { fetchAgentCall, fetchAgentReplay, generateAgentReplaySummary } from "../api/agent";
+import React, { useMemo } from "react";
+import { ExaminerSettlement } from "./ExaminerSettlement";
+import { useExaminerReview } from "./useExaminerReview";
+import { fetchAgentCall, fetchAgentReplay, generateAgentReplaySummary, fetchAgentAssessment, generateAgentAssessment } from "../api/agent";
+
 export function AgentReviewPanel({ sessionId }: { sessionId: number }) {
-    const [data, setData] = useState<ReplayData | null>(null);
-    const [error, setError] = useState("");
-    const [generating, setGenerating] = useState(false);
-    const loadCall = useCallback((id: string) => fetchAgentCall(sessionId, id), [sessionId]);
-    useEffect(() => {
-        let alive = true; setData(null); setError("");
-        fetchAgentReplay(sessionId).then(result => { if (alive) setData(result); })
-            .catch(reason => { if (alive) setError(reason.message); });
-        return () => { alive = false; };
-    }, [sessionId]);
-    const generate = () => {
-        setGenerating(true); setError("");
-        generateAgentReplaySummary(sessionId, "GLM-5.3").then(setData)
-            .catch(reason => setError(reason.message)).finally(() => setGenerating(false));
-    };
-    return <section>{error && <p role="alert">{error}</p>}
-        {!data && !error && <p role="status">正在读取对话回放…</p>}
-        {data && <AgentReplay data={data} loadCall={loadCall} onGenerate={generate} generating={generating}/>}</section>;
+    const transport = useMemo(() => ({ replay: () => fetchAgentReplay(sessionId),
+        call: (id: string) => fetchAgentCall(sessionId, id),
+        summarize: (model: string) => generateAgentReplaySummary(sessionId, model),
+        assessment: (model: string) => fetchAgentAssessment(sessionId, model),
+        assess: (model: string) => generateAgentAssessment(sessionId, model) }), [sessionId]);
+    const state = useExaminerReview(transport);
+    return <section>
+        {!state.data && state.error && <p role="alert">{state.error}</p>}
+        {!state.data && !state.error && <p role="status">正在读取考生结算…</p>}
+        {state.data && <ExaminerSettlement {...state} data={state.data}/>}
+    </section>;
 }

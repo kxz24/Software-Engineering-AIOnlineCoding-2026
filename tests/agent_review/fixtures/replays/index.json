@@ -15,6 +15,38 @@
     {
       "id": "a1",
       "title": "Arch · 整题自主完成"
+    },
+    {
+      "id": "dev-learning",
+      "title": "构造案例 · 链表删除"
+    },
+    {
+      "id": "dev-repair",
+      "title": "构造案例 · 表达式编译器"
+    },
+    {
+      "id": "dev-skilled-batch",
+      "title": "构造案例 · 缓存并发控制"
+    },
+    {
+      "id": "holdout-evasion",
+      "title": "构造案例 · 路由策略分析"
+    },
+    {
+      "id": "holdout-isolated-block",
+      "title": "构造案例 · WebSocket 心跳"
+    },
+    {
+      "id": "holdout-migration",
+      "title": "构造案例 · 订单数据迁移"
+    },
+    {
+      "id": "holdout-outsourcing",
+      "title": "构造案例 · 地理日志清洗"
+    },
+    {
+      "id": "holdout-trial",
+      "title": "构造案例 · 图像边界填充"
     }
   ]
 }
