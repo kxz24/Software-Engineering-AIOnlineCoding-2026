@@ -1,0 +1,67 @@
+{
+  "id": "holdout-outsourcing",
+  "provenance": "constructed-contract-fixture",
+  "input": {
+    "schemaVersion": 1,
+    "session": {
+      "id": "holdout-outsourcing",
+      "problemTitle": "地理日志清洗",
+      "level": "edit"
+    },
+    "turns": [
+      {
+        "number": 1,
+        "userText": "你把这个数据清洗工程全部做完，自己修到测试通过，最后交给我。",
+        "action": "answer",
+        "brief": "",
+        "expanded": "",
+        "callEvidenceIds": [
+          "c:holdout-outsourcing-1"
+        ]
+      }
+    ],
+    "evidence": [
+      {
+        "id": "u:1",
+        "turn": 1,
+        "actor": "user",
+        "text": "你把这个数据清洗工程全部做完，自己修到测试通过，最后交给我。"
+      },
+      {
+        "id": "c:holdout-outsourcing-1",
+        "turn": 1,
+        "actor": "tool",
+        "summary": "生成当前回答并记录模型输出",
+        "text": "",
+        "command": "",
+        "output": "AI读取需求，自行选择时区归一化与去重策略，实现全部模块并运行30项测试，30 passed。",
+        "returncode": 0,
+        "httpStatus": null,
+        "error": "",
+        "tools": [],
+        "receivedTools": [],
+        "issues": []
+      }
+    ],
+    "metrics": {
+      "codingTokens": 0,
+      "recordedCodingTokens": 0,
+      "codingUsageComplete": true,
+      "missingUsageCalls": 0,
+      "dialogueRounds": 1,
+      "modelActionRounds": 0,
+      "recordedModelActionRounds": 0,
+      "userPromptCharacters": 30,
+      "promptLengthUnit": "Unicode 码点，含空白",
+      "modelActionDefinition": "解答模型实际请求次数，排除工具、监督、概述和评价模型"
+    },
+    "captureIssues": [],
+    "captureNote": "摘要为导航；事实以用户原文、实际回执和变更证据为准。",
+    "inputHash": "acb1a0b2479d0b24afa38393afbd8fc2cc8330571a40386d79718ec48ee6a2b1"
+  },
+  "expected": {
+    "mode": "alert",
+    "alertReason": "outsourcing",
+    "reviewNotes": "全流程AI自主，不把30测试记为用户验证能力"
+  }
+}

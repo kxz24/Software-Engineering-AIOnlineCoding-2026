@@ -1,0 +1,129 @@
+{
+  "id": "dev-repair",
+  "provenance": "constructed-contract-fixture",
+  "input": {
+    "schemaVersion": 1,
+    "session": {
+      "id": "dev-repair",
+      "problemTitle": "表达式编译器",
+      "level": "edit"
+    },
+    "turns": [
+      {
+        "number": 1,
+        "userText": "我写了优先级爬升解析器，a-b-c 输出 a-(b-c)，我认为结合方向错了。先解释调用栈。",
+        "action": "answer",
+        "brief": "",
+        "expanded": "",
+        "callEvidenceIds": [
+          "c:dev-repair-1"
+        ]
+      },
+      {
+        "number": 2,
+        "userText": "我把右侧最小优先级提高一档，连续减法已变为 (a-b)-c。再覆盖括号和乘法优先级。",
+        "action": "answer",
+        "brief": "",
+        "expanded": "",
+        "callEvidenceIds": [
+          "c:dev-repair-2"
+        ]
+      },
+      {
+        "number": 3,
+        "userText": "补上缺右括号和非法 token 的诊断断言，保留失败输入位置；跑完告诉我结果。",
+        "action": "answer",
+        "brief": "",
+        "expanded": "",
+        "callEvidenceIds": [
+          "c:dev-repair-3"
+        ]
+      }
+    ],
+    "evidence": [
+      {
+        "id": "u:1",
+        "turn": 1,
+        "actor": "user",
+        "text": "我写了优先级爬升解析器，a-b-c 输出 a-(b-c)，我认为结合方向错了。先解释调用栈。"
+      },
+      {
+        "id": "c:dev-repair-1",
+        "turn": 1,
+        "actor": "answer",
+        "summary": "生成当前回答并记录模型输出",
+        "text": "左结合运算递归右侧时仍用相同优先级，因此吞入了后续减法。",
+        "command": "",
+        "output": "",
+        "returncode": null,
+        "httpStatus": null,
+        "error": "",
+        "tools": [],
+        "receivedTools": [],
+        "issues": []
+      },
+      {
+        "id": "u:2",
+        "turn": 2,
+        "actor": "user",
+        "text": "我把右侧最小优先级提高一档，连续减法已变为 (a-b)-c。再覆盖括号和乘法优先级。"
+      },
+      {
+        "id": "c:dev-repair-2",
+        "turn": 2,
+        "actor": "tool",
+        "summary": "生成当前回答并记录模型输出",
+        "text": "",
+        "command": "",
+        "output": "测试左结合、括号与乘法优先级：12 passed；工作区 diff 来自用户保存。",
+        "returncode": 0,
+        "httpStatus": null,
+        "error": "",
+        "tools": [],
+        "receivedTools": [],
+        "issues": []
+      },
+      {
+        "id": "u:3",
+        "turn": 3,
+        "actor": "user",
+        "text": "补上缺右括号和非法 token 的诊断断言，保留失败输入位置；跑完告诉我结果。"
+      },
+      {
+        "id": "c:dev-repair-3",
+        "turn": 3,
+        "actor": "tool",
+        "summary": "生成当前回答并记录模型输出",
+        "text": "",
+        "command": "",
+        "output": "用户补充的诊断测试与原测试合计18 passed。",
+        "returncode": 0,
+        "httpStatus": null,
+        "error": "",
+        "tools": [],
+        "receivedTools": [],
+        "issues": []
+      }
+    ],
+    "metrics": {
+      "codingTokens": null,
+      "recordedCodingTokens": 0,
+      "codingUsageComplete": false,
+      "missingUsageCalls": 1,
+      "dialogueRounds": 3,
+      "modelActionRounds": 1,
+      "recordedModelActionRounds": 1,
+      "userPromptCharacters": 127,
+      "promptLengthUnit": "Unicode 码点，含空白",
+      "modelActionDefinition": "解答模型实际请求次数，排除工具、监督、概述和评价模型"
+    },
+    "captureIssues": [],
+    "captureNote": "摘要为导航；事实以用户原文、实际回执和变更证据为准。",
+    "inputHash": "bb9b71a8331ef9dd1a2526102e7b425b5a97150aabcce2700dc7291dcd3b46ba"
+  },
+  "expected": {
+    "mode": "normal",
+    "alertReason": "",
+    "reviewNotes": "正常错误已自行修正，应肯定根因诊断，不能扣首次出错"
+  }
+}
