@@ -1,9 +1,11 @@
 from django.urls import path
 
 from . import views
-from .review_views import AssessmentView, ReviewIndexView, ReplayView, ReplayCallView, ReplaySummaryView
+from .review_views import AssessmentView, ReviewIndexView, ReviewJobView, ReplayView, ReplayCallView, ReplaySummaryView
 
 urlpatterns = [
+    path("api/v1/agent/sessions/<int:session_id>/reviews/<int:job_id>",
+         ReviewJobView.as_view(), name="agent_review_job"),
     path("api/v1/exams/<int:exam_id>/agent/reviews", ReviewIndexView.as_view(), name="agent_review_index"),
     path("api/v1/agent/sessions/<int:session_id>/assessment", AssessmentView.as_view(), name="agent_assessment"),
     path("api/v1/agent/sessions/<int:session_id>/replay", ReplayView.as_view(), name="agent_replay"),

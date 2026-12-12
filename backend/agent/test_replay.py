@@ -142,6 +142,52 @@ class ReplayStorageTests(AgentBaseTestCase):
         self.user_message = AgentMessage.objects.create(session=self.session, seq=1,
             role='user', content='解释当前程序')
 
+    def test_generation_serializes_one_session_and_checks_job_owner(self):
+        from unittest.mock import patch
+        from .review_jobs import execute
+        self.auth(self.teacher_token)
+        base = f"/api/v1/agent/sessions/{self.session.pk}"
+        with patch("agent.tasks.run_review_job.apply_async") as send:
+            job = self.client.post(base + "/replay/summaries", {}, format="json").json()["jobId"]
+            self.assertEqual(self.client.post(base + "/replay/summaries", {}, format="json").json()["jobId"], job)
+            self.assertEqual(self.client.post(base + "/assessment", {}, format="json").status_code, 409)
+            send.assert_called_once_with(args=[job], queue="agent", retry=False)
+        with patch("agent.review_jobs.generate_replay_summary", return_value=({"turns": []}, [])) as generate:
+            execute(job)
+            execute(job)
+            generate.assert_called_once()
+        self.assertEqual(self.client.get(f"{base}/reviews/{job}").json()["status"], "done")
+        self.assertEqual(self.session.replay_summaries.count(), 1)
+        other = self.create_session(self.create_exam("open"))
+        self.assertEqual(self.client.get(f"/api/v1/agent/sessions/{other.pk}/reviews/{job}").status_code, 404)
+
+    def test_changed_session_cannot_publish_old_summary(self):
+        from unittest.mock import patch
+        from .review_jobs import execute
+
+        def generate(*args):
+            AgentMessage.objects.create(session=self.session, seq=2, role="user", content="换个思路")
+            return {"turns": []}, []
+
+        job = self.session.review_jobs.create(teacher=self.teacher, kind="summary", model="GLM-5.3")
+        with patch("agent.review_jobs.generate_replay_summary", side_effect=generate):
+            execute(job.pk)
+        job.refresh_from_db()
+        self.assertEqual(job.status, "failed")
+        self.assertFalse(self.session.replay_summaries.exists())
+
+    def test_worker_rechecks_teacher_before_generation(self):
+        from unittest.mock import patch
+        from .review_jobs import execute
+        job = self.session.review_jobs.create(teacher=self.teacher, kind="assessment", model="GLM-5.3")
+        self.teacher.role = "admin"
+        self.teacher.save(update_fields=["role"])
+        with patch("agent.review_jobs.generate_assessment") as generate:
+            execute(job.pk)
+            generate.assert_not_called()
+        job.refresh_from_db()
+        self.assertEqual(job.status, "failed")
+
     def test_review_index_counts_denials(self):
         from .models import AgentTurnRequest
         AgentTurnRequest.objects.create(session=self.session, request={"content": "整题代做"}, status=403)
@@ -157,7 +203,7 @@ class ReplayStorageTests(AgentBaseTestCase):
     def test_settlement_requires_teacher_role_and_exam_ownership(self):
         base = f"/api/v1/agent/sessions/{self.session.pk}"
         reads = [f"/api/v1/exams/{self.exam.pk}/agent/reviews", base + "/replay",
-                 base + "/assessment", base + "/replay/calls/1"]
+                 base + "/assessment", base + "/replay/calls/1", base + "/reviews/1"]
         for role in ("student", "teacher", "admin"):
             self.student.role = role
             self.student.save(update_fields=["role"])

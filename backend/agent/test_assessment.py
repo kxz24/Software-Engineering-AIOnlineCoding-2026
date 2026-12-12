@@ -234,9 +234,13 @@ class AssessmentAccessTests(AgentBaseTestCase):
 
     def test_failed_generation_is_saved_and_never_served_as_success(self):
         self.auth(self.teacher_token)
-        with patch('agent.review_views.generate_assessment', side_effect=ReplaySummaryError('校验失败', [{'status': 'rejected'}])):
+        from .review_jobs import execute
+        with patch('agent.tasks.run_review_job.apply_async'):
             response = self.client.post(self.url, {}, format='json')
-        self.assertEqual(response.status_code, 502)
+        self.assertEqual(response.status_code, 202)
+        with patch('agent.review_jobs.generate_assessment', side_effect=ReplaySummaryError('校验失败', [{'status': 'rejected'}])):
+            execute(response.json()['jobId'])
+        self.assertEqual(self.session.review_jobs.get().status, 'failed')
         self.assertEqual(AgentAssessment.objects.get().attempts[0]['status'], 'rejected')
         self.assertIsNone(self.client.get(self.url).json()['assessment'])
 

@@ -35,3 +35,9 @@ def run_agent_harness_job(self, job_id):
                      else "工程任务执行失败，请查看服务端日志后重试。")
         job.save(update_fields=["status", "error", "updated"])
         raise
+
+
+@shared_task(time_limit=1800, soft_time_limit=1740, ignore_result=True)
+def run_review_job(job_id):
+    from .review_jobs import execute
+    execute(job_id)

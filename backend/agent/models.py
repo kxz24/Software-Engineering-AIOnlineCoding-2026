@@ -197,6 +197,18 @@ class AgentTurnRequest(models.Model):
     finished = models.DateTimeField(null=True, blank=True)
 
 
+class ReviewJob(models.Model):
+    """一次概述或评价生成任务。每个会话串行执行，避免概述更新使生成中的评语过期。"""
+
+    session = models.ForeignKey(AgentSession, on_delete=models.CASCADE, related_name="review_jobs")
+    teacher = models.ForeignKey("user.User", on_delete=models.CASCADE)
+    kind = models.CharField(max_length=16)
+    model = models.CharField(max_length=80)
+    status = models.CharField(max_length=16, default="queued")
+    error = models.CharField(max_length=200, blank=True)
+    created = models.DateTimeField(auto_now_add=True)
+
+
 class AgentReplaySummary(models.Model):
     session = models.ForeignKey(AgentSession, on_delete=models.CASCADE, related_name="replay_summaries")
     input_hash = models.CharField(max_length=64)

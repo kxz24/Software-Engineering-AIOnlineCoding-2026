@@ -8,11 +8,11 @@ from rest_framework.views import APIView
 from exam.models import Exam
 from user.models import User
 from utils.jwt import login_required
-from .models import AgentTurnRequest
-from .models import AgentAssessment, AgentInvocation, AgentReplaySummary, AgentSession
-from .replay import replay_for_session, session_records
-from .replay_summary import MODELS, PROMPT_VERSION, ReplaySummaryError, generate_replay_summary
-from .assessment import PROMPT_VERSION as ASSESSMENT_VERSION, generate_assessment, session_assessment_input
+from .assessment import PROMPT_VERSION as ASSESSMENT_VERSION, session_assessment_input
+from .models import AgentSession, AgentTurnRequest
+from .replay import replay_for_session
+from .replay_summary import MODELS
+from .review_jobs import enqueue, expire_jobs
 
 
 def teacher_exams(user):
@@ -63,7 +63,39 @@ class ReplayView(ReviewView):
         return Response(replay_for_session(session))
 
 
-class AssessmentView(ReviewView):
+class GenerationView(ReviewView):
+    @login_required
+    def post(self, request, session_id):
+        session = examiner_session(session_id, request.user)
+        if session is None:
+            return Response({"message": "没有该会话的考官访问权限"}, status=403)
+        model = request.data.get("model", MODELS[0])
+        if model not in MODELS:
+            return Response({"message": "未配置的考官模型"}, status=400)
+        job = enqueue(session, self.kind, model)
+        if job.status == "failed":
+            return Response({"message": job.error}, status=503)
+        if job.kind != self.kind or job.model != model:
+            return Response({"message": "该会话有其他生成任务，请稍后重试。"}, status=409)
+        return Response({"jobId": job.pk}, status=202)
+
+
+class ReviewJobView(ReviewView):
+    @login_required
+    def get(self, request, session_id, job_id):
+        session = examiner_session(session_id, request.user)
+        if session is None:
+            return Response({"message": "没有该会话的考官访问权限"}, status=403)
+        expire_jobs(session)
+        job = session.review_jobs.filter(pk=job_id, teacher=request.user).first()
+        if job is None:
+            return Response({"message": "任务不存在"}, status=404)
+        return Response({"status": job.status, "error": job.error})
+
+
+class AssessmentView(GenerationView):
+    kind = "assessment"
+
     @login_required
     def get(self, request, session_id):
         session = examiner_session(session_id, request.user)
@@ -77,27 +109,6 @@ class AssessmentView(ReviewView):
             prompt_version=ASSESSMENT_VERSION).exclude(content={}).order_by("-id").first()
         return Response({"assessment": item.content if item else None,
             "inputHash": source["inputHash"], "models": MODELS})
-
-    @login_required
-    def post(self, request, session_id):
-        session = examiner_session(session_id, request.user)
-        if session is None:
-            return Response({"message": "没有该会话的考官访问权限"}, status=403)
-        model = request.data.get("model", MODELS[0])
-        if model not in MODELS:
-            return Response({"message": "未配置的考官模型"}, status=400)
-        source = session_assessment_input(session)
-        try:
-            content, attempts = generate_assessment(source, model)
-        except ReplaySummaryError as exc:
-            AgentAssessment.objects.create(session=session, input_hash=source["inputHash"],
-                prompt_version=ASSESSMENT_VERSION, model=model, attempts=exc.attempts)
-            return Response({"message": str(exc)}, status=502)
-        AgentAssessment.objects.create(session=session, input_hash=source["inputHash"],
-            prompt_version=ASSESSMENT_VERSION, model=model, content=content, attempts=attempts)
-        if source["inputHash"] != session_assessment_input(session)["inputHash"]:
-            return Response({"message": "会话已更新，请基于最新记录重新生成评价"}, status=409)
-        return Response({"assessment": content, "inputHash": source["inputHash"], "models": MODELS})
 
 
 class ReplayCallView(ReviewView):
@@ -136,26 +147,5 @@ class ReplayCallView(ReviewView):
                              "response": row.response, "error": row.error} for row in receipts]})
 
 
-class ReplaySummaryView(ReviewView):
-    @login_required
-    def post(self, request, session_id):
-        session = examiner_session(session_id, request.user)
-        if session is None:
-            return Response({"message": "没有该会话的考官访问权限"}, status=403)
-        model = request.data.get("model", MODELS[0])
-        if model not in MODELS:
-            return Response({"message": "未配置的考官模型"}, status=400)
-        replay = replay_for_session(session)
-        _, records, _ = session_records(session)
-        try:
-            content, attempts = generate_replay_summary(replay, records, model)
-        except ReplaySummaryError as exc:
-            AgentReplaySummary.objects.create(session=session, input_hash=replay["inputHash"],
-                model=model, prompt_version=PROMPT_VERSION, content={}, attempts=exc.attempts)
-            return Response({"message": str(exc)}, status=502)
-        # 新增对话时不能把旧输入的生成结果当作最新概述。
-        if replay_for_session(session)["inputHash"] != replay["inputHash"]:
-            return Response({"message": "会话已更新，请重新生成概述"}, status=409)
-        AgentReplaySummary.objects.create(session=session, input_hash=content["inputHash"],
-            model=model, prompt_version=PROMPT_VERSION, content=content, attempts=attempts)
-        return Response(replay_for_session(session))
+class ReplaySummaryView(GenerationView):
+    kind = "summary"
