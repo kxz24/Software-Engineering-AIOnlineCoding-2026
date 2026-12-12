@@ -1,22 +1,7 @@
-import "normalize.css/normalize.css";
-import "./styles/prototype.css";
-import "./styles/workbench.css";
-import "./styles/app.css";
-
 import React from "react";
 import ReactDOM from "react-dom";
-import { Provider } from "react-redux";
 import { BrowserRouter } from "react-router-dom";
-import { store } from "./store";
 import { App } from "./App";
+import "./styles/app.css";
 
-ReactDOM.render(
-    <React.StrictMode>
-        <Provider store={store}>
-            <BrowserRouter>
-                <App/>
-            </BrowserRouter>
-        </Provider>
-    </React.StrictMode>,
-    document.getElementById("root")
-);
+ReactDOM.render(<BrowserRouter><App/></BrowserRouter>, document.getElementById("root"));

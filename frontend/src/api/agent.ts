@@ -13,6 +13,13 @@ import { ApiError, getToken } from "./client";
 
 const AgentBase = "/api/v1/agent";
 
+export type AgentConfig = { configured: boolean; baseUrl?: string; model?: string };
+
+export const fetchAgentConfig = () => request<AgentConfig>("/config");
+export const saveAgentConfig = (baseUrl: string, model: string, apiKey: string) =>
+    request("/config", { method: "PUT", body: { baseUrl, model, apiKey } });
+export const resetAgentConfig = () => request("/config", { method: "DELETE" });
+
 export type AgentLevel = "none" | "advise" | "edit";
 
 export interface AgentQuota {

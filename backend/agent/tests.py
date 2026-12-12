@@ -526,6 +526,44 @@ class AgentBaseTestCase(TestCase):
         )
 
 
+class TeacherAgentConfigTests(AgentBaseTestCase):
+    def test_teacher_config(self):
+        from .models import TeacherAgentConfig
+        from .providers import get_provider
+        path = "/api/v1/agent/config"
+        exam = self.create_exam(Exam.AI_LIMITED)
+        data = {"baseUrl": "https://example.org/v1", "model": "course-chat", "apiKey": "private-key"}
+        self.auth()
+        self.assertEqual(self.client.put(path, data, format="json").status_code, 403)
+        self.assertEqual(self.client.get(path).status_code, 403)
+        self.auth(self.teacher_token)
+        self.assertEqual(self.client.put(path, data, format="json").status_code, 200)
+        self.assertNotIn(b"private-key", self.client.get(path).content)
+        data.update(apiKey="", model="updated")
+        self.assertEqual(self.client.put(path, data, format="json").status_code, 200)
+        data.update(baseUrl="https://other.example.org")
+        self.assertEqual(self.client.put(path, data, format="json").status_code, 400)
+        from .guard import configured_reviewer
+        from .harness import _base_url
+        from .harness_scope import configured_scope_provider
+        from .report import configured_report_provider
+        config = TeacherAgentConfig.for_exam(exam)
+        self.assertEqual(_base_url(config), "https://example.org/v1")
+        for provider in (get_provider(config), configured_reviewer(config=config).provider,
+                         configured_scope_provider(config), configured_report_provider(config)):
+            self.assertEqual((provider.model, provider.api_key), ("updated", "private-key"))
+            self.assertEqual(provider._chat_url(), "https://example.org/v1/chat/completions")
+            self.assertNotIn("thinking", provider.extra_body)
+        self.assertIsNone(TeacherAgentConfig.for_exam(Exam(created_by=self.other_student)))
+        self.auth()
+        caps = self.client.get("/api/v1/agent/capabilities", {"examId": exam.id, "problemId": self.problem.id})
+        self.assertEqual(caps.json()["model"], "updated")
+        self.assertNotIn(b"private-key", caps.content)
+        self.auth(self.teacher_token)
+        self.client.delete(path)
+        self.assertIsNone(TeacherAgentConfig.for_exam(exam))
+
+
 class LevelTests(AgentBaseTestCase):
     def test_both_modes_receive_scope_examples_without_student_prohibitions(self):
         from .guard import SCOPE_EXAMPLES

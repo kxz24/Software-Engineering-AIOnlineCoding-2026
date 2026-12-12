@@ -335,12 +335,12 @@ def _review(payload, provider):
     return True, second["feedback"][:1500], usage
 
 
-def configured_scope_provider():
-    model = getattr(settings, "AGENT_GUARD_MODEL", "GLM-5.3")
+def configured_scope_provider(config=None):
+    model = config.model if config else getattr(settings, "AGENT_GUARD_MODEL", "GLM-5.3")
     return DeepSeekProvider(
-        api_key=(getattr(settings, "AGENT_GUARD_API_KEY", "")
+        api_key=config.api_key if config else (getattr(settings, "AGENT_GUARD_API_KEY", "")
                   or settings.DEEPSEEK_API_KEY),
-        base_url=getattr(settings, "AGENT_GUARD_BASE_URL",
+        base_url=config.base_url if config else getattr(settings, "AGENT_GUARD_BASE_URL",
                          settings.DEEPSEEK_BASE_URL),
         model=model,
         timeout=int(getattr(settings, "AGENT_GUARD_TIMEOUT", 45)),

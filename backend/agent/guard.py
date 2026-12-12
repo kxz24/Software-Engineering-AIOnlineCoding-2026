@@ -292,15 +292,15 @@ class AnswerReviewer:
             conversation_context=self.conversation_context)
 
 
-def configured_reviewer(scope_only=False):
-    model = getattr(settings, "AGENT_GUARD_MODEL", "GLM-5.3")
+def configured_reviewer(scope_only=False, config=None):
+    model = config.model if config else getattr(settings, "AGENT_GUARD_MODEL", "GLM-5.3")
     disable_thinking = getattr(settings, "AGENT_GUARD_DISABLE_THINKING", True)
     profile = review_thinking_body(model, disable_thinking,
         getattr(settings, "AGENT_GUARD_REASONING_EFFORT", "low"))
     return AnswerReviewer(DeepSeekProvider(
-        api_key=(getattr(settings, "AGENT_GUARD_API_KEY", "")
+        api_key=config.api_key if config else (getattr(settings, "AGENT_GUARD_API_KEY", "")
                   or settings.DEEPSEEK_API_KEY),
-        base_url=getattr(settings, "AGENT_GUARD_BASE_URL", settings.DEEPSEEK_BASE_URL),
+        base_url=config.base_url if config else getattr(settings, "AGENT_GUARD_BASE_URL", settings.DEEPSEEK_BASE_URL),
         model=model,
         timeout=int(getattr(settings, "AGENT_GUARD_TIMEOUT", 45)),
         extra_body={**profile,

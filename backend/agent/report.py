@@ -330,16 +330,16 @@ def _command_samples(records, limit=10):
              "recordedOrder": i + 1} for i in sorted(chosen)]
 
 
-def configured_report_provider():
-    """Selected report profile; scope guards keep their independent model/config."""
-    model = getattr(settings, "AGENT_REPORT_MODEL", "GLM-5.3")
+def configured_report_provider(config=None):
+    """教师未配置时使用平台报告模型。"""
+    model = config.model if config else getattr(settings, "AGENT_REPORT_MODEL", "GLM-5.3")
     profile = review_thinking_body(model,
         getattr(settings, "AGENT_REPORT_DISABLE_THINKING", True),
         getattr(settings, "AGENT_REPORT_REASONING_EFFORT", "low"))
     return DeepSeekProvider(
-        api_key=(getattr(settings, "AGENT_GUARD_API_KEY", "")
+        api_key=config.api_key if config else (getattr(settings, "AGENT_GUARD_API_KEY", "")
                   or settings.DEEPSEEK_API_KEY),
-        base_url=getattr(settings, "AGENT_GUARD_BASE_URL", settings.DEEPSEEK_BASE_URL),
+        base_url=config.base_url if config else getattr(settings, "AGENT_GUARD_BASE_URL", settings.DEEPSEEK_BASE_URL),
         model=model,
         timeout=int(getattr(settings, "AGENT_REQUEST_TIMEOUT", 180)),
         extra_body={**profile, "response_format": {"type": "json_object"}, "temperature": 0},
@@ -347,7 +347,8 @@ def configured_report_provider():
 
 
 def report_for_session(session):
-    provider = configured_report_provider()
+    from .models import TeacherAgentConfig
+    provider = configured_report_provider(TeacherAgentConfig.for_exam(session.exam))
     messages = list(session.messages.filter(role__in=("user", "assistant"))
                     .order_by("seq").values("seq", "role", "content", "requested_action"))
     changes = list(session.code_changes.order_by("created").values(

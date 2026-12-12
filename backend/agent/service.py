@@ -21,7 +21,7 @@ from .guard import GuardError, SCOPE_EXAMPLES, configured_reviewer
 from .harness_scope import (ScopeReviewError, configured_scope_provider,
                             review_edit_scope, review_command_scope, authorization)
 from .levels import LEVEL_LABELS, can_edit_code, level_for_exam, tools_for_level, tools_for_turn
-from .models import AgentMessage, AgentSession, AgentToolCall, WorkspaceFile
+from .models import TeacherAgentConfig, AgentMessage, AgentSession, AgentToolCall, WorkspaceFile
 from .policy import (asks_for_check_targets_only, existing_code_explanation, extract_scope_targets, localized_request,
                      scoped_violation, sanitize_scoped_text, single_file_status_request,
                      trim_unrequested_list_tail, unverified_file_status_claim)
@@ -78,7 +78,7 @@ def get_or_create_session(exam, student, problem):
     level = level_for_exam(exam)
     if level == AgentSession.LEVEL_NONE:
         raise AgentError("本场考试未开启 AI")
-    info = provider_info()
+    info = provider_info(TeacherAgentConfig.for_exam(exam))
     session, _created = AgentSession.objects.get_or_create(
         exam=exam,
         student=student,
@@ -445,8 +445,10 @@ def generate_events(session, provider=None, reviewer=None, turn_action="answer",
 
     调用前用户消息已经落库；调用方负责把事件写成 SSE。
     """
+    config = TeacherAgentConfig.for_exam(session.exam)
+    real_provider = bool(config) or settings.AGENT_PROVIDER == "deepseek"
     try:
-        provider = provider or get_provider()
+        provider = provider or get_provider(config)
     except ProviderError as exc:
         yield {"type": "error", "code": "provider_config", "message": str(exc)}
         yield {"type": "done", "finishReason": "error"}
@@ -497,11 +499,11 @@ def generate_events(session, provider=None, reviewer=None, turn_action="answer",
     scope_guard = (can_edit_code(session.level)
                    and getattr(settings, "AGENT_SCOPE_GUARD_ENABLED", True))
     if redact_code and reviewer is None and getattr(settings, "AGENT_GUARD_ENABLED", True):
-        if getattr(settings, "AGENT_PROVIDER", "mock") == "deepseek":
-            reviewer = configured_reviewer()
+        if real_provider:
+            reviewer = configured_reviewer(config=config)
             reviewer.problem_context = (session.problem.description or "")[:3000]
-    if scope_guard and reviewer is None and getattr(settings, "AGENT_PROVIDER", "mock") == "deepseek":
-        reviewer = configured_reviewer(scope_only=True)
+    if scope_guard and reviewer is None and real_provider:
+        reviewer = configured_reviewer(scope_only=True, config=config)
         reviewer.problem_context = (session.problem.description or "")[:3000]
     question = current_user.content if current_user else ""
     if single_file_status_request(question):
@@ -805,11 +807,11 @@ def generate_events(session, provider=None, reviewer=None, turn_action="answer",
                     and arguments.get("expected_revision") != observed_revisions.get(arguments.get("path"), 0))
                 run_review = (call["name"] == "run_sample_tests"
                               and "run_sample_tests" in allowed_tools and scope_guard
-                              and getattr(settings, "AGENT_PROVIDER", "mock") == "deepseek")
+                              and real_provider)
                 edit_review = (call["name"] == "write_file"
                                and "write_file" in allowed_tools
                                and scope_guard
-                               and getattr(settings, "AGENT_PROVIDER", "mock") == "deepseek"
+                               and real_provider
                                and isinstance(arguments.get("path"), str)
                                and isinstance(arguments.get("content"), str))
                 if unobserved_revision:
@@ -823,7 +825,7 @@ def generate_events(session, provider=None, reviewer=None, turn_action="answer",
                         approved, feedback, review_usage = review_command_scope(
                             question, turn_action, "project", "",
                             "run_sample_tests " + str(arguments.get("path") or "current_file"),
-                            configured_scope_provider(), recent_commands=tool_evidence,
+                            configured_scope_provider(config), recent_commands=tool_evidence,
                             problem_context=(session.problem.description or "")[:12000],
                             conversation_context=recorded_context)
                         _add_usage(session, {"input": review_usage["inputTokens"],
@@ -855,7 +857,7 @@ def generate_events(session, provider=None, reviewer=None, turn_action="answer",
                     try:
                         approved, feedback, review_usage = review_edit_scope(
                             question, {path: arguments["content"]}, snapshot,
-                            configured_scope_provider(), execution_evidence=tool_evidence,
+                            configured_scope_provider(config), execution_evidence=tool_evidence,
                             action=turn_action, exam_mode="open",
                             problem_context=(session.problem.description or "")[:12000],
                             conversation_context=recorded_context)

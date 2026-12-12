@@ -47,7 +47,9 @@ def thinking_off_body(model):
     """The configured gateway uses different off switches for Qwen and DeepSeek."""
     if model.lower().startswith("qwen"):
         return {"enable_thinking": False}
-    return {"thinking": {"type": "disabled"}}
+    if model.lower().startswith(("deepseek", "glm")):
+        return {"thinking": {"type": "disabled"}}
+    return {}
 
 
 def review_thinking_body(model, disable_thinking=True, reasoning_effort="low"):
@@ -179,9 +181,8 @@ class DeepSeekProvider:
                     timeout=httpx.Timeout(self.timeout, connect=10),
                 ) as response:
                     if response.status_code != 200:
-                        body = response.read().decode("utf-8", "replace")[:500]
                         raise ProviderError(
-                            f"DeepSeek 返回 HTTP {response.status_code}: {body}"
+                            f"模型接口返回 HTTP {response.status_code}"
                         )
                     for line in response.iter_lines():
                         if not line:
@@ -222,7 +223,7 @@ class DeepSeekProvider:
                         if choice.get("finish_reason"):
                             finish_reason = choice["finish_reason"]
         except httpx.HTTPError as exc:
-            raise ProviderError(f"连接 DeepSeek 失败: {exc}") from exc
+            raise ProviderError(f"连接模型接口失败") from exc
 
         for index in sorted(tool_calls):
             slot = tool_calls[index]
@@ -244,8 +245,10 @@ class DeepSeekProvider:
         }
 
 
-def provider_info():
+def provider_info(config=None):
     """当前 provider 的展示信息（capabilities 接口用）。"""
+    if config:
+        return {"provider": "openai", "model": config.model, "mock": False, "configured": True}
     provider = getattr(settings, "AGENT_PROVIDER", "mock")
     if provider == "deepseek":
         configured = bool(getattr(settings, "DEEPSEEK_API_KEY", ""))
@@ -263,17 +266,17 @@ def provider_info():
     }
 
 
-def get_provider():
+def get_provider(config=None):
     """按配置返回 provider；DeepSeek 未配置密钥时抛 ProviderConfigError。"""
     provider = getattr(settings, "AGENT_PROVIDER", "mock")
-    if provider == "deepseek":
-        api_key = getattr(settings, "DEEPSEEK_API_KEY", "")
+    if config or provider == "deepseek":
+        api_key = config.api_key if config else getattr(settings, "DEEPSEEK_API_KEY", "")
         if not api_key:
             raise ProviderConfigError("尚未配置 DEEPSEEK_API_KEY")
         return DeepSeekProvider(
             api_key=api_key,
-            base_url=getattr(settings, "DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
-            model=getattr(settings, "AGENT_MODEL", "deepseek-chat"),
+            base_url=config.base_url if config else getattr(settings, "DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
+            model=config.model if config else getattr(settings, "AGENT_MODEL", "deepseek-chat"),
             timeout=int(getattr(settings, "AGENT_REQUEST_TIMEOUT", 120)),
         )
     if provider == "mock":

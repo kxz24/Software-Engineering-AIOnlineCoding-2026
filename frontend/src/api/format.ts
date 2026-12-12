@@ -27,30 +27,6 @@ export function formatDateTime(iso: string | null | undefined): string {
         `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-/** 短时间（列表用）：「11-08 09:00」 */
-export function formatShort(iso: string | null | undefined): string {
-    const date = parse(iso);
-    if (!date) {
-        return "—";
-    }
-    return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-/** 时间段：「11-08 09:00–11:00」 */
-export function formatPeriod(startIso: string | null, endIso: string | null): string {
-    const start = parse(startIso);
-    const end = parse(endIso);
-    if (!start || !end) {
-        return "时间待定";
-    }
-    const sameDay = start.toDateString() === end.toDateString();
-    const startText = `${pad(start.getMonth() + 1)}-${pad(start.getDate())} ${pad(start.getHours())}:${pad(start.getMinutes())}`;
-    const endText = sameDay
-        ? `${pad(end.getHours())}:${pad(end.getMinutes())}`
-        : `${pad(end.getMonth() + 1)}-${pad(end.getDate())} ${pad(end.getHours())}:${pad(end.getMinutes())}`;
-    return `${startText}–${endText}`;
-}
-
 /** ISO → datetime-local 输入框的值：「2026-11-08T09:00」（原生控件要求 T 分隔） */
 export function toInputValue(iso: string | null | undefined): string {
     const date = parse(iso);
@@ -80,10 +56,4 @@ export function formatCountdown(seconds: number): string {
     const s = pad(rest % 60);
     const clock = `${h}:${m}:${s}`;
     return days > 0 ? `${days} 天 ${clock}` : clock;
-}
-
-/** 今天的日期文案：「11月4日 周三」 */
-export function formatToday(now: Date = new Date()): string {
-    const weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
-    return `${now.getMonth() + 1}月${now.getDate()}日 ${weekdays[now.getDay()]}`;
 }

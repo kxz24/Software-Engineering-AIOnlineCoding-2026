@@ -8,6 +8,8 @@ import json
 import logging
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.validators import URLValidator
 from django.db import transaction
 from django.http import StreamingHttpResponse
 from django.utils import timezone
@@ -24,7 +26,7 @@ from utils.jwt import login_required, role_required
 
 from . import service
 from .levels import LEVEL_LABELS, can_edit_code, level_for_exam, tools_for_level
-from .models import AgentHarnessJob, AgentMessage, AgentSession, CodeChange, WorkspaceFile
+from .models import TeacherAgentConfig, AgentHarnessJob, AgentMessage, AgentSession, CodeChange, WorkspaceFile
 from .providers import provider_info
 from .tools import ensure_workspace
 
@@ -164,7 +166,7 @@ class AgentCapabilitiesView(APIView):
             return Response(
                 {"message": "本场考试未开启 AI"}, status=status.HTTP_403_FORBIDDEN
             )
-        info = provider_info()
+        info = provider_info(TeacherAgentConfig.for_exam(exam))
         return Response({
             "enabled": True,
             "level": level,
@@ -213,13 +215,13 @@ class AgentSessionView(APIView):
             session = service.get_or_create_session(exam, request.user, problem)
         except service.AgentError as exc:
             return Response({"message": str(exc)}, status=status.HTTP_403_FORBIDDEN)
-        info = provider_info()
+        info = provider_info(TeacherAgentConfig.for_exam(exam))
         return Response({
             "sessionId": session.id,
             "level": session.level,
             "levelLabel": LEVEL_LABELS.get(session.level, session.level),
             "provider": info["provider"],
-            "model": session.model or info["model"],
+            "model": info["model"],
             "canEditCode": can_edit_code(session.level),
             "createdAt": _iso(session.created),
             "quota": service.quota_info(exam, request.user),
@@ -553,6 +555,44 @@ class AgentChangeRevertView(APIView):
 # ---------------------------------------------------------------------------
 # 教师端
 # ---------------------------------------------------------------------------
+class AgentConfigView(APIView):
+    @role_required(User.ROLE_TEACHER, User.ROLE_ADMIN)
+    def get(self, request):
+        config = TeacherAgentConfig.objects.filter(teacher=request.user).first()
+        if not config:
+            return Response({"configured": False})
+        return Response({"configured": True, "baseUrl": config.base_url, "model": config.model})
+
+    @role_required(User.ROLE_TEACHER, User.ROLE_ADMIN)
+    def put(self, request):
+        data = request.data
+        if not isinstance(data, dict) or not all(isinstance(data.get(k, ""), str)
+                                                 for k in ("baseUrl", "model", "apiKey")):
+            return Response({"message": "配置格式错误"}, status=400)
+        url = data.get("baseUrl", "").strip().rstrip("/")
+        model = data.get("model", "").strip()
+        key = data.get("apiKey", "").strip()
+        try:
+            URLValidator(schemes=["https", "http"])(url)
+        except ValidationError:
+            return Response({"message": "请输入有效的接口地址"}, status=400)
+        if len(url) > 512 or any(c in url for c in "?#@") or not 1 <= len(model) <= 128:
+            return Response({"message": "请检查接口地址和模型名称"}, status=400)
+        if not key:
+            saved = TeacherAgentConfig.objects.filter(teacher=request.user, base_url=url).first()
+            if not saved:
+                return Response({"message": "首次配置或更换地址时需要填写密钥"}, status=400)
+            key = saved.api_key
+        TeacherAgentConfig.objects.update_or_create(
+            teacher=request.user, defaults={"base_url": url, "model": model, "api_key": key})
+        return Response({"configured": True})
+
+    @role_required(User.ROLE_TEACHER, User.ROLE_ADMIN)
+    def delete(self, request):
+        TeacherAgentConfig.objects.filter(teacher=request.user).delete()
+        return Response({"configured": False})
+
+
 class AgentExamSessionsView(APIView):
     """本场考试的全部 AI 会话（教师 / 管理员），用于查看每人用量并进入转录。"""
 

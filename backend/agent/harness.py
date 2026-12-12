@@ -24,8 +24,9 @@ from . import service, tools
 from .guard import SCOPE_EXAMPLES, GuardError, configured_reviewer
 from .harness_scope import (ScopeReviewError, configured_scope_provider,
                             review_command_scope, review_edit_scope, authorization)
-from .models import AgentHarnessJob, AgentMessage, AgentToolCall, WorkspaceFile
+from .models import TeacherAgentConfig, AgentHarnessJob, AgentMessage, AgentToolCall, WorkspaceFile
 from .turn_context import CONTEXT_RULES, context_message, known_fragments, operation_record, past_turn_context
+from .providers import thinking_off_body
 from .source_text import bounded_fragments
 
 
@@ -252,8 +253,10 @@ def _completion_guarded_execute(environment, protocol_status=None):
     return execute
 
 
-def _base_url():
-    base = settings.DEEPSEEK_BASE_URL.rstrip("/")
+def _base_url(config=None):
+    base = (config.base_url if config else settings.DEEPSEEK_BASE_URL).rstrip("/")
+    if base.endswith("/chat/completions"):
+        return base[:-len("/chat/completions")]
     return base if base.endswith("/v1") else base + "/v1"
 
 
@@ -359,7 +362,8 @@ def execute_project_job(job):
     image = bundle.prepared_image or settings.PROJECT_JUDGE_RUNTIMES.get(bundle.runtime)
     if not image:
         raise RuntimeError("工程题执行环境尚未准备好")
-    key = settings.DEEPSEEK_API_KEY
+    config = TeacherAgentConfig.for_exam(session.exam)
+    key = config.api_key if config else settings.DEEPSEEK_API_KEY
     if not key:
         raise RuntimeError("尚未配置模型密钥")
 
@@ -378,12 +382,13 @@ def execute_project_job(job):
                         "tar", "-xf", "-", "-C", "/workspace"],
                        input=_stage_archive(snapshot), check=True,
                        capture_output=True, timeout=30)
+        model_name = config.model if config else settings.AGENT_HARNESS_MODEL
         model = LitellmModel(
-            model_name="openai/" + getattr(settings, "AGENT_HARNESS_MODEL", settings.AGENT_MODEL),
-            model_kwargs={"api_key": key, "api_base": _base_url(),
+            model_name="openai/" + model_name,
+            model_kwargs={"api_key": key, "api_base": _base_url(config),
                           "max_tokens": int(getattr(settings, "AGENT_HARNESS_MAX_OUTPUT_TOKENS", 16384)),
                           "drop_params": True,
-                          "extra_body": {"thinking": {"type": "disabled"}}},
+                          "extra_body": thinking_off_body(model_name)},
             cost_tracking="ignore_errors",
         )
         agent = DefaultAgent(
@@ -398,7 +403,7 @@ def execute_project_job(job):
         _attach_budget_context(agent, lambda: AgentHarnessJob.objects.filter(pk=job.pk).values_list(
             "steps", flat=True).first(), protocol_status=protocol_status)
         original_execute = _completion_guarded_execute(environment, protocol_status)
-        scope_provider = configured_scope_provider()
+        scope_provider = configured_scope_provider(config)
         review_totals = {"input": 0, "output": 0, "cache_hit": 0,
                          "cache_miss": 0}
         consecutive_denials = 0
@@ -518,7 +523,7 @@ def execute_project_job(job):
     if changes:
         allowed, feedback, review_usage = review_edit_scope(
             job.user_message.content, changes, snapshot,
-            configured_scope_provider(), execution_evidence=recent_commands,
+            configured_scope_provider(config), execution_evidence=recent_commands,
             action=job.action, scope=job.scope, target=target,
             problem_context=(session.problem.description or "")[:12000],
             conversation_context=recorded_context,
@@ -552,7 +557,7 @@ def execute_project_job(job):
             result_excerpt=json.dumps({"status": "over_length", "limit": MAX_SUMMARY_CHARS}, ensure_ascii=False))
         outcome["submission"] = OVERSIZE_SUMMARY
     elif outcome.get("submission"):
-        reviewer = configured_reviewer(scope_only=True)
+        reviewer = configured_reviewer(scope_only=True, config=config)
         reviewer.action = job.action
         reviewer.scope = job.scope
         reviewer.target = target

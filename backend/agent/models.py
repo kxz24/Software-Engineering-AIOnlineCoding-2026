@@ -9,6 +9,17 @@
 from django.db import models
 
 
+class TeacherAgentConfig(models.Model):
+    teacher = models.OneToOneField("user.User", on_delete=models.CASCADE)
+    base_url = models.URLField(max_length=512)
+    model = models.CharField(max_length=128)
+    api_key = models.TextField()
+
+    @classmethod
+    def for_exam(cls, exam):
+        return cls.objects.filter(teacher_id=exam.created_by_id).first() if exam.created_by_id else None
+
+
 class AgentSession(models.Model):
     """一场考试中某学生某道题的 AI 会话；按 (考试, 学生, 题目) 唯一，可续聊。"""
 
@@ -42,7 +53,7 @@ class AgentSession(models.Model):
     # 创建时从 Exam.ai_mode 快照，考试配置之后变化不影响进行中的会话
     level = models.CharField(max_length=8, choices=LEVEL_CHOICES)
     provider = models.CharField(max_length=16, default="mock")
-    model = models.CharField(max_length=32, default="")
+    model = models.CharField(max_length=128, default="")
     prompt_version = models.CharField(max_length=16, default="v1")
     status = models.CharField(max_length=8, choices=STATUS_CHOICES, default=STATUS_ACTIVE)
 

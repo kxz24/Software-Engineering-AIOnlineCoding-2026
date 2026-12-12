@@ -3,6 +3,7 @@ from django.urls import path
 from . import views
 
 urlpatterns = [
+    path("api/v1/agent/config", views.AgentConfigView.as_view(), name="agent_config"),
     path("api/v1/agent/capabilities", views.AgentCapabilitiesView.as_view(),
          name="agent_capabilities"),
     path("api/v1/agent/sessions", views.AgentSessionView.as_view(),
