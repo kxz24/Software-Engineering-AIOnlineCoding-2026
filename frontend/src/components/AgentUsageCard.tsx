@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Icon } from "./Icon";
-import { AgentReviewPanel } from "./AgentReviewPanel";
+import { Link } from "react-router-dom";
+import { Routes } from "../api/urls";
 import { ApiError } from "../api/client";
 import {
     AgentSessionListItem,
@@ -60,7 +61,8 @@ const DiffStyle: React.CSSProperties = {
     color: "#334155",
 };
 
-export function AgentUsageCard({ examId, candidates = [] }: {
+export function AgentUsageCard({ examId, candidates = [], canReview }: {
+    canReview?: boolean;
     examId: number;
     /** 名单内的考生账号；用于把未使用 AI 的同学也列出来（0 token） */
     candidates?: string[];
@@ -283,7 +285,11 @@ export function AgentUsageCard({ examId, candidates = [] }: {
                                         {transcriptError}
                                     </div>
                                 )}
-                                {activeSessionId && <AgentReviewPanel key={activeSessionId} sessionId={activeSessionId}/>}
+                                {canReview && activeSessionId && (
+                                    <Link className="btn btn-secondary" to={Routes.examReviews(examId, activeSessionId)}>
+                                        查看考生结算
+                                    </Link>
+                                )}
                             </div>
                             <div style={{ overflowY: "auto", minHeight: 0 }}>
                                 <div className="card-title" style={{ fontSize: 12, marginBottom: 8 }}>

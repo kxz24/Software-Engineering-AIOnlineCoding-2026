@@ -41,7 +41,7 @@ export function useExaminerReview(transport: ReviewTransport) {
     };
     const onSummarize = () => {
         const current = epoch.current; setSummarizing(true); setError("");
-        transport.summarize("GLM-5.3").then(result => { if (current === epoch.current) {
+        transport.summarize(data?.summaryModel || "GLM-5.3").then(result => { if (current === epoch.current) {
             setData(result); setRevision(value => value + 1);
         } }).catch(reason => { if (current === epoch.current) setError(reason.message); })
             .finally(() => { if (current === epoch.current) setSummarizing(false); });

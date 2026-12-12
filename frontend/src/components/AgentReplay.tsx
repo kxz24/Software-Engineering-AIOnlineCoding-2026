@@ -8,6 +8,7 @@ export interface ReplayCall {
 }
 export interface ReplayTurn {
     id: string; number: number; userSeq: number | null; userText: string; action: string;
+    jobResult?: { status: string; reply: string; error: string };
     brief: string; expanded: string; summaryStatus: string; calls: ReplayCall[];
 }
 export interface ReplayData {
@@ -80,14 +81,22 @@ function TurnCard({ turn, openCall, highlighted }: {
     turn: ReplayTurn; openCall: (call: ReplayCall) => void; highlighted: boolean;
 }) {
     const [limit, setLimit] = useState(30);
+    const [full, setFull] = useState(false);
     return <article className={"replay-turn" + (highlighted ? " replay-highlight" : "")} data-turn-number={turn.number}>
-        <header><strong>第 {turn.number} 轮</strong><span>{turn.action}</span><span>{turn.calls.length} 条调用记录</span></header>
-        <div className="replay-user"><span className="replay-field-label">用户原话</span><pre>{turn.userText}</pre></div>
+        <header><strong>第 {turn.number} 轮</strong><span>{({answer:"问答",run:"运行",edit:"修改",solve:"实现并验证"} as Record<string,string>)[turn.action] || turn.action}</span><span>{turn.calls.length} 条调用记录</span></header>
+        <div className="replay-user"><span className="replay-field-label">用户原话</span><pre className={turn.userText.length > 320 && !full ? "replay-limited" : ""}>{turn.userText}</pre>
+            {turn.userText.length > 320 && <button className="replay-show-all" type="button" aria-expanded={full}
+                onClick={() => setFull(value => !value)}>{full ? "收起原话" : "显示完整原话"}</button>}</div>
         <div className="replay-brief"><span className="replay-field-label">AI 行动</span>
             <p>{turn.brief || "概述待生成"}</p></div>
-        <details className="replay-expanded"><summary>展开详细概述</summary>
+        <details className="replay-expanded"><summary><span className="replay-closed-label">展开</span><span className="replay-open-label">收起</span>详细概述</summary>
             <p>{turn.expanded || "生成概述后显示本轮关键阶段与结果。"}</p></details>
-        <details className="replay-calls"><summary>展开调用列表 · {turn.calls.length} 条</summary>
+        {turn.jobResult && (turn.jobResult.reply || turn.jobResult.error) &&
+            <details className="replay-original"><summary>查看工程任务原始答复</summary>
+                {turn.jobResult.reply && <pre>{turn.jobResult.reply}</pre>}
+                {turn.jobResult.error && <p>{turn.jobResult.error}</p>}
+            </details>}
+        <details className="replay-calls"><summary><span className="replay-closed-label">展开</span><span className="replay-open-label">收起</span>调用列表 · {turn.calls.length} 条</summary>
             <ol>{turn.calls.slice(0, limit).map(call => <li key={call.id}>
                 <button type="button" onClick={() => openCall(call)}>
                     <code>{call.code}</code><span>{call.summary}</span><small>{call.kind}</small>
@@ -113,11 +122,11 @@ export function AgentReplay({ data, loadCall, highlightedTurn, jumpKey, onGenera
     useEffect(() => { setSelected(null); }, [data.session.id]);
     useEffect(() => {
         const element = root.current?.querySelector<HTMLElement>(`[data-turn-number="${highlightedTurn}"]`);
-        if (element && element.scrollIntoView) element.scrollIntoView({ behavior: "smooth", block: "center" });
+        if (element && element.scrollIntoView) element.scrollIntoView({ behavior: "smooth", block: "start" });
     }, [highlightedTurn, jumpKey]);
     return <div className="agent-replay" ref={root}>
         <div className="replay-toolbar"><h2>对话与执行过程</h2><span>{data.turns.length} 轮用户消息</span>
-            {onGenerate && <button type="button" disabled={generating} onClick={onGenerate}>{generating ? "正在生成概述…" : "重新生成概述"}</button>}</div>
+            {onGenerate && <button type="button" disabled={generating} onClick={onGenerate}>{generating ? "生成中…" : data.summaryVersion ? "重新生成概述" : "生成概述"}</button>}</div>
         {!!data.issues.length && <details className="replay-data-issues"><summary>数据记录问题 · {data.issues.length}</summary>
             <ul>{data.issues.map((issue, index) => <li key={index}>{issue.message || issue.code}</li>)}</ul></details>}
         {!data.turns.length && <p>该会话还没有用户消息。</p>}

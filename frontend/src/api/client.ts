@@ -501,6 +501,7 @@ export function deleteProblem(problemId: number): Promise<{ message: string }> {
 
 /** 管理端考试列表条目 */
 export interface ExamSummary {
+    canReview?: boolean;
     id: number;
     title: string;
     course: string;

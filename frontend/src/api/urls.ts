@@ -74,6 +74,8 @@ export const Routes = {
     examEdit: (examId: string | number) => `/manage/${examId}/edit`,
     problemConfig: (examId: string | number) => `/manage/${examId}/problems`,
     /** 监考中心首页：选择要监考的考试 */
+    examReviews: (examId: number, sessionId?: number) =>
+        `/manage/${examId}/reviews${sessionId ? "/" + sessionId : ""}`,
     proctorHome: "/manage/proctor",
     proctor: (examId: string | number) => `/manage/${examId}/proctor`,
 

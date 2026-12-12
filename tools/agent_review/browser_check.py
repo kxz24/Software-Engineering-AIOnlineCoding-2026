@@ -63,6 +63,26 @@ def main():
             assert pending.value.status == 200, pending.value.text()
             expect(page.get_by_role("button", name="重新生成概述", exact=True)).to_be_enabled(timeout=10000)
             assert page.locator(".settlement-metrics dl").inner_text() == before, "评价/概述用量不能混入解答指标"
+        page.goto(args.url + "?case=meeting")
+        expect(page.locator(".replay-turn")).to_have_count(12)
+        expect(page.locator(".settlement-overview")).to_be_visible()
+        expect(page.locator(".settlement-points li").first).to_be_visible()
+        expect(page.locator(".settlement-assessment blockquote")).to_have_count(0)
+        assert "160366" in page.locator(".settlement-metrics dd").first.inner_text().replace(",", "")
+        page.screenshot(path=str(output / "04-meeting.png"))
+        page.get_by_role("button", name="跳转至第 9 轮", exact=True).click()
+        active = page.locator(".replay-highlight")
+        expect(active).to_have_attribute("data-turn-number", "9")
+        active.locator(".replay-expanded > summary").click()
+        expect(active.locator(".replay-expanded p")).to_be_visible()
+        active.scroll_into_view_if_needed()
+        page.screenshot(path=str(output / "05-meeting-evidence.png"))
+        page.get_by_role("button", name="↑ 返回总评").click()
+        expect(page.locator(".replay-highlight")).to_have_count(0)
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.evaluate("window.scrollTo(0, 0)")
+        page.screenshot(path=str(output / "06-mobile.png"))
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "手机宽度溢出"
         page.set_viewport_size({"width": 620, "height": 900})
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "窄屏不应横向溢出"
         assert not errors, errors
@@ -70,7 +90,8 @@ def main():
             "rawDetailRequests": [request for request in requests if "/calls/" in request],
             "liveGenerationChecked": args.generate,
             "checks": ["settlement", "metric-help", "lazy-payload", "raw-response", "escape-restores-context",
-                       "alert", "evidence-jump", "model-preview", "narrow-screen"]}, ensure_ascii=False, indent=2), encoding="utf-8")
+                       "alert", "evidence-jump", "model-preview", "narrow-screen", "12-turn-replay",
+                       "case-deep-link", "jump-back", "mobile-390"]}, ensure_ascii=False, indent=2), encoding="utf-8")
         browser.close()
     print("browser checks passed")
 

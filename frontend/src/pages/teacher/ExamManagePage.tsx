@@ -252,6 +252,11 @@ export function ExamManagePage() {
                                         {exam.status === "archived" && (
                                             <Link className="link" to={Routes.proctor(exam.id)}>提交记录</Link>
                                         )}
+                                        {exam.canReview && (exam.status === "archived" ||
+                                            (exam.status === "published" && exam.studentStatus !== "upcoming")) && <>
+                                            <span className="muted"> · </span>
+                                            <Link className="link" to={Routes.examReviews(exam.id)}>考生结算</Link>
+                                        </>}
                                     </td>
                                 </tr>
                             );

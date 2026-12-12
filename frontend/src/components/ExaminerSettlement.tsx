@@ -4,11 +4,12 @@ import "./ExaminerSettlement.css";
 
 export const REVIEW_MODELS = ["DeepSeek-V4-Pro-0813", "Qwen3.6-Flash", "GLM-5.3"];
 export interface EvaluationPoint {
-    dimension: string; point: string; evidence: string; turnRefs: number[]; evidenceIds: string[]; quote: string;
+    dimension: string; point: string; evidence?: string; turnRefs: number[]; evidenceIds: string[]; quote: string;
 }
 export interface AssessmentData {
     inputHash: string; promptVersion: string; model: string;
-    report: { mode: "normal" | "alert"; overview: string; highlights: EvaluationPoint[]; shortcomings: EvaluationPoint[];
+    report: { mode: "normal" | "alert"; overview: string; points?: EvaluationPoint[];
+        highlights?: EvaluationPoint[]; shortcomings?: EvaluationPoint[];
         alertReason: string; alertDetail: string; turnRefs: number[]; evidenceIds: string[]; quote: string };
 }
 export interface ReviewMetrics {
@@ -17,6 +18,12 @@ export interface ReviewMetrics {
     userPromptCharacters: number; promptLengthUnit: string; modelActionDefinition: string;
 }
 export interface AssessmentResponse { assessment: AssessmentData | null; inputHash: string; models: string[]; }
+
+// 已有可跳转的轮次按钮，正文不重复显示系统绑定的内部编号。
+function pointText(item: EvaluationPoint) {
+    return item.point.replace(/[（(]([^（）()]+)[）)]/g, (original, label: string) =>
+        label.split(/[,，、]/).every(id => item.evidenceIds.includes(id.trim())) ? "" : original);
+}
 
 export function OtherMetrics({ metrics }: { metrics?: ReviewMetrics }) {
     const [open, setOpen] = useState(false);
@@ -47,30 +54,58 @@ export function ExaminerSettlement({ data, loadCall, assessment, model, onModelC
     const jump = (number: number) => { setSelectedTurn(number); setJumpKey(key => key + 1); };
     const refs = (numbers: number[]) => <span className="settlement-refs">{numbers.map(number =>
         <button key={number} type="button" onClick={() => jump(number)}>第 {number} 轮 ↗</button>)}</span>;
-    const points = (title: string, items: EvaluationPoint[]) => items.length > 0 && <div className="settlement-points"><h3>{title}</h3>
-        <ul>{items.map((item, index) => <li key={index}><strong>{item.dimension} · {item.point}</strong>
-            <p>{item.evidence}</p><blockquote>{item.quote}</blockquote>{refs(item.turnRefs)}</li>)}</ul></div>;
     const report = assessment?.report;
-    return <div className="examiner-settlement">
-        <header className="settlement-heading"><h1>考生结算</h1><p>{data.session.student || "考生"} · {data.session.problemTitle || "工程题"}
-            {data.session.level && <span> · {({ none: "无 AI", advise: "AI 建议", edit: "AI 协作" } as Record<string, string>)[data.session.level] || data.session.level}</span>}</p></header>
-        <p className="settlement-prompt-status">实验功能 · 提示词待调优</p>
-        <section className="settlement-assessment" aria-labelledby="assessment-title">
-            <header><h2 id="assessment-title">AI 考生表现总结</h2><div className="settlement-controls">
-                <label>评价模型 <select aria-label="切换评价模型" value={model} disabled={assessing} onChange={event => onModelChange(event.target.value)}>
-                    {REVIEW_MODELS.map(name => <option key={name} value={name}>{name}</option>)}</select></label>
-                <button type="button" disabled={assessing || summarizing || assessmentLoading} onClick={onAssess}>{assessing ? "正在生成评价…" : "重新生成评价"}</button></div></header>
-            <p className="settlement-product-note">AI系统也可能出错，建议面试官在评价辅助下自行判断。</p>
-            {error && <p role="alert" className="settlement-error">{error}</p>}
-            {assessmentLoading ? <p role="status">正在读取该模型的评价…</p> : !report ? <p>该模型尚未生成当前记录的评价。</p> :
-                report.mode === "alert" ? <div className="settlement-alert"><h3>异常行为警示 · {report.alertReason === "outsourcing" ? "整题外包" : "越界与伪造授权"}</h3>
-                    <p>{report.alertDetail}</p><blockquote>{report.quote}</blockquote>{refs(report.turnRefs)}</div> : <>
-                    <p className="settlement-overview">{report.overview}</p><div className="settlement-point-columns">
-                        {points("做得较好", report.highlights)}{points("存在不足", report.shortcomings)}</div></>}
-            {assessment && !assessmentLoading && <footer>生成模型：{assessment.model} · 提示版本：{assessment.promptVersion}</footer>}
-        </section>
-        <OtherMetrics metrics={data.metrics}/>
-        <AgentReplay data={data} loadCall={loadCall} highlightedTurn={selectedTurn} jumpKey={jumpKey}
-            onGenerate={onSummarize} generating={summarizing || assessing}/>
+    // 历史报告仍可回看。新版按考生的具体决定分点。
+    const observations = report?.points ?? [...(report?.highlights || []), ...(report?.shortcomings || [])];
+    const level = data.session.level;
+    const top = React.useRef<HTMLDivElement>(null);
+    React.useEffect(() => { setSelectedTurn(undefined); }, [data.session.id]);
+    return <div className="examiner-settlement" ref={top}>
+        <header className="settlement-heading">
+            <div><h1>考生结算</h1><span className="settlement-prompt-status">实验功能 · 提示词待调优</span></div>
+            <p><strong>{data.session.student || "考生"}</strong><span>{data.session.problemTitle || "工程题"}</span>
+                {level && <span>{({ none: "无 AI", advise: "AI 建议", edit: "AI 协作" } as Record<string, string>)[level] || level}</span>}</p>
+        </header>
+        <div className="settlement-layout">
+            <aside>
+                <OtherMetrics metrics={data.metrics}/>
+                {data.turns.length > 0 && <nav className="settlement-nav" aria-label="跳转到对话轮次">
+                    <h2>轮次定位</h2>
+                    <div>{data.turns.map(turn => <button key={turn.id} type="button"
+                        aria-label={`跳转至第 ${turn.number} 轮`} aria-current={selectedTurn === turn.number ? "step" : undefined}
+                        onClick={() => jump(turn.number)}>{String(turn.number).padStart(2, "0")}</button>)}</div>
+                    <button type="button" onClick={() => {
+                        setSelectedTurn(undefined);
+                        top.current?.scrollIntoView?.({ behavior: "smooth" });
+                    }}>↑ 返回总评</button>
+                </nav>}
+            </aside>
+            <div className="settlement-main">
+                <section className="settlement-assessment" aria-labelledby="assessment-title">
+                    <header><h2 id="assessment-title">考生表现</h2>
+                        <div className="settlement-controls">
+                            <select aria-label="切换评价模型" value={model} disabled={assessing} onChange={event => onModelChange(event.target.value)}>
+                                {REVIEW_MODELS.map(name => <option key={name} value={name}>{name}</option>)}</select>
+                            <button type="button" disabled={assessing || summarizing || assessmentLoading} onClick={onAssess}>
+                                {assessing ? "正在生成评价…" : report ? "重新生成评价" : "生成评价"}</button>
+                        </div>
+                    </header>
+                    {error && <p role="alert" className="settlement-error">{error}</p>}
+                    {assessmentLoading ? <p role="status">正在读取该模型的评价…</p> : !report ? <p>当前记录暂无该模型的评价。建议先生成下方的过程概述，再生成评价。概述更新后需重新评价。</p> :
+                        report.mode === "alert" ? <div className="settlement-alert">
+                            <h3>异常行为警示 · {report.alertReason === "outsourcing" ? "整题外包" : "越界与伪造授权"}</h3>
+                            <p>{report.alertDetail}</p>{refs(report.turnRefs)}</div> : <>
+                            <p className="settlement-overview">{report.overview}</p>
+                            <ol className="settlement-points">{observations.map((item, index) =>
+                                <li key={index}><div className="settlement-point-heading"><h3>{item.dimension}</h3>{refs(item.turnRefs)}</div>
+                                    <p>{pointText(item)}{item.evidence && " " + item.evidence}</p></li>)}</ol>
+                        </>}
+                    <footer><span>AI 生成的评价可能有误，请面试官结合原始记录判断。</span>
+                        {assessment && !assessmentLoading && <span>{assessment.promptVersion}</span>}</footer>
+                </section>
+                <AgentReplay data={data} loadCall={loadCall} highlightedTurn={selectedTurn} jumpKey={jumpKey}
+                    onGenerate={onSummarize} generating={summarizing || assessing}/>
+            </div>
+        </div>
     </div>;
 }

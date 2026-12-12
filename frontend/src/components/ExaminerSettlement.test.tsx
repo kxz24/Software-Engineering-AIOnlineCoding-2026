@@ -35,3 +35,19 @@ test("异常评价专用警示和证据定位保持完整用户原话", () => {
     act(() => { (root.querySelector(".settlement-refs button") as HTMLButtonElement).click(); });
     expect(root.querySelector(".replay-highlight [class='replay-user-text']")?.textContent || root.querySelector(".replay-highlight")?.textContent).toContain("请解释已有代码。");
 });
+
+test("新版评语按观察分点，证据直接跳转到原始轮次", () => {
+    const assessment: AssessmentData = { inputHash: "a", promptVersion: "v4", model: "GLM-5.3", report: {
+        mode: "normal", overview: "能判断需要什么帮助。", points: [{ dimension: "求助内容",
+            point: "问清已有代码的语义（u:1），能区分输入（原数组）。", turnRefs: [1], evidenceIds: ["u:1"], quote: "请解释已有代码。" }],
+        alertReason: "", alertDetail: "", turnRefs: [], evidenceIds: [], quote: "" } };
+    act(() => { ReactDOM.render(<ExaminerSettlement data={data} loadCall={jest.fn()} assessment={assessment}
+        model="GLM-5.3" onModelChange={jest.fn()} onAssess={jest.fn()} onSummarize={jest.fn()}/>, root); });
+    expect(root.querySelector(".settlement-points")!.textContent).toContain("求助内容");
+    expect(root.textContent).not.toMatch(/做得较好|存在不足/);
+    expect(root.querySelectorAll("blockquote")).toHaveLength(0);
+    expect(root.textContent).not.toContain("u:1");
+    expect(root.textContent).toContain("（原数组）");
+    act(() => { root.querySelector<HTMLButtonElement>(".settlement-refs button")!.click(); });
+    expect(root.querySelector(".settlement-nav [aria-current]")!.textContent).toBe("01");
+});

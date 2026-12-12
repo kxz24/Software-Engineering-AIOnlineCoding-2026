@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { useSelector } from "react-redux";
+import { Store } from "../../store";
 import { Link, useParams } from "react-router-dom";
 import { TeacherLayout } from "../../layouts/TeacherLayout";
 import { Icon } from "../../components/Icon";
@@ -229,6 +231,7 @@ function ProctorPicker() {
 
 /** 单场考试的考情面板 */
 function ProctorDashboard({ examId }: { examId: number }) {
+    const user = useSelector((s: Store) => s.user);
     const [exam, setExam] = useState<ExamDetail | null>(null);
     const [submissions, setSubmissions] = useState<ExamSubmissionEntry[]>([]);
     const [loading, setLoading] = useState(true);
@@ -460,7 +463,8 @@ function ProctorDashboard({ examId }: { examId: number }) {
                         </div>
 
                         <div className="alert-side">
-                            <AgentUsageCard examId={examId} candidates={exam.candidates}/>
+                            <AgentUsageCard examId={examId} candidates={exam.candidates}
+                                canReview={user?.role === "teacher" && user.username === exam.createdBy}/>
                             <div className="card">
                                 <div className="card-head">
                                     <div className="card-title">提交动态</div>

@@ -19,6 +19,16 @@ from demo_data import (FIXTURES, all_records, call_record, read_json, replay_dat
 LOCKS = {}
 
 
+def case_index():
+    index = read_json(FIXTURES / "index.json")
+    # 本地题包的原始记录保存在被 Git 忽略的目录，只读取明确登记的案例。
+    extra = ROOT / "tmp" / "agent-review" / "index.json"
+    if extra.is_file():
+        index["cases"].extend(c for c in read_json(extra)["cases"]
+                              if re.fullmatch(r"local-[a-z0-9_-]+", c["id"]))
+    return index
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT / "frontend/build"), **kwargs)
@@ -35,9 +45,11 @@ class Handler(SimpleHTTPRequestHandler):
     def case_folder(self, case_id):
         if not re.fullmatch(r"[a-z0-9_-]+", case_id):
             raise ValueError("无效案例")
-        allowed = {case["id"] for case in read_json(FIXTURES / "index.json")["cases"]}
+        allowed = {case["id"] for case in case_index()["cases"]}
         if case_id not in allowed:
             raise FileNotFoundError("案例不存在")
+        if case_id.startswith("local-"):
+            return ROOT / "tmp" / "agent-review" / case_id
         return FIXTURES / case_id
 
     def do_GET(self):
@@ -46,7 +58,7 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 parts = parsed.path.split("/")[2:]
                 if parts == ["index"]:
-                    return self.json_response(read_json(FIXTURES / "index.json"))
+                    return self.json_response(case_index())
                 folder = self.case_folder(parts[0])
                 if len(parts) == 2 and parts[1] == "assessment":
                     from agent.replay_summary import MODELS
@@ -69,7 +81,16 @@ class Handler(SimpleHTTPRequestHandler):
             except (ValueError, KeyError, FileNotFoundError) as exc:
                 return self.json_response({"message": str(exc) or "记录不存在"}, 404)
         if parsed.path.startswith("/demo/agent-review"):
-            self.path = "/index.html"
+            # 只有独立的本机演示服务注入标记，OJ 的常规构建不开放演示路由。
+            page = (ROOT / "frontend/build/index.html").read_bytes()
+            page = page.replace(b"<head>", b'<head><meta name="local-review-demo">', 1)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(page)))
+            self.end_headers()
+            self.wfile.write(page)
+            return
         return super().do_GET()
 
     def do_POST(self):

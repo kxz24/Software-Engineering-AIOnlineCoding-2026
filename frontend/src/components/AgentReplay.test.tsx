@@ -29,6 +29,25 @@ describe("考官三级回放", () => {
         expect(host.querySelector("[role=dialog]")).toBeNull();
     });
 
+    test("工程任务保留考生收到的答复，和模型概述分开", () => {
+        const jobResult = { status: "done", reply: "只检查了副本，未改动工程。", error: "" };
+        const turns = [{ ...data.turns[0], action: "solve", jobResult }];
+        act(() => { ReactDOM.render(<AgentReplay data={{...data, turns}} loadCall={jest.fn()}/>, host); });
+        expect(host.querySelector(".replay-original pre")!.textContent).toBe(jobResult.reply);
+        expect(host.querySelector(".replay-brief p")!.textContent).toBe(turns[0].brief);
+        expect(host.querySelector(".replay-turn header")!.textContent).toContain("实现并验证");
+    });
+
+    test("长消息默认保留完整原话并可展开阅读", () => {
+        const long = "很长的原始输入".repeat(100);
+        const turns = [{ ...data.turns[0], userText: long }];
+        act(() => { ReactDOM.render(<AgentReplay data={{...data, turns}} loadCall={jest.fn()}/>, host); });
+        expect(host.querySelector(".replay-limited")!.textContent).toBe(long);
+        act(() => { host.querySelector<HTMLButtonElement>(".replay-show-all")!.click(); });
+        expect(host.querySelector(".replay-limited")).toBeNull();
+        expect(host.querySelector(".replay-user pre")!.textContent).toBe(long);
+    });
+
     test("点击才读取完整载荷，关闭详情保留列表与概述展开状态", async () => {
         const original = "完整载荷".repeat(10000);
         const load = jest.fn().mockResolvedValue({ id: "1", kind: "answer", request: { messages: [{ content: original }] }, response: {} });

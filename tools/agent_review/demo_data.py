@@ -54,10 +54,15 @@ def assessment_source(folder):
 
 
 def assessment_data(folder, model):
+    from agent.assessment import PROMPT_VERSION
     from agent.replay_summary import MODELS
     source = assessment_source(folder)
     path = Path(folder) / f"assessment-{model}.json"
     content = read_json(path) if path.exists() else None
-    if content and content["inputHash"] != source["inputHash"]:
+    # Demo 保留同批 DeepSeek、GLM 原稿；Qwen 使用新一轮按角色分组的复测结果。
+    versions = {PROMPT_VERSION}
+    if "problemType" not in source["session"]:
+        versions.add("assessment-v9.2" if model.lower().startswith("qwen") else "assessment-v9")
+    if content and (content["inputHash"] != source["inputHash"] or content.get("promptVersion") not in versions):
         content = None
     return {"assessment": content, "inputHash": source["inputHash"], "models": MODELS}
