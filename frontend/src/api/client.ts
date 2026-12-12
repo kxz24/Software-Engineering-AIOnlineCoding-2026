@@ -374,6 +374,8 @@ export interface ProblemSummary {
     sampleCount: number;
     hiddenCount: number;
     hasProjectBundle?: boolean;
+    locked?: boolean;
+    managedEnvironment?: boolean;
     updated: string;
     preparationStatus?: "pending" | "preparing" | "ready" | "failed" | null;
     preparationMessage?: string;
@@ -415,17 +417,7 @@ export function fetchProblem(problemId: number): Promise<ProblemDetail> {
     return request(Urls.problemDetail(problemId));
 }
 
-type ProjectUploads = Partial<Record<"starterArchive" | "workspaceTemplate" | "publicScript" | "hiddenScript", File>>;
-
-function problemBody(payload: unknown, files?: ProjectUploads): unknown {
-    if (!files) return payload;
-    const form = new FormData();
-    form.append("payload", JSON.stringify(payload));
-    Object.entries(files).forEach(([key, file]) => { if (file) form.append(key, file); });
-    return form;
-}
-
-/** 上传工程题包；题目说明与初始文件由 ZIP 内 project.json/public/ 提供。 */
+/** 上传含题面、运行配置和评分文件的工程题 ZIP。 */
 export async function importProject(file: File): Promise<ProblemDetail> {
     const body = new FormData();
     body.append("file", file);
@@ -463,8 +455,8 @@ export function createProblem(payload: {
     outputLimitKb?: number;
     practiceEnabled?: boolean;
     samples: SamplePayload[];
-}, files?: ProjectUploads): Promise<ProblemDetail> {
-    return request(Urls.problems, { method: "POST", body: problemBody(payload, files) });
+}): Promise<ProblemDetail> {
+    return request(Urls.problems, { method: "POST", body: payload });
 }
 
 /** 编辑题目；samples 缺省表示不改用例 */
@@ -485,9 +477,8 @@ export function updateProblem(
         practiceEnabled?: boolean;
         samples?: SamplePayload[];
     },
-    files?: ProjectUploads
 ): Promise<ProblemDetail> {
-    return request(Urls.problemDetail(problemId), { method: "PATCH", body: problemBody(payload, files) });
+    return request(Urls.problemDetail(problemId), { method: "PATCH", body: payload });
 }
 
 /** 删除题目（级联删除用例） */
@@ -875,4 +866,49 @@ async function downloadFile(url: string, filename: string): Promise<void> {
     link.download = filename;
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(href), 1000);
+}
+
+/** 批量解析用例文件（CSV / TSV / JSON）；默认导入为隐藏用例 */
+export interface SampleImportDuplicate {
+    index: number;
+    name: string;
+    reason: "file" | "existing";
+    duplicateOf: string;
+}
+
+export async function importProblemSamples(file: File, problemId?: number | null): Promise<{
+    samples: SamplePayload[];
+    count: number;
+    format: string;
+    duplicates: SampleImportDuplicate[];
+    duplicateCount: number;
+    uniqueCount: number;
+}> {
+    const form = new FormData();
+    form.append("file", file);
+    if (problemId != null) {
+        form.append("problemId", String(problemId));
+    }
+    let response: Response;
+    try {
+        response = await fetch(Urls.problemSampleImport, {
+            method: "POST",
+            headers: { "Authorization": getToken() || "" },
+            body: form,
+        });
+    } catch (e) {
+        throw new ApiError(NetworkErrorMessage, 0);
+    }
+    const json = await readJson(response);
+    if (!response.ok) {
+        throw new ApiError(json.message || "用例文件导入失败。", response.status);
+    }
+    return json as {
+        samples: SamplePayload[];
+        count: number;
+        format: string;
+        duplicates: SampleImportDuplicate[];
+        duplicateCount: number;
+        uniqueCount: number;
+    };
 }

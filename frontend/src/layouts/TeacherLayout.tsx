@@ -42,7 +42,8 @@ export function TeacherLayout({ breadcrumb, children }: Props) {
                 </div>
                 <div className="side-nav">
                     <div className="side-label">工作台</div>
-                    <NavLink to={Routes.examManage} className="side-link" activeClassName="active">
+                    <NavLink isActive={(match, location) => !!match && ![Routes.problemBank, Routes.proctorHome, Routes.accounts].includes(location.pathname)}
+                             to={Routes.examManage} className="side-link" activeClassName="active">
                         <Icon name="file-text" size={16}/>考试管理
                     </NavLink>
                     <NavLink to={Routes.problemBank} className="side-link" activeClassName="active">

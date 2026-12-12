@@ -4,6 +4,7 @@
  * 部署后由 Nginx 把 /api/v1 转发到后端容器。
  */
 export const Urls = {
+    problemSampleImport: "/api/v1/problems/samples/import", // POST multipart 批量用例
     register: "/api/v1/register", // POST
     login: "/api/v1/login", // PATCH
     logout: "/api/v1/logout", // PATCH
