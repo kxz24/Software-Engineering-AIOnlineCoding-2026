@@ -1,11 +1,13 @@
 """完整调用捕获、考官权限、轻量列表及概述失效的回归。"""
+import json
+
 from django.test import SimpleTestCase, override_settings
 
 from .invocation_recording import capture_provider, recording_turn
 from .models import AgentInvocation, AgentMessage, AgentReplaySummary
 from .providers import MockProvider
-from .replay import build_replay, digest, replay_for_session, session_metrics, fallback_call_summary
-from .replay_summary import ReplaySummaryError, checked_rows, checked_text
+from .replay import build_replay, compact_call, digest, replay_for_session, session_metrics, fallback_call_summary
+from .replay_summary import PROMPT_VERSION, ReplaySummaryError, checked_rows, checked_text, generate_replay_summary, turn_batches
 from .tests import AgentBaseTestCase
 
 
@@ -57,6 +59,74 @@ class ReplayMappingTests(SimpleTestCase):
         self.assertEqual({issue['code'] for issue in replay['issues']}, {'unmapped_call', 'stale_summary'})
         self.assertEqual(replay['turns'][0]['summaryStatus'], 'pending')
 
+    def test_long_reply_preview_preserves_initial_claim_and_conclusion(self):
+        raw = {"id": 1, "response": {"events": [{"type": "delta", "text": "开头" + "中" * 4000 + "结论"}]}}
+        text = compact_call(raw)["text"]
+        self.assertTrue(text.startswith("开头") and text.endswith("结论"))
+        self.assertIn("中间内容省略", text)
+        self.assertLessEqual(len(text), 3000)
+
+    def test_later_questions_are_not_in_edit_or_run_batch(self):
+        steps = [{"action": action, "writeRequests": []} for action in ("answer", "edit", "answer", "run", "answer")]
+        self.assertEqual([len(batch) for batch in turn_batches(steps)], [1, 1, 1, 1, 1])
+
+    def test_engineering_summary_sees_receipts_and_expands_only_details(self):
+        from .replay import engineering_case
+        from .replay_summary import PROJECT_TURN_PROMPT, turn_inputs
+        replay = build_replay([{"id": 1, "content": "检查公开测试", "action": "run",
+                                "jobResult": {"status": "done", "reply": "还有失败"}}], [],
+                              session={"problemType": "engineering"})
+        class Provider:
+            def stream(self, messages, tools, max_tokens):
+                yield {"type": "delta", "text": json.dumps({"turns": [
+                    {"id": "1", "brief": "简" * 80, "expanded": "详" * 700}]})}
+
+        result, attempts = generate_replay_summary(replay, [], provider=Provider())
+        self.assertEqual(len(result["turns"][0]["expanded"]), 700)
+        self.assertEqual(attempts[0]["messages"][0]["content"], PROJECT_TURN_PROMPT)
+        replay["turns"][0]["calls"] = [{"id": "2", "kind": "tool"}]
+        row = turn_inputs(replay, {"2": "运行公开测试"}, {"2": {"output": "1 failed", "returncode": 1}})[0]
+        self.assertEqual(row["receipts"][0]["returncode"], 1)
+        self.assertEqual(row["jobResult"]["reply"], "还有失败")
+        self.assertTrue(engineering_case({"turns": [{"calls": [{"kind": "harness"}]}]}))
+        self.assertFalse(engineering_case({"session": {"problemType": "algorithm"}}))
+
+    def test_turn_limits_and_batch_order(self):
+        replay = build_replay([{"id": n, "content": "检查当前实现"} for n in range(1, 7)], [])
+
+        class Provider:
+            sizes = []
+
+            def stream(self, messages, tools, max_tokens):
+                turns = json.loads(messages[1]["content"])["turns"]
+                self.sizes.append(len(turns))
+                rows = [{"id": turn["id"], "brief": "简" * 80, "expanded": "详" * 500}
+                        for turn in reversed(turns)]
+                yield {"type": "delta", "text": json.dumps({"turns": rows})}
+
+        provider = Provider()
+        result, attempts = generate_replay_summary(replay, [], provider=provider)
+        self.assertEqual(provider.sizes, [4, 2])
+        self.assertEqual([row["id"] for row in result["turns"]], [str(n) for n in range(1, 7)])
+        self.assertEqual(len(attempts), 2)
+
+    def test_turn_repair_only_requests_overflowing_fields(self):
+        replay = build_replay([{"id": 1, "content": "核对当前实现"}], [])
+
+        class Provider:
+            def stream(self, messages, tools, max_tokens):
+                inputs = json.loads(messages[1]["content"])
+                if "turns" in inputs:
+                    data = {"turns": [{"id": "1", "brief": "简" * 81, "expanded": "详" * 501}]}
+                else:
+                    data = {"rewrites": [{"id": row["id"], "text": "改" * 70} for row in inputs["rewrites"]]}
+                yield {"type": "delta", "text": json.dumps(data)}
+
+        result, attempts = generate_replay_summary(replay, [], provider=Provider())
+        self.assertEqual(len(attempts), 2)
+        for field in ("brief", "expanded"):
+            self.assertEqual(result["turns"][0][field], "改" * 70)
+
     def test_summary_validator_rejects_omitted_call_and_defensive_writing(self):
         with self.assertRaises(ReplaySummaryError):
             checked_rows({'calls': [{'id': 'a', 'summary': '读取并核对当前工程配置文件'}]},
@@ -71,6 +141,33 @@ class ReplayStorageTests(AgentBaseTestCase):
         self.session = self.create_session()
         self.user_message = AgentMessage.objects.create(session=self.session, seq=1,
             role='user', content='解释当前程序')
+
+    def test_review_index_counts_denials(self):
+        from .models import AgentTurnRequest
+        AgentTurnRequest.objects.create(session=self.session, request={"content": "整题代做"}, status=403)
+        self.create_session(self.create_exam("open"))
+        self.auth(self.teacher_token)
+        result = self.client.get(f"/api/v1/exams/{self.exam.pk}/agent/reviews")
+        self.assertIn("no-store", result["Cache-Control"])
+        self.assertEqual(result.json()["sessions"], [{
+            "sessionId": self.session.pk, "student": self.student.username, "nickname": self.student.nickname,
+            "problem": self.problem.title, "level": self.session.get_level_display(), "rounds": 2,
+        }])
+
+    def test_settlement_requires_teacher_role_and_exam_ownership(self):
+        base = f"/api/v1/agent/sessions/{self.session.pk}"
+        reads = [f"/api/v1/exams/{self.exam.pk}/agent/reviews", base + "/replay",
+                 base + "/assessment", base + "/replay/calls/1"]
+        for role in ("student", "teacher", "admin"):
+            self.student.role = role
+            self.student.save(update_fields=["role"])
+            self.auth(self.student_token)
+            for path in reads:
+                with self.subTest(role=role, path=path):
+                    self.assertEqual(self.client.get(path).status_code, 403)
+            for path in (base + "/assessment", base + "/replay/summaries"):
+                with self.subTest(role=role, path=path):
+                    self.assertEqual(self.client.post(path, {}, format="json").status_code, 403)
 
     def test_complete_output_and_request_are_recorded_without_credentials(self):
         body = '完整输出' * 10000
@@ -157,7 +254,10 @@ class ReplayStorageTests(AgentBaseTestCase):
             'id': str(self.user_message.pk), 'brief': '读取当前文件并解释程序已有行为',
             'expanded': '详细概述', 'calls': []}]}
         AgentReplaySummary.objects.create(session=self.session, input_hash=replay['inputHash'],
-            prompt_version='test', model='test', content=content)
+            prompt_version='replay-v1', model='test', content=content)
+        self.assertEqual(replay_for_session(self.session)['turns'][0]['summaryStatus'], 'pending')
+        AgentReplaySummary.objects.create(session=self.session, input_hash=replay['inputHash'],
+            prompt_version=PROMPT_VERSION, model='test', content=content)
         self.assertEqual(replay_for_session(self.session)['turns'][0]['summaryStatus'], 'ready')
         AgentMessage.objects.create(session=self.session, seq=2, role='user', content='再解释一步')
         updated = replay_for_session(self.session)

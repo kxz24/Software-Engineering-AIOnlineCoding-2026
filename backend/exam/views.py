@@ -164,7 +164,11 @@ class ExamListView(APIView):
     def get(self, request, *args, **kwargs):
         exams = controllers.list_exams(status=request.query_params.get("status") or None)
         return Response(
-            {"exams": [controllers.exam_summary(exam) for exam in exams]},
+            {"exams": [
+                {**controllers.exam_summary(exam),
+                 "canReview": request.user.role == User.ROLE_TEACHER and exam.created_by_id == request.user.pk}
+                for exam in exams
+            ]},
             status=status.HTTP_200_OK,
         )
 

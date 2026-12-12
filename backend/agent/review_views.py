@@ -1,25 +1,60 @@
-"""考官回放接口：只允许本考试创建者及管理员访问完整模型载荷。"""
-from django.db.models import Q
+"""考官回放接口：仅允许创建考试的教师查看结算和完整模型载荷。"""
+from django.db.models import Count, Q
+from django.utils.decorators import method_decorator
+from django.views.decorators.cache import never_cache
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from exam.models import Exam
+from user.models import User
 from utils.jwt import login_required
+from .models import AgentTurnRequest
 from .models import AgentAssessment, AgentInvocation, AgentReplaySummary, AgentSession
 from .replay import replay_for_session, session_records
 from .replay_summary import MODELS, PROMPT_VERSION, ReplaySummaryError, generate_replay_summary
 from .assessment import PROMPT_VERSION as ASSESSMENT_VERSION, generate_assessment, session_assessment_input
 
 
+def teacher_exams(user):
+    if user.role != User.ROLE_TEACHER:
+        return Exam.objects.none()
+    return Exam.objects.filter(created_by=user)
+
+
 def examiner_session(session_id, user):
-    if user.role not in ("teacher", "admin"):
-        return None
-    queryset = AgentSession.objects.select_related("exam", "student", "problem").filter(pk=session_id)
-    if user.role != "admin":
-        queryset = queryset.filter(exam__created_by=user)
-    return queryset.first()
+    return (AgentSession.objects.select_related("exam", "student", "problem")
+            .filter(pk=session_id, exam__in=teacher_exams(user)).first())
 
 
-class ReplayView(APIView):
+@method_decorator(never_cache, name="dispatch")
+class ReviewView(APIView):
+    """切换账号后浏览器与代理不能复用结算数据。"""
+
+
+class ReviewIndexView(ReviewView):
+    @login_required
+    def get(self, request, exam_id):
+        exam = teacher_exams(request.user).filter(pk=exam_id).first()
+        if exam is None:
+            return Response({"message": "没有该考试的结算权限"}, status=403)
+        # 系统直接拒绝的请求没有聊天消息。单独聚合，避免与消息表联查放大计数。
+        denied = dict(AgentTurnRequest.objects.filter(
+            session__exam=exam, user_message__isnull=True, request__content__isnull=False
+        ).exclude(status=0).values_list("session_id").annotate(total=Count("pk")))
+        sessions = (exam.agent_sessions.select_related("student", "problem")
+                    .annotate(rounds=Count("messages", filter=Q(messages__role="user")))
+                    .order_by("student__username", "problem_id"))
+        rows = []
+        for session in sessions:
+            rounds = session.rounds + denied.get(session.pk, 0)
+            if rounds:
+                rows.append({"sessionId": session.pk, "student": session.student.username,
+                             "nickname": session.student.nickname, "problem": session.problem.title,
+                             "level": session.get_level_display(), "rounds": rounds})
+        return Response({"title": exam.title, "sessions": rows})
+
+
+class ReplayView(ReviewView):
     @login_required
     def get(self, request, session_id):
         session = examiner_session(session_id, request.user)
@@ -28,7 +63,7 @@ class ReplayView(APIView):
         return Response(replay_for_session(session))
 
 
-class AssessmentView(APIView):
+class AssessmentView(ReviewView):
     @login_required
     def get(self, request, session_id):
         session = examiner_session(session_id, request.user)
@@ -65,7 +100,7 @@ class AssessmentView(APIView):
         return Response({"assessment": content, "inputHash": source["inputHash"], "models": MODELS})
 
 
-class ReplayCallView(APIView):
+class ReplayCallView(ReviewView):
     @login_required
     def get(self, request, session_id, call_id):
         session = examiner_session(session_id, request.user)
@@ -101,7 +136,7 @@ class ReplayCallView(APIView):
                              "response": row.response, "error": row.error} for row in receipts]})
 
 
-class ReplaySummaryView(APIView):
+class ReplaySummaryView(ReviewView):
     @login_required
     def post(self, request, session_id):
         session = examiner_session(session_id, request.user)
