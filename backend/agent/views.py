@@ -457,6 +457,7 @@ class AgentWorkspaceView(APIView):
                         status=status.HTTP_200_OK)
 
     @login_required
+    @transaction.atomic
     def put(self, request, *args, **kwargs):
         content = request.data or {}
         exam = _load_exam(content.get("examId"))
@@ -475,6 +476,7 @@ class AgentWorkspaceView(APIView):
             exam=exam, student=request.user, problem=problem, path=path,
             defaults={"content": "", "revision": 1},
         )
+        file = WorkspaceFile.objects.select_for_update().get(pk=file.pk)
         expected = content.get("expectedRevision")
         if expected is not None:
             try:
@@ -487,9 +489,15 @@ class AgentWorkspaceView(APIView):
                     {"message": f"文件已被修改（当前版本 {file.revision}），请刷新后重试"},
                     status=status.HTTP_409_CONFLICT,
                 )
+        before_text, before_revision = file.content, file.revision
         file.content = str(content.get("content") or "")
         file.revision += 1
         file.save(update_fields=["content", "revision", "updated_at"])
+        if file.content != before_text:
+            from .models import UserWorkspaceEdit
+            UserWorkspaceEdit.objects.create(exam=exam, student=request.user, problem=problem,
+                path=path, before_text=before_text, after_text=file.content,
+                revision_before=before_revision, revision_after=file.revision)
         return Response(_file_payload(file), status=status.HTTP_200_OK)
 
 

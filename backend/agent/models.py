@@ -207,8 +207,28 @@ class AgentReplaySummary(models.Model):
     created = models.DateTimeField(auto_now_add=True)
 
 
+class AgentAssessment(models.Model):
+    session = models.ForeignKey(AgentSession, on_delete=models.CASCADE, related_name="assessments")
+    input_hash = models.CharField(max_length=64)
+    prompt_version = models.CharField(max_length=32)
+    model = models.CharField(max_length=80)
+    content = models.JSONField(default=dict)
+    attempts = models.JSONField(default=list)
+    created = models.DateTimeField(auto_now_add=True)
 
 
+class UserWorkspaceEdit(models.Model):
+    """前端保存的版本差异；与 AI 的 CodeChange 分开记录。"""
+
+    exam = models.ForeignKey("exam.Exam", on_delete=models.CASCADE)
+    student = models.ForeignKey("user.User", on_delete=models.CASCADE)
+    problem = models.ForeignKey("problem.Problem", on_delete=models.CASCADE)
+    path = models.CharField(max_length=128)
+    before_text = models.TextField(blank=True, default="")
+    after_text = models.TextField(blank=True, default="")
+    revision_before = models.PositiveIntegerField()
+    revision_after = models.PositiveIntegerField()
+    created = models.DateTimeField(auto_now_add=True)
 
 
 class WorkspaceFile(models.Model):
