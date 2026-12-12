@@ -1,2 +1,0 @@
-# 无头浏览器验收的额外依赖；应用依赖沿用 backend/requirements.txt。
-playwright==1.66.0

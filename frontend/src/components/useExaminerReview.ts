@@ -48,8 +48,15 @@ export function useExaminerReview(transport: ReviewTransport) {
         const current = epoch.current; setSummarizing(true); setError("");
         transport.summarize(data?.summaryModel || "GLM-5.3").then(result => { if (current === epoch.current) {
             setData(result); setRevision(value => value + 1);
-        } }).catch(reason => { if (current === epoch.current) setError(reason.message); })
-            .finally(() => { if (current === epoch.current) setSummarizing(false); });
+        } }).catch(async reason => {
+            if (current !== epoch.current) return;
+            setError(reason.message);
+            // 修改概述独立缓存。即使对话概述失败，也显示已经生成的部分。
+            if (data?.edits?.some(edit => !edit.brief)) {
+                const partial = await transport.replay().catch(() => null);
+                if (current === epoch.current && partial) setData(partial);
+            }
+        }).finally(() => { if (current === epoch.current) setSummarizing(false); });
     };
     const onRefresh = () => { setError(""); setRevision(value => value + 1); };
     return { data, error, assessment, codeScore, onRefresh, model, onModelChange, onAssess, onSummarize,

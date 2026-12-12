@@ -17,6 +17,30 @@ describe("考官三级回放", () => {
     beforeEach(() => { host = document.createElement("div"); document.body.appendChild(host); });
     afterEach(() => { act(() => { ReactDOM.unmountComponentAtNode(host); }); host.remove(); });
 
+    test("多文件合并成一张修改卡片，保留消息轮次和末轮后的修改", () => {
+        const edits = [
+            { id: "1", afterTurn: 1, brief: "新增边界判断。", changes: [
+                { path: "a.py", diff: "+<script>test</script>" }, { path: "b.py", diff: "-old" },
+            ] },
+            { id: "2", afterTurn: 2, brief: "", changes: [{ path: "a.py", diff: "+new", matchesReply: true }] },
+        ];
+        act(() => { ReactDOM.render(<AgentReplay data={{ ...data, edits, summaryVersion: "v7" }}
+            loadCall={jest.fn()} onGenerate={jest.fn()}/>, host); });
+        const events = host.querySelectorAll(".replay-turn,.replay-edit");
+        expect(events).toHaveLength(4);
+        expect(events[0].textContent).toContain("第 1 轮");
+        expect(events[1].textContent).toContain("用户修改代码");
+        expect(events[1].textContent).toContain("新增边界判断。");
+        expect(events[1].textContent).toContain("2 个文件");
+        expect(events[1].querySelector("details")!.open).toBe(false);
+        expect(events[1].querySelector("script")).toBeNull();
+        expect(events[2].textContent).toContain("第 2 轮");
+        expect(events[3].textContent).toContain("末轮之后");
+        expect(events[3].textContent).toContain("与此前 AI 答复中的代码块一致");
+        expect(host.querySelector(".replay-toolbar")!.textContent).toContain("2 轮用户消息");
+        expect(host.querySelector(".replay-toolbar button")!.textContent).toContain("补充修改概述");
+    });
+
     test("完整原话保持文本，两个轮次可独立展开", () => {
         act(() => { ReactDOM.render(<AgentReplay data={data} loadCall={jest.fn()}/>, host); });
         const originals = host.querySelectorAll(".replay-user pre");

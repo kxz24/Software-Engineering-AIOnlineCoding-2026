@@ -1,4 +1,4 @@
-"""将指定实验的真实生成结果接到同一份冻结 Demo 输入，不把失败结果当评价。"""
+"""将指定实验的真实生成结果接到同一份冻结回放输入，不把失败结果当评价。"""
 import argparse
 import json
 import os
@@ -11,7 +11,7 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "app.settings")
 import django
 django.setup()
 from agent.replay import build_replay, compact_call, digest
-from demo_data import FIXTURES, read_json
+from fixture_data import FIXTURES, read_json
 from import_trace import export
 
 

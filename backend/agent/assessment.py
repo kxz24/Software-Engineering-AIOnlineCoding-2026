@@ -19,6 +19,7 @@ VOICE = """
 “并非…而是…”或“这说明”。零次和全部照实写。不要把正常试错、最后一轮之后没有记录的事情当成缺点。
 """
 TIMELINE_GUIDE = "timeline 每一项先是 candidate 考生原话，再是同一轮 AI 的工作与工具返回。changes 是考生保存的内容。"
+EDIT_GUIDE = "afterTurn 表示在该轮交互后保存。matchesReply 表示该版本与此前 AI 答复中的代码一致，区分保存与独立编写。"
 ACTOR_GUIDE = """先读 candidateEvidence。user 是考生说的话，workspace_save 是他保存的内容。考生转贴的旧答复仍归 AI。
 assistantEvidence 里 answer 和 harness 的解释、选择、排错归 AI，tool 是实际执行记录。
 按考生明确委托的任务范围决定是否属于整题外包。即使没有直接写代码，也要承认考生本人提供的技术决策。"""
@@ -185,9 +186,15 @@ def session_assessment_input(session):
     replay = replay_for_session(session)
     _, records, _ = session_records(session, include_payload=False)
     edits = []
+    intervals = {pk: event for event in replay.get("edits", []) for pk in event["saveIds"]}
     # 以考试、考生和题目为边界；时间戳保留供考官核对，不猜测没有聊天的编辑属于哪一轮。
     for edit in UserWorkspaceEdit.objects.filter(exam=session.exam, student=session.student, problem=session.problem).order_by("id"):
         changes = {}
+        if edit.pk in intervals:
+            interval = intervals[edit.pk]
+            changes["afterTurn"] = interval["afterTurn"]
+            if edit.pk in interval["replySaveIds"]:
+                changes["matchesReply"] = True
         if engineering_case(replay):
             diff = "\n".join(unified_diff(edit.before_text.splitlines(), edit.after_text.splitlines(), n=2, lineterm=""))
             changes["diff"] = diff if len(diff) <= 3200 else diff[:1600] + "\n…[节选]…\n" + diff[-1500:]
@@ -292,7 +299,7 @@ def assessment_material(source):
                    if key not in ("summary", "turn", "usage") and val not in (None, "", [], {})}
         if actor == "workspace_save":
             if compact.get("diff"):
-                compact = {k: v for k, v in compact.items() if k in ("id", "actor", "path", "diff", "revisionAfter")}
+                compact = {k: v for k, v in compact.items() if k in ("id", "actor", "path", "diff", "revisionAfter", "afterTurn", "matchesReply")}
             changes.append(compact)
             continue
         slot = timeline.get(record.get("turn"))
@@ -325,6 +332,8 @@ def initial_assessment(source, model):
     """仅改变初审材料的排序方式。复读始终使用逐轮记录。"""
     material = assessment_material(source)
     task = PROJECT_PROMPT if engineering_case(source) else ASSESSMENT_PROMPT
+    if any("afterTurn" in item for item in material["changes"]):
+        task += EDIT_GUIDE
     if "officialCodeScore" in material:
         task += SCORE_GUIDE
     if not model.lower().startswith("qwen"):
@@ -406,13 +415,15 @@ def generate_assessment(source, model=MODELS[0], provider=None):
                 raise ReplaySummaryError("证据必须为列表")
             candidates = [indexed[identity] for identity in ids if isinstance(identity, str) and identity in indexed]
             candidate = next((item for item in candidates if item.get("actor") == "user"), candidates[0] if candidates else {})
-            row["quote"] = next((candidate[key][:120] for key in ("text", "output", "command", "afterExcerpt", "summary")
+            row["quote"] = next((candidate[key][:120] for key in ("text", "output", "command", "afterExcerpt", "beforeExcerpt", "summary")
                 if isinstance(candidate.get(key), str) and candidate[key]), "")
         return value
 
     prompt, initial = initial_assessment(source, model)
     editor = PROJECT_EDITOR_PROMPT if engineering_case(source) else EDITOR_PROMPT
     guide = SCORE_GUIDE if score_context(source) else ""
+    if any("afterTurn" in item for item in source["evidence"]):
+        editor += EDIT_GUIDE
     editor += guide
     report = generate_json(provider, prompt, initial,
         lambda value: validate_assessment(bind_quotes(value), source, check_length=False), attempts, max_tokens=16000)

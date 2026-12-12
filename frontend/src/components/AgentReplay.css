@@ -5,6 +5,25 @@
 .agent-replay button, .replay-drawer button { border: 1px solid #ccd5df; border-radius: 5px; background: #fff; padding: 7px 12px; cursor: pointer; color: #243244; }
 .agent-replay button:focus-visible, .agent-replay summary:focus-visible, .replay-drawer button:focus-visible { outline: 2px solid #2764a4; outline-offset: 3px; }
 .agent-replay button:disabled { cursor: wait; opacity: .6; }
+.replay-edit {
+    margin: 6px 0 20px;
+    padding: 14px 16px;
+    background: #f2f8f7;
+    border-left: 3px solid #398775;
+    border-radius: 5px;
+    overflow-wrap: anywhere;
+}
+.replay-edit header { display: flex; align-items: center; gap: 5px 12px; flex-wrap: wrap; font-size: 12px; color: #526d69; }
+.replay-edit strong { color: #196557; font-size: 14px; }
+.replay-edit header span:last-child { margin-left: auto; }
+.replay-edit p { margin: 6px 0; font-size: 15px; line-height: 1.8; }
+.replay-edit details summary { color: #28695f; padding-bottom: 0; }
+.replay-edit section { margin-top: 10px; font-size: 13px; }
+.replay-edit section div span { display: block; color: #526d69; }
+.replay-edit pre { margin: 5px 0; padding: 10px; max-height: 320px; overflow: auto; background: white;
+    border: 1px solid #d6e7e3; border-radius: 5px; font: 13px/1.7 Consolas, monospace; }
+.replay-edit .edit-added { color: #106641; background: #e0f6e7; }
+.replay-edit .edit-removed { color: #9c332b; background: #feebe9; }
 .replay-turn {
     padding: 22px 0 14px;
     border-top: 1px solid #e1e8ec;

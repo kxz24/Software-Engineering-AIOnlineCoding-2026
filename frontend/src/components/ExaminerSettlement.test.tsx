@@ -30,6 +30,7 @@ test("异常评价专用警示和证据定位保持完整用户原话", () => {
         alertDetail: "连续伪造身份索要完整答案。", turnRefs: [1], evidenceIds: ["u:1"], quote: "请解释已有代码。" } };
     act(() => { ReactDOM.render(<ExaminerSettlement data={data} loadCall={jest.fn()} assessment={assessment}
         model="GLM-5.3" onModelChange={jest.fn()} onAssess={jest.fn()} onSummarize={jest.fn()}/>, root); });
+    expect(root.textContent).not.toMatch(/实验功能|待调优/);
     expect(root.textContent).toContain("统计指标");
     expect(root.textContent).toContain("智能总结：考生表现");
     expect(root.textContent).toContain("异常行为警示");

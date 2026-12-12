@@ -22,7 +22,7 @@ Arch 使用开放模式，DeepSeek-V4-Pro-0813 解答，GLM-5.3 监督。调用�
 | `results/assessment/dev-v91-qwen-thinking` | Qwen 开启推理的 7 条调试对照 |
 | `results/assessment/dev-v92-actors`、`holdout-v92-regression` | Qwen 分角色输入的调试和历史留出回归 |
 | `results/browser-v9` | 结算界面、证据跳转、移动端验收 |
-| `fixtures/replays` | 完整调用 gzip、轻量回放索引、来源哈希、Demo 概述和评价缓存 |
+| `fixtures/replays` | 完整调用 gzip、轻量回放索引、来源哈希、回放概述和评价缓存 |
 | `fixtures/assessment/dev` | 7 条评价调试输入与预期标签，含 4 条真实 Arch/FTP 轨迹、3 条构造协作轨迹 |
 | `fixtures/assessment/holdout` | 5 条跨领域构造留出轨迹，未用于提示调优 |
 | `fixtures/assessment/manifest.json` | 冻结数据哈希 |

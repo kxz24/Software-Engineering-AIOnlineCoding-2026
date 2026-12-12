@@ -94,7 +94,7 @@ export function ExaminerSettlement({ data, loadCall, assessment, codeScore, onRe
     React.useEffect(() => { setSelectedTurn(undefined); }, [data.session.id]);
     return <div className="examiner-settlement" ref={top}>
         <header className="settlement-heading">
-            <div><h1>考生结算</h1><span className="settlement-prompt-status">实验功能 · 提示词待调优</span></div>
+            <div><h1>考生结算</h1></div>
             <p><strong>{data.session.student || "考生"}</strong><span>{data.session.problemTitle || "工程题"}</span>
                 {level && <span>{({ none: "无 AI", advise: "AI 建议", edit: "AI 协作" } as Record<string, string>)[level] || level}</span>}</p>
         </header>

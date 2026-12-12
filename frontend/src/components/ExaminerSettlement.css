@@ -1,19 +1,4 @@
-.examiner-demo {
-    background: #f4f6f8;
-    min-height: 100vh;
-    padding: 24px max(16px, (100% - 1160px) / 2) 64px;
-    box-sizing: border-box;
-}
-.demo-case {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 12px;
-    color: #627084;
-    font-size: 13px;
-    margin: 0 0 22px;
-}
-.demo-case select, .settlement-controls select {
+.settlement-controls select {
     max-width: 100%;
     background: white;
     border: 1px solid #d7dfe7;
@@ -55,7 +40,7 @@
 .settlement-heading p { color: var(--muted); font-size: 14px; }
 .settlement-heading strong { color: var(--ink); }
 .settlement-heading p span { border-left: 1px solid #cfd8df; padding-left: 12px; line-height: 1.2; }
-.settlement-prompt-status { color: #865416; background: #fff2d9; border-radius: 4px; padding: 2px 8px; font-size: 12px; }
+
 .settlement-score {
     display: flex;
     align-items: center;

@@ -6,6 +6,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .assessment import PROMPT_VERSION as ASSESSMENT_VERSION, generate_assessment, session_assessment_input
+from .edit_replay import EDIT_VERSION, generate_edit_summaries
 from .models import AgentAssessment, AgentReplaySummary, AgentSession, ReviewJob
 from .replay import replay_for_session, session_records
 from .replay_summary import PROMPT_VERSION, ReplaySummaryError, generate_replay_summary
@@ -39,6 +40,18 @@ def enqueue(session, kind, model):
     return job
 
 
+def _save_edit_summaries(session, source, model):
+    """与对话概述分开缓存，补录修改不需要重跑整段对话。"""
+    fields = dict(session=session, input_hash=source["editHash"], model=model, prompt_version=EDIT_VERSION)
+    try:
+        content, attempts = generate_edit_summaries(source["edits"], model, session.problem.title)
+    except ReplaySummaryError as exc:
+        AgentReplaySummary.objects.create(**fields, attempts=exc.attempts)
+        return False
+    AgentReplaySummary.objects.create(**fields, content=content, attempts=attempts)
+    return True
+
+
 def execute(job_id):
     jobs = ReviewJob.objects.filter(pk=job_id)
     if not jobs.filter(status="queued").update(status="running"):
@@ -54,6 +67,16 @@ def execute(job_id):
         assessment = job.kind == "assessment"
         source_for = session_assessment_input if assessment else replay_for_session
         source = source_for(session)
+        if not assessment and any(not edit["brief"] for edit in source.get("edits", [])):
+            if not _save_edit_summaries(session, source, job.model):
+                active.update(status="failed", error="代码修改概述生成失败，请重试。")
+                return
+            if source.get("summaryVersion"):
+                if replay_for_session(session).get("editHash") != source["editHash"]:
+                    active.update(status="failed", error="代码已更新，请刷新后重新生成。")
+                else:
+                    active.update(status="done")
+                return
         results = AgentAssessment if assessment else AgentReplaySummary
         fields = dict(session=session, input_hash=source["inputHash"], model=job.model,
                       prompt_version=ASSESSMENT_VERSION if assessment else PROMPT_VERSION)
@@ -67,7 +90,8 @@ def execute(job_id):
             results.objects.create(**fields, attempts=exc.attempts)
             active.update(status="failed", error="生成或校验失败，请检查模型配置后重试。")
             return
-        if source_for(session)["inputHash"] != source["inputHash"]:
+        current = source_for(session)
+        if (current["inputHash"] != source["inputHash"] or current.get("editHash") != source.get("editHash")):
             active.update(status="failed", error="会话已更新，请刷新后重新生成。")
             return
         with transaction.atomic():

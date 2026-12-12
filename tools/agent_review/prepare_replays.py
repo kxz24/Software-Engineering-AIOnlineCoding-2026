@@ -1,4 +1,4 @@
-"""导入真实冻结轨迹，并用配置的真实模型生成 Demo 概述。"""
+"""导入真实冻结轨迹，并用配置的真实模型生成回放概述。"""
 import argparse
 import json
 import os
@@ -34,7 +34,7 @@ def main():
     import django
     django.setup()
     from import_trace import convert, export
-    from demo_data import FIXTURES, all_records, read_json
+    from fixture_data import FIXTURES, all_records, read_json
     from agent.replay_summary import generate_replay_summary, ReplaySummaryError
     FIXTURES.mkdir(parents=True, exist_ok=True)
     for case_id in args.cases:

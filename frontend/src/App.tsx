@@ -25,7 +25,6 @@ import { AccountsPage } from "./pages/teacher/AccountsPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { ToastHost } from "./components/Toast";
 import { ExamReviewPage } from "./pages/teacher/ExamReviewPage";
-import { AgentReviewDemoPage } from "./pages/teacher/AgentReviewDemoPage";
 
 /**
  * 登录 + 角色校验：未登录跳登录页，角色不在允许列表内则回到该角色首页
@@ -159,8 +158,6 @@ export function App() {
 
             <Route exact path="/manage/:examId/reviews/:sessionId?"
                    render={() => <RequireRole roles={["teacher"]}><ExamReviewPage/></RequireRole>}/>
-            {window.location.hostname === "127.0.0.1" && document.querySelector('meta[name="local-review-demo"]') &&
-                <Route exact path="/demo/agent-review" component={AgentReviewDemoPage}/>}
             <Route component={NotFoundPage as React.ComponentType<RouteProps>}/>
         </Switch>
         </>

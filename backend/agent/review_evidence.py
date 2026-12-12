@@ -91,6 +91,13 @@ def public_replay(replay):
     data = {k: replay[k] for k in ("schemaVersion", "session", "inputHash", "metrics",
                                   "summaryModel", "summaryVersion") if k in replay}
     data.update(issues=issues(replay.get("issues", [])), turns=[])
+    if replay.get("edits"):
+        data["edits"] = [
+            {"id": edit["id"], "afterTurn": edit["afterTurn"], "brief": edit["brief"],
+             "changes": [{k: change[k] for k in ("path", "diff", "matchesReply") if k in change}
+                         for change in edit["changes"]]}
+            for edit in replay["edits"]
+        ]
     for turn in replay["turns"]:
         visible = {k: turn[k] for k in ("id", "number", "userSeq", "userText", "action", "brief",
                                        "expanded", "summaryStatus") if k in turn}

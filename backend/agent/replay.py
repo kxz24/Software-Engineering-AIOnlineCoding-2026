@@ -260,6 +260,9 @@ def replay_for_session(session):
     users, rows, issues = session_records(session)
     stored = (session.replay_summaries.filter(prompt_version=PROMPT_VERSION)
               .exclude(content={}).defer("attempts").order_by("-id").first())
-    return build_replay(users, rows, session={"id": session.pk, "student": session.student.username,
+    from .edit_replay import attach_edits
+    replay = build_replay(users, rows, session={"id": session.pk, "student": session.student.username,
         "problemTitle": session.problem.title, "problemType": session.problem.type, "level": session.level},
         summary=stored.content if stored else None, issues=issues)
+    attach_edits(session, users, replay)
+    return replay

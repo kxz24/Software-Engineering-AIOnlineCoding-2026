@@ -12,7 +12,12 @@ export interface ReplayTurn {
     jobResult?: { status: string; reply: string; error: string };
     brief: string; expanded: string; summaryStatus: string; calls: ReplayCall[];
 }
+export interface ReplayEdit {
+    id: string; afterTurn: number; brief: string;
+    changes: Array<{ path: string; diff: string; matchesReply?: boolean }>;
+}
 export interface ReplayData {
+    edits?: ReplayEdit[];
     schemaVersion: number; session: { id: number | string; student?: string; problemTitle?: string; level?: string };
     inputHash: string; turns: ReplayTurn[]; issues: Array<{ code: string; message?: string }>;
     summaryModel?: string; summaryVersion?: string;
@@ -74,6 +79,27 @@ function CallDrawer({ call, load, close }: {
     </div>;
 }
 
+function EditCard({ edit, last }: { edit: ReplayEdit; last: boolean }) {
+    const paths = Array.from(new Set(edit.changes.map(item => item.path)));
+    return <article className="replay-edit">
+        <header><strong>用户修改代码</strong>
+            <span>{last ? "末轮之后" : `第 ${edit.afterTurn} 轮与第 ${edit.afterTurn + 1} 轮之间`}</span>
+            <span>{paths.length} 个文件</span>
+        </header>
+        <p>{edit.brief || "修改概述待生成"}</p>
+        <details>
+            <summary>查看代码差异 · {paths.join("、")}</summary>
+            {edit.changes.map((change, index) => <section key={index}>
+                <div>{change.path}{change.matchesReply && <span>与此前 AI 答复中的代码块一致</span>}</div>
+                <pre>{change.diff.split("\n").map((line, i) =>
+                    <span key={i} className={line.startsWith("+") ? "edit-added" : line.startsWith("-") ? "edit-removed" : ""}>
+                        {line}{"\n"}
+                    </span>)}</pre>
+            </section>)}
+        </details>
+    </article>;
+}
+
 function TurnCard({ turn, openCall, highlighted }: {
     turn: ReplayTurn; openCall: (call: ReplayCall) => void; highlighted: boolean;
 }) {
@@ -116,6 +142,8 @@ export function AgentReplay({ data, loadCall, highlightedTurn, jumpKey, onGenera
     onGenerate?: () => void; generating?: boolean;
     jumpKey?: number;
 }) {
+    const edits = new Map((data.edits || []).map(edit => [edit.afterTurn, edit] as const));
+    const needsEdits = data.edits?.some(edit => !edit.brief);
     const [selected, setSelected] = useState<ReplayCall | null>(null);
     const root = useRef<HTMLDivElement>(null);
     const close = React.useCallback(() => setSelected(null), []);
@@ -126,12 +154,20 @@ export function AgentReplay({ data, loadCall, highlightedTurn, jumpKey, onGenera
     }, [highlightedTurn, jumpKey]);
     return <div className="agent-replay" ref={root}>
         <div className="replay-toolbar"><h2>对话与执行过程</h2><span>{data.turns.length} 轮用户消息</span>
-            {onGenerate && <button type="button" disabled={generating} onClick={onGenerate}>{generating ? "生成中…" : data.summaryVersion ? "重新生成概述" : "生成概述"}</button>}</div>
+            {edits.size > 0 && <span>{edits.size} 次用户修改代码</span>}
+            {onGenerate && <button type="button" disabled={generating} onClick={onGenerate}>
+                {generating ? "生成中…" : !data.summaryVersion ? "生成概述" : needsEdits ? "补充修改概述" : "重新生成概述"}
+            </button>}</div>
         {!!data.issues.length && <details className="replay-data-issues"><summary>数据记录问题 · {data.issues.length}</summary>
             <ul>{data.issues.map((issue, index) => <li key={index}>{issue.message || issue.code}</li>)}</ul></details>}
         {!data.turns.length && <p>该会话还没有用户消息。</p>}
-        {data.turns.map(turn => <TurnCard key={`${data.session.id}-${turn.id}`} turn={turn}
-            highlighted={turn.number === highlightedTurn} openCall={setSelected}/>)}
+        {data.turns.map(turn => {
+            const edit = edits.get(turn.number);
+            return <React.Fragment key={`${data.session.id}-${turn.id}`}>
+                <TurnCard turn={turn} highlighted={turn.number === highlightedTurn} openCall={setSelected}/>
+                {edit && <EditCard edit={edit} last={turn.number === data.turns.length}/>}
+            </React.Fragment>;
+        })}
         {selected && <CallDrawer key={selected.id} call={selected} load={loadCall} close={close}/>}
     </div>;
 }
