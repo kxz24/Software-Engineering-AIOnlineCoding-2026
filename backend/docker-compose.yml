@@ -15,6 +15,8 @@ x-backend: &backend
     MYSQL_USER: aicoding
     MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in backend/.env}
     CELERY_BROKER_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in backend/.env}@redis:6379/0
+    TERMINAL_REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in backend/.env}@terminal-redis:6379/0
+    TERMINAL_MAX_SESSIONS: ${TERMINAL_MAX_SESSIONS:-8}
     PROJECT_JUDGE_IMAGE: ${PROJECT_JUDGE_IMAGE:-aicoding-project-judge:latest}
     PROJECT_JUDGE_RUNTIMES_JSON: '${PROJECT_JUDGE_RUNTIMES_JSON:-{}}'
     PROJECT_MANAGED_BASE_IMAGE: ${PROJECT_MANAGED_BASE_IMAGE:-python:3.11-slim}
@@ -56,6 +58,21 @@ services:
       retries: 12
     networks:
       - data
+
+  terminal-redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in backend/.env}
+    command: ["sh", "-c", "exec redis-server --save '' --appendonly no --maxmemory 192mb --requirepass \"$$REDIS_PASSWORD\""]
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks:
+      - terminal-data
 
   migrate:
     <<: *backend
@@ -113,6 +130,45 @@ services:
     volumes:
       - migrations:/deploy-data/aicoding_migrations:ro
       - /var/run/docker.sock:/var/run/docker.sock
+
+  terminal-worker:
+    <<: *backend
+    restart: unless-stopped
+    environment:
+      <<: *backend-env
+      TERMINAL_CGROUP_PARENT: ${TERMINAL_CGROUP_PARENT:-}
+    depends_on:
+      redis:
+        condition: service_healthy
+      terminal-redis:
+        condition: service_healthy
+    command: ["celery", "-A", "app", "worker", "-Q", "terminal", "-l", "info", "-P", "threads", "-c", "${TERMINAL_MAX_SESSIONS:-8}"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - data
+      - terminal-data
+
+  terminal-api:
+    <<: *backend
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      terminal-redis:
+        condition: service_healthy
+    command:
+      - sh
+      - -ec
+      - exec gunicorn app.wsgi:application --bind 0.0.0.0:8000 --workers 1 --worker-class gthread --threads $$((TERMINAL_MAX_SESSIONS + 16)) --timeout 30
+    volumes:
+      - migrations:/deploy-data/aicoding_migrations:ro
+    networks:
+      - web
+      - data
+      - terminal-data
 
   agent-worker:
     <<: *backend
@@ -175,6 +231,7 @@ services:
     restart: unless-stopped
     depends_on:
       - app
+      - terminal-api
     ports:
       - "${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-8000}:8000"
     volumes:
@@ -185,6 +242,8 @@ services:
 networks:
   web:
   data:
+  terminal-data:
+    internal: true
 
 volumes:
   mysql_data:

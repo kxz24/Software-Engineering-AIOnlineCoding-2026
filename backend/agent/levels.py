@@ -64,3 +64,18 @@ def tools_for_turn(level, action="answer"):
 def can_edit_code(level):
     """该级别是否允许 AI 写入工作区。"""
     return level == AgentSession.LEVEL_EDIT
+
+
+def actions_for_problem(level, problem):
+    from django.conf import settings
+    from problem.models import Problem
+    actions = ["answer"]
+    if not can_edit_code(level) or problem is None:
+        return actions
+    bundle = getattr(problem, "project_bundle", None)
+    if not bundle and problem.type == Problem.TYPE_ALGORITHM:
+        return actions + ["run", "edit"]
+    if (bundle and bundle.preparation_status == "ready" and settings.AGENT_PROJECT_HARNESS_ENABLED
+            and settings.DEEPSEEK_API_KEY and settings.AGENT_HARNESS_MODEL and settings.AGENT_GUARD_MODEL):
+        return actions + ["run", "edit", "solve"]
+    return actions

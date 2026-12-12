@@ -31,6 +31,10 @@ def get_problem(problem_id):
         return "errors", False
 
 
+def frozen(problem):
+    return problem.problem_exams.exclude(exam__status="draft").exists()
+
+
 def problem_summary(problem):
     """列表用的题目摘要（不含题面全文与用例内容）"""
     return {
@@ -47,6 +51,9 @@ def problem_summary(problem):
         "practiceEnabled": problem.practice_enabled,
         "sampleCount": problem.samples.filter(is_sample=True).count(),
         "hiddenCount": problem.samples.filter(is_sample=False).count(),
+        "locked": problem.type == Problem.TYPE_ENGINEERING and (
+            not hasattr(problem, "project_bundle") or frozen(problem)),
+        "managedEnvironment": hasattr(problem, "project_bundle") and problem.project_bundle.environment is not None,
         "hasProjectBundle": hasattr(problem, "project_bundle"),
         "preparationStatus": problem.project_bundle.preparation_status if hasattr(problem, "project_bundle") else None,
         "preparationMessage": problem.project_bundle.preparation_message if hasattr(problem, "project_bundle") else "",
@@ -133,6 +140,8 @@ def delete_problem(operator, problem):
     删除题目（级联删除用例）
     """
     try:
+        if problem.problem_exams.exists():
+            return False
         title = problem.title
         problem.delete()
         record_audit(operator, "problem.delete", f"删除题目「{title}」")

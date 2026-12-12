@@ -12,7 +12,8 @@ import uuid
 from django.db import transaction
 
 from .levels import can_edit_code, tools_for_level
-from .models import AgentToolCall, CodeChange, WorkspaceFile
+from .models import AgentToolCall, CodeChange, UserWorkspaceEdit, WorkspaceFile
+from .invocation_recording import capture_workspace_tool
 
 logger = logging.getLogger(__name__)
 
@@ -136,26 +137,35 @@ def workspace_files(session):
     ).order_by("path")
 
 
+@transaction.atomic
 def ensure_workspace(session, path, content, expected_revision=None):
     """把前端当前代码同步到服务端工作区（仅在没有更新写入时）。"""
     path = _safe_path(path or "main.py")
-    file = WorkspaceFile.objects.filter(
+    file = WorkspaceFile.objects.select_for_update().filter(
         exam=session.exam, student=session.student, problem=session.problem, path=path
     ).first()
     if file is None:
-        return WorkspaceFile.objects.create(
+        file = WorkspaceFile.objects.create(
             exam=session.exam, student=session.student, problem=session.problem,
             path=path, content=content or "", revision=1,
         )
+        if file.content:
+            UserWorkspaceEdit.objects.create(exam=session.exam, student=session.student, problem=session.problem,
+                path=path, before_text="", after_text=file.content, revision_before=0, revision_after=1)
+        return file
     # 三级模式下 AI 可能已写入更新的内容，避免用旧的前端内容覆盖
     if expected_revision is not None and file.revision != expected_revision:
         return file
     if can_edit_code(session.level) and expected_revision is None:
         return file
     if file.content != (content or ""):
+        before_text, before_revision = file.content, file.revision
         file.content = content or ""
         file.revision += 1
         file.save(update_fields=["content", "revision", "updated_at"])
+        UserWorkspaceEdit.objects.create(exam=session.exam, student=session.student, problem=session.problem,
+            path=path, before_text=before_text, after_text=file.content,
+            revision_before=before_revision, revision_after=file.revision)
     return file
 
 
@@ -391,6 +401,8 @@ def _execute_write_file(ctx, arguments):
     file = WorkspaceFile.objects.select_for_update().filter(
         exam=session.exam, student=session.student, problem=session.problem, path=path
     ).first()
+    if not file and hasattr(session.problem, "project_bundle"):
+        return _tool_error("工程题只能修改已有的工作区文件")
     before = file.content if file else ""
     revision_before = file.revision if file else 0
     if expected is not None and int(expected) != revision_before:
@@ -457,6 +469,7 @@ _EXECUTORS = {
 }
 
 
+@capture_workspace_tool
 def execute_tool(name, arguments, context, session, call_id="", allowed_tools=None):
     """执行一次工具调用，返回 (ok, result_text)，并落 AgentToolCall 记录。"""
     started = time.monotonic()

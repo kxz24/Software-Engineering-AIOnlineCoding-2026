@@ -6,8 +6,9 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from django.db import transaction
 
-from agent.models import WorkspaceFile
+from agent.models import UserWorkspaceEdit, WorkspaceFile
 from exam.models import ProjectWorkspace
+from problem.project_package import bundle_options, validate_delta
 from judge.project import MAX_ARCHIVE_BYTES, read_project
 
 MAX_PATH = 128
@@ -61,9 +62,14 @@ def _zip(files):
     return data
 
 
+def _prefix(workspace):
+    return f"p{workspace.problem_id}/" if hasattr(workspace.problem, "project_bundle") else ""
+
+
 def _query(workspace):
     return WorkspaceFile.objects.filter(
         exam_id=workspace.exam_id, problem_id=workspace.problem_id, student_id=workspace.student_id,
+        path__startswith=_prefix(workspace),
     )
 
 
@@ -71,11 +77,14 @@ def _query(workspace):
 def open_workspace(exam, problem, student):
     workspace, created = ProjectWorkspace.objects.get_or_create(exam=exam, problem=problem, student=student)
     if created:
-        editable, fixed = _split_template(problem.project_template)
+        if hasattr(problem, "project_bundle"):
+            editable, fixed = problem.project_bundle.public_files, {}
+        else:
+            editable, fixed = _split_template(problem.project_template)
         workspace.fixed_archive = _zip(fixed) if fixed else None
         workspace.save(update_fields=["fixed_archive"])
         WorkspaceFile.objects.bulk_create([
-            WorkspaceFile(exam=exam, problem=problem, student=student, path=name, content=text)
+            WorkspaceFile(exam=exam, problem=problem, student=student, path=_prefix(workspace) + name, content=text)
             for name, text in editable.items()
         ], ignore_conflicts=True)
     return workspace
@@ -83,16 +92,19 @@ def open_workspace(exam, problem, student):
 
 def workspace_payload(workspace):
     fixed = read_project(bytes(workspace.fixed_archive)) if workspace.fixed_archive else {}
+    prefix = _prefix(workspace)
     return {
-        "files": list(_query(workspace).order_by("path").values("path", "content", "revision")),
+        "files": [{"path": item.path[len(prefix):], "content": item.content, "revision": item.revision}
+                  for item in _query(workspace).order_by("path")],
         "fixedFiles": sorted(fixed),
         "version": workspace.revision,
     }
 
 
 def _verify_revisions(workspace, files, expected, version):
+    prefix = _prefix(workspace)
     if (type(version) is not int or version != workspace.revision or not isinstance(expected, dict) or any(type(value) is not int for value in expected.values())
-            or expected != {file.path: file.revision for file in files}):
+            or expected != {file.path[len(prefix):]: file.revision for file in files}):
         raise WorkspaceConflict("工作区已在其他页面修改，请保留未保存内容并刷新后重试")
 
 
@@ -121,16 +133,33 @@ def save_workspace(workspace, editables, expected, version):
     workspace = ProjectWorkspace.objects.select_for_update().get(pk=workspace.pk)
     records = list(_query(workspace).select_for_update())
     _verify_revisions(workspace, records, expected, version)
-    _combine(workspace, editables)
+    if _prefix(workspace):
+        _delta(workspace.problem.project_bundle, editables)
+        prefix = _prefix(workspace)
+        editables = {prefix + name: value for name, value in editables.items()}
+    else:
+        _combine(workspace, editables)
     if {file.path: file.content for file in records} == editables:
         return workspace_payload(workspace)
+    changes = []
+
+    def record(path, before, after, revision, new_revision):
+        if before != after:
+            changes.append(UserWorkspaceEdit(
+                exam_id=workspace.exam_id, problem_id=workspace.problem_id, student_id=workspace.student_id,
+                path=path, before_text=before, after_text=after,
+                revision_before=revision, revision_after=new_revision,
+            ))
+
     remaining = editables.copy()
     for file in records:
         if file.path not in remaining:
+            record(file.path, file.content, "", file.revision, 0)
             file.delete()
             continue
         content = remaining.pop(file.path)
         if content != file.content:
+            record(file.path, file.content, content, file.revision, file.revision + 1)
             file.content = content
             file.revision += 1
             file.save(update_fields=["content", "revision", "updated_at"])
@@ -139,6 +168,9 @@ def save_workspace(workspace, editables, expected, version):
                       student_id=workspace.student_id, path=name, content=content)
         for name, content in remaining.items()
     ])
+    for path, content in remaining.items():
+        record(path, "", content, 0, 1)
+    UserWorkspaceEdit.objects.bulk_create(changes)
     workspace.revision += 1
     workspace.save(update_fields=["revision"])
     return workspace_payload(workspace)
@@ -149,7 +181,7 @@ def workspace_archive(exam, problem_id, student, expected, version):
     workspace = ProjectWorkspace.objects.select_for_update().filter(
         exam=exam, problem_id=problem_id, student=student,
     ).first()
-    if workspace is None:
+    if workspace is None or _prefix(workspace):
         raise ValueError("请先打开工程工作区")
     records = list(_query(workspace).select_for_update())
     _verify_revisions(workspace, records, expected, version)
@@ -159,3 +191,31 @@ def workspace_archive(exam, problem_id, student, expected, version):
     archive = _zip(files)
     read_project(archive)
     return archive
+
+
+def _delta(bundle, files):
+    if not isinstance(files, dict) or not bundle.public_files.keys() <= files.keys():
+        raise ValueError("不能删除题包的初始代码，可将其还原")
+    changes = {path: text for path, text in files.items() if path not in bundle.public_files or text != bundle.public_files[path]}
+    return validate_delta(bundle.public_files, changes, bundle_options(bundle)["allowNewFiles"])
+
+
+@transaction.atomic
+def bundle_files(exam, problem, student, body):
+    """按版本读取已保存的差量。兼容原先直接提交差量的客户端。"""
+    bundle = problem.project_bundle
+    if not isinstance(body, dict) or any(key in body for key in ("archive", "workspaceRevisions", "code")):
+        raise ValueError("工程题请使用工作区快照")
+    if "bundleSnapshot" not in body:
+        return validate_delta(bundle.public_files, body.get("files"), bundle_options(bundle)["allowNewFiles"])
+    token = body["bundleSnapshot"]
+    if "files" in body or not isinstance(token, dict):
+        raise ValueError("工作区快照格式无效")
+    workspace = ProjectWorkspace.objects.select_for_update().filter(
+        exam=exam, problem=problem, student=student).first()
+    if workspace is None:
+        raise WorkspaceConflict("请先打开工程工作区")
+    rows = list(_query(workspace).select_for_update())
+    _verify_revisions(workspace, rows, token.get("workspaceRevisions"), token.get("workspaceVersion"))
+    prefix = _prefix(workspace)
+    return _delta(bundle, {row.path[len(prefix):]: row.content for row in rows})

@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Icon } from "./Icon";
+import { Link } from "react-router-dom";
+import { Routes } from "../api/urls";
 import { ApiError } from "../api/client";
 import {
     AgentSessionListItem,
@@ -44,43 +46,6 @@ const ModalStyle: React.CSSProperties = {
     overflow: "hidden",
 };
 
-const BubbleUserStyle: React.CSSProperties = {
-    alignSelf: "flex-end",
-    maxWidth: "88%",
-    background: "#eff6ff",
-    color: "#1e3a8a",
-    border: "1px solid #dbeafe",
-    borderRadius: "10px 10px 3px 10px",
-    padding: "7px 10px",
-    fontSize: 11.5,
-    lineHeight: 1.6,
-    whiteSpace: "pre-wrap",
-    marginBottom: 9,
-};
-
-const BubbleAiStyle: React.CSSProperties = {
-    background: "#fbfbfe",
-    border: "1px solid #ede9fe",
-    borderRadius: 9,
-    padding: "8px 10px",
-    fontSize: 11.5,
-    lineHeight: 1.6,
-    color: "#334155",
-    whiteSpace: "pre-wrap",
-    marginBottom: 9,
-};
-
-const ToolRowStyle: React.CSSProperties = {
-    fontSize: 10.5,
-    color: "#64748b",
-    background: "#f8fafc",
-    borderLeft: "2px solid #ddd6fe",
-    padding: "4px 8px",
-    marginBottom: 9,
-    whiteSpace: "pre-wrap",
-    wordBreak: "break-all",
-};
-
 const DiffStyle: React.CSSProperties = {
     margin: "4px 0 10px",
     maxHeight: 220,
@@ -96,15 +61,8 @@ const DiffStyle: React.CSSProperties = {
     color: "#334155",
 };
 
-function formatTime(iso: string | null): string {
-    if (!iso) {
-        return "—";
-    }
-    const date = new Date(iso);
-    return isNaN(date.getTime()) ? "—" : date.toLocaleString();
-}
-
-export function AgentUsageCard({ examId, candidates = [] }: {
+export function AgentUsageCard({ examId, candidates = [], canReview }: {
+    canReview?: boolean;
     examId: number;
     /** 名单内的考生账号；用于把未使用 AI 的同学也列出来（0 token） */
     candidates?: string[];
@@ -327,41 +285,11 @@ export function AgentUsageCard({ examId, candidates = [] }: {
                                         {transcriptError}
                                     </div>
                                 )}
-                                {transcript && transcript.messages.length === 0 && (
-                                    <div className="muted" style={{ fontSize: 11.5 }}>该会话没有消息</div>
+                                {canReview && activeSessionId && (
+                                    <Link className="btn btn-secondary" to={Routes.examReviews(examId, activeSessionId)}>
+                                        查看考生结算
+                                    </Link>
                                 )}
-                                {transcript && transcript.messages.map(message => {
-                                    if (message.role === "user") {
-                                        return (
-                                            <div key={message.seq} style={BubbleUserStyle}>
-                                                {message.content}
-                                            </div>
-                                        );
-                                    }
-                                    if (message.role === "assistant") {
-                                        return (
-                                            <div key={message.seq} style={BubbleAiStyle}>
-                                                <div style={{ fontSize: 9.5, color: "#6d28d9", marginBottom: 3 }}>
-                                                    AI · {formatTime(message.created)}
-                                                    {message.outputTokens > 0 && ` · 输出 ${message.outputTokens} tokens`}
-                                                </div>
-                                                {message.content || "（本轮仅调用工具）"}
-                                            </div>
-                                        );
-                                    }
-                                    if (message.role === "tool") {
-                                        return (
-                                            <div key={message.seq} style={ToolRowStyle}>
-                                                工具 · {message.name || "tool"}
-                                                <div style={{ marginTop: 2 }}>
-                                                    {(message.content || "").slice(0, 1200)}
-                                                    {(message.content || "").length > 1200 ? "…（已截断）" : ""}
-                                                </div>
-                                            </div>
-                                        );
-                                    }
-                                    return null;
-                                })}
                             </div>
                             <div style={{ overflowY: "auto", minHeight: 0 }}>
                                 <div className="card-title" style={{ fontSize: 12, marginBottom: 8 }}>

@@ -6,10 +6,10 @@ from zipfile import ZipFile
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 
-from exam.models import ExamProblem, Submission
+from exam.models import Exam, ExamProblem, ProjectSubmission, Submission
 from exam.tests import ExamBaseTestCase
 from judge.sandbox import SandboxResult
-from judge.tasks import judge_submission, run_sample_tests
+from judge.project_scoring import judge_project
 
 
 def project_zip(entries):
@@ -38,10 +38,17 @@ class CourseProjectTests(ExamBaseTestCase):
             "publicScript": SimpleUploadedFile("public.py", self.public),
             "hiddenScript": SimpleUploadedFile("hidden.py", self.hidden),
         }, format="multipart")
-        self.assertEqual(response.status_code, 200, response.content)
-        self.assertNotIn(b"private detail", response.content)
+        self.assertEqual(response.status_code, 400, response.content)
+        # 模拟升级前已经发布的历史试卷。
         self.exam_id = self.create_exam()["id"]
         self.assemble(self.exam_id)
+        self.problem2.type = "engineering"
+        self.problem2.judge_profile = "script"
+        self.problem2.project_starter = self.archive
+        self.problem2.project_public = self.public.decode()
+        self.problem2.project_hidden = self.hidden.decode()
+        self.problem2.save()
+        self.assertNotIn(b"private detail", response.content)
         ExamProblem.objects.filter(exam_id=self.exam_id, problem=self.problem2).update(score=100)
         self.url = f"/api/v1/my/exams/{self.exam_id}/problems/{self.problem2.id}"
         self.auth(self.student_token)
@@ -56,28 +63,58 @@ class CourseProjectTests(ExamBaseTestCase):
         self.assertEqual(response.status_code, 400)
         self.assertFalse(Submission.objects.filter(exam_id=self.exam_id).exists())
 
-    @override_settings(JUDGE_ENQUEUE_ENABLED=True)
-    @patch("judge.project_scoring.run_script_sandbox")
+    def test_retired_format_cannot_be_selected_published_or_used_by_agent(self):
+        caps = self.client.get("/api/v1/agent/capabilities", {
+            "examId": self.exam_id, "problemId": self.problem2.pk,
+        })
+        self.assertEqual(caps.status_code, 403)
+        self.assertIn("ZIP", caps.json()["message"])
+        self.auth()
+        draft = self.create_exam()["id"]
+        base = f"/api/v1/exams/{draft}"
+        response = self.client.put(base + "/problems", {
+            "problems": [{"problemId": self.problem2.pk, "score": 100}],
+        }, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("ZIP", response.json()["message"])
+        ExamProblem.objects.create(exam_id=draft, problem=self.problem2)
+        response = self.client.post(base + "/publish", {}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("ZIP", response.json()["message"])
+
+    def test_historical_workspace_snapshot_can_be_read_offline(self):
+        from exam.project_workspace import open_workspace, workspace_archive, workspace_payload
+
+        self.problem2.project_template = project_zip({"src/main.py": "print(0)", "data.bin": b"\x00\xff"})
+        self.problem2.save(update_fields=["project_template"])
+        exam = Exam.objects.get(pk=self.exam_id)
+        workspace = open_workspace(exam, self.problem2, self.student)
+        data = workspace_payload(workspace)
+        self.assertEqual(data["fixedFiles"], ["data.bin"])
+        revisions = {item["path"]: item["revision"] for item in data["files"]}
+        raw = workspace_archive(exam, self.problem2.pk, self.student, revisions, data["version"])
+        with ZipFile(io.BytesIO(raw)) as snapshot:
+            self.assertEqual(snapshot.read("src/main.py"), b"print(0)")
+            self.assertEqual(snapshot.read("data.bin"), b"\x00\xff")
+
     @patch("exam.views.run_sample_tests.apply_async")
-    def test_only_public_code_downloads_and_runs(self, enqueue, sandbox):
-        self.assertEqual(self.client.get(self.url + "/project-files/public.py").content, self.public)
-        self.assertEqual(self.client.get(self.url + "/project-files/starter.zip").content, self.archive)
-        self.assertEqual(self.client.get(self.url + "/project-files/hidden.py").status_code, 404)
-        response = self.upload("sample-runs", self.archive)
-        self.assertEqual(response.status_code, 202, response.content)
-        poll = self.url + "/sample-runs/" + response.json()["runId"]
-        self.assertEqual(self.client.get(poll).json(), {"status": "queued"})
-        sandbox.return_value = SandboxResult("", [{"name": "public", "points": 10, "max_points": 20}])
-        run_sample_tests.run(*enqueue.call_args.kwargs["args"])
-        self.assertEqual(sandbox.call_args.args[:2], ({"src/main.py": b"print(1)"}, self.public.decode()))
-        self.assertEqual(self.client.get(poll).json()["cases"][0]["earnedPoints"], 10)
+    def test_retired_project_endpoints_do_not_run_or_consume_attempts(self, enqueue):
+        for asset in ["starter.zip", "public.py", "hidden.py"]:
+            self.assertEqual(self.client.get(self.url + "/project-files/" + asset).status_code, 404)
+        self.assertEqual(self.client.get(self.url + "/project-workspace").status_code, 404)
+        for endpoint in ["sample-runs", "terminal", "submissions"]:
+            with self.subTest(endpoint=endpoint):
+                self.assertEqual(self.upload(endpoint, self.archive).status_code, 400)
+        self.assertEqual(self.client.post(self.url + "/submissions", {"code": "pass"}, format="json").status_code, 400)
         self.assertFalse(Submission.objects.filter(exam_id=self.exam_id).exists())
+        enqueue.assert_not_called()
 
     @patch("judge.project_scoring.run_script_sandbox")
-    def test_formal_score_uses_snapshot_and_hides_private_details(self, sandbox):
-        response = self.upload("submissions", self.archive)
-        self.assertEqual(response.status_code, 201, response.content)
-        submission = Submission.objects.get(pk=response.json()["submission"]["id"])
+    def test_historical_score_uses_snapshot_and_hides_private_details(self, sandbox):
+        submission = Submission.objects.create(exam_id=self.exam_id, student=self.student,
+                                               problem=self.problem2, code="", language="python")
+        project = ProjectSubmission.objects.create(submission=submission, archive=self.archive,
+            profile="script", public_script=self.public.decode(), hidden_script=self.hidden.decode())
         self.assertEqual(bytes(submission.project.archive), self.archive)
         self.problem2.project_hidden = "replaced later"
         self.problem2.save(update_fields=["project_hidden"])
@@ -85,7 +122,7 @@ class CourseProjectTests(ExamBaseTestCase):
             SandboxResult("", [{"name": "public", "points": 10, "max_points": 20}]),
             SandboxResult("", [{"name": "secret", "points": 30, "max_points": 30, "feedback": "private detail"}]),
         ]
-        judge_submission.run(submission.id)
+        judge_project(submission, project)
         self.assertEqual(sandbox.call_args.args[1], self.hidden.decode())
         detail_url = f"/api/v1/submissions/{submission.id}"
         student = self.client.get(detail_url).json()
@@ -97,50 +134,3 @@ class CourseProjectTests(ExamBaseTestCase):
         teacher = self.client.get(detail_url).json()
         self.assertEqual(teacher["cases"][1]["errorExcerpt"], "private detail")
         self.assertEqual(self.client.patch(detail_url + "/project-review", {}, format="json").status_code, 404)
-
-    @override_settings(JUDGE_ENQUEUE_ENABLED=True)
-    @patch("judge.project_scoring.run_script_sandbox")
-    @patch("exam.views.run_sample_tests.apply_async")
-    def test_web_workspace_persists_and_freezes_uploaded_template(self, enqueue, sandbox):
-        self.problem2.project_template = project_zip({"src/main.py": "print(0)", "data.bin": b"\x00\xff"})
-        self.problem2.save(update_fields=["project_template"])
-        url = self.url + "/project-workspace"
-        starting = self.client.get(url).json()
-        self.assertEqual(starting["files"][0]["path"], "src/main.py")
-        self.assertEqual(starting["fixedFiles"], ["data.bin"])
-
-        def revision(model):
-            return {"workspaceVersion": model["version"],
-                    "workspaceRevisions": {file["path"]: file["revision"] for file in model["files"]}}
-
-        updated = self.client.put(url, {
-            **revision(starting), "files": {"src/main.py": "print(42)", "Makefile": "all:\n\ttrue\n"},
-        }, format="json")
-        self.assertEqual(updated.status_code, 200, updated.content)
-        saved = updated.json()
-        self.assertEqual(self.client.get(url).json(), saved)
-        self.assertEqual(self.client.put(url, {**revision(starting), "files": {}}, format="json").status_code, 409)
-        self.assertEqual(self.client.post(self.url + "/submissions", revision(starting), format="json").status_code, 409)
-
-        other_token = self.login(self.other_student.username)
-        self.auth(other_token)
-        self.assertEqual(self.client.get(url).json()["files"], starting["files"])
-        self.auth(self.student_token)
-
-        preview = self.client.post(self.url + "/sample-runs", revision(saved), format="json")
-        self.assertEqual(preview.status_code, 202, preview.content)
-        sandbox.return_value = SandboxResult("", [{"name": "public", "points": 1, "max_points": 1}])
-        run_sample_tests.run(*enqueue.call_args.kwargs["args"])
-        self.assertEqual(sandbox.call_args.args[0]["src/main.py"], b"print(42)")
-        self.assertEqual(sandbox.call_args.args[0]["data.bin"], b"\x00\xff")
-        self.assertFalse(Submission.objects.filter(exam_id=self.exam_id).exists())
-
-        response = self.client.post(self.url + "/submissions", revision(saved), format="json")
-        self.assertEqual(response.status_code, 201, response.content)
-        submission = Submission.objects.get(pk=response.json()["submission"]["id"])
-        with ZipFile(io.BytesIO(bytes(submission.project.archive))) as snapshot:
-            self.assertEqual(snapshot.read("src/main.py"), b"print(42)")
-            self.assertIn("Makefile", snapshot.namelist())
-        self.client.put(url, {**revision(saved), "files": {"src/main.py": "print(99)"}}, format="json")
-        with ZipFile(io.BytesIO(bytes(submission.project.archive))) as snapshot:
-            self.assertEqual(snapshot.read("src/main.py"), b"print(42)")

@@ -199,6 +199,9 @@ LOGIN_URL = '/admin/login/'
 # ---------------------------------------------------------------------------
 # 提交接口只负责入队，判题在独立的 Celery worker 中执行。
 CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", "redis://127.0.0.1:6379/0")
+TERMINAL_REDIS_URL = os.environ.get("TERMINAL_REDIS_URL", CELERY_BROKER_URL)
+TERMINAL_MAX_SESSIONS = int(os.environ.get("TERMINAL_MAX_SESSIONS", "8"))
+TERMINAL_CGROUP_PARENT = os.environ.get("TERMINAL_CGROUP_PARENT", "")
 CACHES = {
     "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
     "sample_runs": {

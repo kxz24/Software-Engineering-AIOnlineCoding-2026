@@ -32,7 +32,7 @@ export function SampleRunPanel({ examId, problem, code, prepareSource, finished 
     const activeRequest = useRef<AbortController | null>(null);
     useEffect(() => () => activeRequest.current?.abort(), []);
 
-    const project = problem.judgeProfile === "script";
+    const project = !!problem.bundleOptions?.publicTests;
     if (problem.type !== "algorithm" && !project) {
         return null;
     }
@@ -40,7 +40,7 @@ export function SampleRunPanel({ examId, problem, code, prepareSource, finished 
     const result = run?.examId === examId && run.problemId === problem.problemId ? run.result : null;
     const busy = run?.result.status === "queued" || run?.result.status === "running";
     const compileOnly = !project && problem.samples.length === 0;
-    const actionLabel = project ? "运行公开评分脚本" : compileOnly ? "检查编译" : "运行公开样例";
+    const actionLabel = project ? "运行公开测试" : compileOnly ? "检查编译" : "运行公开样例";
     const language = project ? null : LanguageLabels[problem.language];
     const disabledReason = finished ? "考试已结束"
         : !project && (!language || (compileOnly && problem.language === "python")) ? "本题没有可运行的公开样例"
@@ -186,8 +186,8 @@ export function SampleRunPanel({ examId, problem, code, prepareSource, finished 
                                     <pre tabIndex={0}>{selectedCase.outputExcerpt || "（无输出）"}</pre>
                                 </div>
                                 <div className="sample-run-output">
-                                    <h3>{project ? "评分" : "期望输出"}</h3>
-                                    <pre tabIndex={0}>{project ? `${selectedCase.earnedPoints} / ${selectedCase.maxPoints} 分` : selectedCase.expectedOutput || "（空）"}</pre>
+                                    <h3>期望输出</h3>
+                                    <pre tabIndex={0}>{selectedCase.expectedOutput || "（空）"}</pre>
                                 </div>
                             </div>
                             {selectedCase.errorExcerpt && (

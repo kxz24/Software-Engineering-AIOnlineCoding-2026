@@ -4,6 +4,7 @@
  * 部署后由 Nginx 把 /api/v1 转发到后端容器。
  */
 export const Urls = {
+    problemSampleImport: "/api/v1/problems/samples/import", // POST multipart 批量用例
     register: "/api/v1/register", // POST
     login: "/api/v1/login", // PATCH
     logout: "/api/v1/logout", // PATCH
@@ -74,6 +75,8 @@ export const Routes = {
     examEdit: (examId: string | number) => `/manage/${examId}/edit`,
     problemConfig: (examId: string | number) => `/manage/${examId}/problems`,
     /** 监考中心首页：选择要监考的考试 */
+    examReviews: (examId: number, sessionId?: number) =>
+        `/manage/${examId}/reviews${sessionId ? "/" + sessionId : ""}`,
     proctorHome: "/manage/proctor",
     proctor: (examId: string | number) => `/manage/${examId}/proctor`,
 

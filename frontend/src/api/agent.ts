@@ -10,8 +10,60 @@
  *   GET/PUT /api/v1/agent/workspace
  */
 import { ApiError, getToken } from "./client";
+import { ReplayData, CallDetail } from "../components/AgentReplay";
+import { AssessmentResponse } from "../components/ExaminerSettlement";
 
 const AgentBase = "/api/v1/agent";
+
+export interface ExamReviews {
+    title: string;
+    sessions: Array<{
+        sessionId: number;
+        student: string;
+        nickname: string;
+        problem: string;
+        level: string;
+        rounds: number;
+    }>;
+}
+
+export function fetchExamReviews(examId: number): Promise<ExamReviews> {
+    return request(`/api/v1/exams/${examId}/agent/reviews`);
+}
+
+export function fetchAgentReplay(sessionId: number): Promise<ReplayData> {
+    return request(`/sessions/${sessionId}/replay`);
+}
+export function fetchAgentAssessment(sessionId: number, model: string): Promise<AssessmentResponse> {
+    return request(`/sessions/${sessionId}/assessment?model=${encodeURIComponent(model)}`);
+}
+async function generateReview(sessionId: number, path: string, model: string, signal: AbortSignal) {
+    const { jobId } = await request<{ jobId: number }>(`/sessions/${sessionId}/${path}`, {
+        method: "POST", body: { model },
+    });
+    while (!signal.aborted) {
+        await new Promise(resolve => setTimeout(resolve, 2500));
+        if (signal.aborted) break;
+        const job = await request<{ status: string; error: string }>(`/sessions/${sessionId}/reviews/${jobId}`);
+        if (job.status === "done") return;
+        if (job.status === "failed") throw new ApiError(job.error, 502);
+    }
+    throw new Error("已离开结算页");
+}
+
+export async function generateAgentAssessment(sessionId: number, model: string, signal: AbortSignal) {
+    await generateReview(sessionId, "assessment", model, signal);
+    const result = await fetchAgentAssessment(sessionId, model);
+    if (!result.assessment) throw new ApiError("会话已更新，请刷新后重新生成。", 409);
+    return result;
+}
+export function fetchAgentCall(sessionId: number, callId: string): Promise<CallDetail> {
+    return request(`/sessions/${sessionId}/replay/calls/${encodeURIComponent(callId)}`);
+}
+export async function generateAgentReplaySummary(sessionId: number, model: string, signal: AbortSignal) {
+    await generateReview(sessionId, "replay/summaries", model, signal);
+    return fetchAgentReplay(sessionId);
+}
 
 export type AgentLevel = "none" | "advise" | "edit";
 
@@ -25,6 +77,7 @@ export interface AgentCapabilities {
     enabled: boolean;
     level: AgentLevel;
     levelLabel: string;
+    actions: string[];
     canEditCode: boolean;
     tools: string[];
     provider: string;
@@ -264,9 +317,8 @@ export async function streamAgentMessage(
         scope?: "file" | "project";
         activeFile?: string;
         code?: string;
+        bundleSnapshot?: import("./client").WorkspaceSource;
         workspaceRevision?: number;
-        workspaceFiles?: Record<string, string>;
-        workspaceRevisions?: Record<string, number>;
         clientMessageId?: string;
     },
     onEvent: (event: AgentStreamEvent) => void,

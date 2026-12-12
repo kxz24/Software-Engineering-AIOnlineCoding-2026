@@ -1,10 +1,12 @@
+import { TerminalPanel } from "../../components/TerminalPanel";
+import { BundleMaterials } from "../../components/BundleMaterials";
+import { useBundleWorkspace } from "../../components/useBundleWorkspace";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useHistory, useParams } from "react-router-dom";
 import { useSelector } from "react-redux";
 import { Icon } from "../../components/Icon";
 import { CodeEditor, LanguageOptions, languageForPath } from "../../components/CodeEditor";
 import { MarkdownText } from "../../components/MarkdownText";
-import { ProjectWorkspaceActions, ProjectWorkspacePanel } from "../../components/ProjectWorkspacePanel";
 import { WorkbenchLayout } from "../../components/WorkbenchLayout";
 import { SampleRunPanel } from "../../components/SampleRunPanel";
 import { toast } from "../../components/Toast";
@@ -20,7 +22,6 @@ import {
     StudentProblem,
     submitCode,
     SubmissionSource,
-    downloadProjectAsset,
 } from "../../api/client";
 import {
     AgentCapabilities,
@@ -41,11 +42,12 @@ import {
 import { formatClock } from "../../mock/workbench";
 import { submissionLabel } from "../../api/judge";
 
-type ProblemTabKey = "statement" | "samples" | "submissions";
+type ProblemTabKey = "materials" | "statement" | "samples" | "submissions";
 
 /** 题目区顶部标签（数量按当前题目动态计算） */
 const ProblemTabs: { key: ProblemTabKey; label: string }[] = [
     { key: "statement", label: "题目说明" },
+    { key: "materials", label: "资料" },
     { key: "samples", label: "样例测试" },
     { key: "submissions", label: "提交记录" },
 ];
@@ -71,6 +73,20 @@ function filesForProblem(problem: StudentProblem): { label: string; path: string
         }));
     }
     return [{ label: problemPath(problem), path: problemPath(problem), content: problem.starterCode || "" }];
+}
+
+function selectedPath(problem: StudentProblem | null, selected: Record<number, string>, files: Record<string, string>) {
+    if (!problem) return "";
+    const path = selected[problem.problemId];
+    if (!problem.publicFiles) return path || filesForProblem(problem)[0]?.path || "";
+    const prefix = "p" + problem.problemId + "/";
+    if (path && Object.prototype.hasOwnProperty.call(files, path.slice(prefix.length))) return path;
+    return Object.keys(files).length ? prefix + Object.keys(files)[0] : "";
+}
+
+function fileLanguage(problem: StudentProblem | null, path: string) {
+    if (!problem) return "plaintext";
+    return !problem.publicFiles && LanguageExtensions[problem.language] ? problem.language : languageForPath(path);
 }
 
 /** ISO 时间 → HH:MM:SS（时间线 / 提交记录用） */
@@ -289,6 +305,7 @@ export function WorkbenchPage() {
         setContents(current => {
             const next = { ...current };
             detail.problems.forEach(item => {
+                if (item.publicFiles) return;
                 filesForProblem(item).forEach(file => {
                     if (next[file.path] == null) {
                         next[file.path] = savedDraft?.contents[file.path] ?? file.content;
@@ -303,14 +320,13 @@ export function WorkbenchPage() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [detail]);
 
-    const currentPath = problem ? (
-        selectedProjectFile[problem.problemId] || filesForProblem(problem)[0]?.path || ""
-    ) : "";
-    const currentFileLabel = problem?.publicFiles && currentPath.includes("/") ?
-        currentPath.slice(currentPath.indexOf("/") + 1) : currentPath;
-    const currentLanguage = (currentPath && languages[currentPath]) ||
-        (problem ? (problem.publicFiles ? languageForPath(currentPath) :
-            (LanguageExtensions[problem.language] ? problem.language : languageForPath(currentPath))) : "plaintext");
+    const finished = !!detail && (detail.status === "finished" || (seconds <= 0 && secondsUntil(detail.endTime) <= 0));
+    const bundled = !!problem?.publicFiles;
+    const bundle = useBundleWorkspace(detail?.id || 0, bundled ? problem!.problemId : 0, draftKey, finished, problem?.publicFiles, savedDraft?.contents);
+    const prefix = "p" + problem?.problemId + "/";
+    const currentPath = selectedPath(problem, selectedProjectFile, bundle.files);
+    const currentFileLabel = bundled ? currentPath.slice(prefix.length) : currentPath;
+    const currentLanguage = languages[currentPath] || fileLanguage(problem, currentPath);
 
     /** 把当前工作区写入本地草稿（自动保存与手动保存共用） */
     const writeDraft = () => {
@@ -342,7 +358,6 @@ export function WorkbenchPage() {
 
     const [problemTab, setProblemTab] = useState<ProblemTabKey>("statement");
     const [submitting, setSubmitting] = useState(false);
-    const projectWorkspace = useRef<ProjectWorkspaceActions | null>(null);
 
     // AI 助教：级别 / 会话 / 消息 / 修改记录（接口见 api/agent.ts）
     const [agentCaps, setAgentCaps] = useState<AgentCapabilities | null>(null);
@@ -384,14 +399,41 @@ export function WorkbenchPage() {
         [submissions, problem]
     );
     const used = mySubmissions.length;
-    const projectProblem = problem?.type === "engineering" && !problem.publicFiles;
-    const projectConfigured = problem?.judgeProfile === "script";
-    const remaining = detail ? Math.max(0, detail.submitLimit - used) : 0;
-    const finished = !!detail && (detail.status === "finished" || seconds <= 0);
-    const currentCode = (currentPath && contents[currentPath]) || "";
+    const unavailableProject = problem?.type === "engineering" && !problem.publicFiles;
+    const saveBeforeSwitch = async () => {
+        if (finished) return;
+        if (bundled && bundle.ready) await bundle.snapshot();
+    };
+    const addFile = () => {
+        const name = window.prompt("文件相对路径，例如 src/helper.py")?.trim();
+        if (!name || !problem) return;
+        const paths = Object.keys(bundle.files).map(p => p.toLowerCase());
+        const lower = name.toLowerCase();
+        if (name.length > 110 || /[:\\]/.test(name) || Array.from(name).some(c => c.charCodeAt(0) < 32) || name.split("/").some(p => !p || p === "." || p === "..")
+            || ["fixtures", "materials", "private", "project.json", "statement.md", "public-tests.json"].includes(lower.split("/")[0])
+            || paths.some(p => p === lower || p.startsWith(lower + "/") || lower.startsWith(p + "/"))) {
+            toast("路径不合法或与已有文件冲突", "warning");
+            return;
+        }
+        bundle.update({ ...bundle.files, [name]: "" }, true);
+        setSelectedProjectFile(current => ({ ...current, [problem.problemId]: prefix + name }));
+    };
+    const restore = () => {
+        if (!window.confirm((original ? "还原初始代码 " : "删除文件 ") + currentFileLabel + "？")) return;
+        const next = { ...bundle.files };
+        if (original) next[currentFileLabel] = problem!.publicFiles![currentFileLabel];
+        else delete next[currentFileLabel];
+        bundle.update(next, true);
+    };
 
     /** 编辑代码：写入内容、打上未保存标记 */
     const handleCodeChange = (path: string, value: string) => {
+        if (bundled) {
+            if (path.startsWith(prefix) && Object.prototype.hasOwnProperty.call(bundle.files, path.slice(prefix.length))) {
+                bundle.update({ ...bundle.files, [path.slice(prefix.length)]: value });
+            }
+            return;
+        }
         setContents(current => (current[path] === value ? current : { ...current, [path]: value }));
         setModified(current => ({ ...current, [path]: true }));
         setEdited(true);
@@ -402,15 +444,12 @@ export function WorkbenchPage() {
         if (!files.length) {
             return;
         }
-        const changed = files.some(file => contents[file.path] !== file.content &&
-            !(problem?.publicFiles && file.revision === 1 && contents[file.path] != null));
+        const changed = files.some(file => contents[file.path] !== file.content);
         if (changed) {
             setContents(current => {
                 const next = { ...current };
                 files.forEach(file => {
-                    if (!(problem?.publicFiles && file.revision === 1 && next[file.path] != null)) {
-                        next[file.path] = file.content;
-                    }
+                    next[file.path] = file.content;
                 });
                 return next;
             });
@@ -436,7 +475,8 @@ export function WorkbenchPage() {
         if (!detail || !problem) {
             return Promise.resolve();
         }
-        if (projectProblem) return projectWorkspace.current?.refresh().catch(() => {}) ?? Promise.resolve();
+        if (bundled) return bundle.refresh();
+        if (unavailableProject) return Promise.resolve();
         return fetchAgentWorkspace(detail.id, problem.problemId)
             .then(result => applyWorkspaceFiles(result.files))
             .catch(() => {
@@ -445,7 +485,10 @@ export function WorkbenchPage() {
     };
 
     /** 加载当前题目的 AI 能力、会话与历史 */
+    const generation = useRef({});
     const loadAgent = () => {
+        const load = {};
+        generation.current = load;
         if (!detail || !problem) {
             return;
         }
@@ -456,14 +499,17 @@ export function WorkbenchPage() {
         setAgentDisabledReason("");
         fetchAgentCapabilities(examIdValue, problemIdValue)
             .then(caps => {
+                if (load !== generation.current) return;
                 setAgentCaps(caps);
                 return createAgentSession(examIdValue, problemIdValue).then(session => {
+                    if (load !== generation.current) return;
                     setAgentSession(session);
                     return Promise.all([
                         fetchAgentMessages(session.sessionId),
                         fetchAgentChanges(session.sessionId),
                         fetchAgentWorkspace(examIdValue, problemIdValue),
                     ]).then(([history, changes, workspace]) => {
+                        if (load !== generation.current) return;
                         setAgentMessages(history.messages);
                         setAgentChanges(changes.changes);
                         setAgentRevisions(current => {
@@ -473,13 +519,14 @@ export function WorkbenchPage() {
                             });
                             return next;
                         });
-                        if (caps.canEditCode) {
+                        if (caps.canEditCode && !bundled) {
                             applyWorkspaceFiles(workspace.files);
                         }
                     });
                 });
             })
             .catch((e: ApiError) => {
+                if (load !== generation.current) return;
                 setAgentCaps(null);
                 setAgentSession(null);
                 if (e.status === 403) {
@@ -488,7 +535,7 @@ export function WorkbenchPage() {
                     setAgentError(e.message);
                 }
             })
-            .finally(() => setAgentLoading(false));
+            .finally(() => { if (load === generation.current) setAgentLoading(false); });
     };
 
     // 切换题目时重新加载该题的会话；离开页面时取消进行中的流
@@ -508,14 +555,23 @@ export function WorkbenchPage() {
         setAgentProgress(null);
         setAgentJobId(null);
         setAgentRevisions({});
-        if (detail && problem) {
+        setProblemTab("statement");
+        if (detail?.aiMode === "closed") setAgentDisabledReason("本场考试未开启 AI");
+        if (unavailableProject) setAgentDisabledReason("该题使用已停用的分附件格式");
+        if (detail && problem && !unavailableProject && detail.aiMode !== "closed") {
             loadAgent();
         }
         return () => {
+            generation.current = {};
             agentAbortRef.current?.abort();
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [detail?.id, problem?.problemId]);
+
+    const remaining = detail ? Math.max(0, detail.submitLimit - used) : 0;
+    const currentCode = bundled ? bundle.files[currentFileLabel] || "" : (currentPath && contents[currentPath]) || "";
+    const sourceKey = bundled ? JSON.stringify(bundle.files) : currentCode;
+    const original = Object.prototype.hasOwnProperty.call(problem?.publicFiles || {}, currentFileLabel);
 
     /** 发送 Agent 消息：消费 SSE 流并同步回复、工具调用与代码修改 */
     const handleSend = () => {
@@ -619,19 +675,18 @@ export function WorkbenchPage() {
             }
         };
 
-        streamAgentMessage(sessionIdValue, {
+        setAgentAction("answer");
+        setAgentScope("file");
+        (bundled ? bundle.snapshot() : Promise.resolve({})).then(source => streamAgentMessage(sessionIdValue, {
+            ...source,
             content: text,
             action: agentAction,
             scope: agentScope,
-            activeFile: projectProblem ? undefined : currentPath,
-            code: projectProblem ? undefined : currentCode,
-            workspaceRevision: !projectProblem && currentPath ? agentRevisions[currentPath] : undefined,
-            workspaceFiles: problem?.publicFiles ? Object.fromEntries(
-                filesForProblem(problem).map(file => [file.path, contents[file.path] ?? file.content])
-            ) : undefined,
-            workspaceRevisions: problem?.publicFiles ? agentRevisions : undefined,
+            activeFile: currentPath,
+            code: bundled ? undefined : currentCode,
+            workspaceRevision: !bundled && currentPath ? agentRevisions[currentPath] : undefined,
             clientMessageId: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        }, handleEvent, controller.signal)
+        }, handleEvent, controller.signal))
             .then(() => {
                 if (controller.signal.aborted) {
                     return;
@@ -658,6 +713,8 @@ export function WorkbenchPage() {
             .catch((e: ApiError) => {
                 if (!controller.signal.aborted) {
                     setAgentError(e.message);
+                    setAgentDraft(text);
+                    setAgentMessages(current => current.filter(message => message.seq >= 0));
                 }
             })
             .finally(() => {
@@ -680,8 +737,11 @@ export function WorkbenchPage() {
         if (change.status !== "applied") {
             return;
         }
-        revertAgentChange(change.changeId)
+        const load = generation.current;
+        saveBeforeSwitch().then(() => revertAgentChange(change.changeId))
             .then(result => {
+                if (generation.current !== load) return;
+                if (bundled) bundle.refresh();
                 setContents(current => ({ ...current, [result.path]: result.content }));
                 setModified(current => ({ ...current, [result.path]: false }));
                 setAgentRevisions(current => ({ ...current, [result.path]: result.revision }));
@@ -705,15 +765,12 @@ export function WorkbenchPage() {
             toast(`本题提交次数已用完（上限 ${detail.submitLimit} 次）`, "warning");
             return;
         }
-        const projectFiles = problem.publicFiles ? Object.fromEntries(
-            Object.entries(problem.publicFiles).map(([name, initial]) => [
-                name, contents[`p${problem.problemId}/${name}`] ?? initial,
-            ]).filter(([name, content]) => content !== problem.publicFiles![name])
-        ) : undefined;
-        if (projectProblem && !projectWorkspace.current) return;
+        const projectFiles = problem.publicFiles ? Object.keys(bundle.files).filter(
+            name => bundle.files[name] !== problem.publicFiles![name]) : undefined;
+        if (unavailableProject) return;
         const confirmed = window.confirm(
             `确认提交「任务 ${problem.order + 1}：${problem.title}」？\n` +
-            (projectFiles ? `本次提交 ${Object.keys(projectFiles).length} 个修改文件，其他文件沿用题包初始版本。\n` : "") +
+            (projectFiles ? `本次提交 ${projectFiles.length} 个修改文件，其他文件沿用题包初始版本。\n` : "") +
             `提交后在后台自动判题，本题剩余 ${remaining - 1} 次机会。`
         );
         if (!confirmed) {
@@ -721,9 +778,8 @@ export function WorkbenchPage() {
         }
         setSubmitting(true);
         try {
-            const submission: SubmissionSource = projectProblem
-                ? await projectWorkspace.current!.snapshot() : currentCode;
-            const result = await submitCode(detail.id, problem.problemId, submission, problem.language, projectFiles);
+            const submission: SubmissionSource = bundled ? await bundle.snapshot() : currentCode;
+            const result = await submitCode(detail.id, problem.problemId, submission, problem.language);
                 setSubmissions(current => [
                     {
                         id: result.submission.id,
@@ -733,7 +789,7 @@ export function WorkbenchPage() {
                         language: problem.language,
                         status: result.submission.status,
                         created: result.submission.created,
-                        code: projectProblem ? "" : currentCode,
+                        code: bundled ? "" : currentCode,
                     },
                     ...current,
                 ]);
@@ -854,16 +910,16 @@ export function WorkbenchPage() {
                             <Icon name="clock" size={14}/>
                             {finished ? "考试已结束" : `剩余 ${formatCountdown(seconds)}`}
                         </div>
-                        {!projectProblem && <div className="save-status">
+                        {!unavailableProject && <div className="save-status">
                             <span className="dot" style={edited ? { background: "#f59e0b" } : undefined}/>
-                            {edited ? "有未保存修改" : (savedClock ? `已自动保存 ${savedClock}` : "自动保存已开启")}
+                            {bundled ? bundle.status : edited ? "有未保存修改" : (savedClock ? `已自动保存 ${savedClock}` : "自动保存已开启")}
                         </div>}
                         <button className="btn-submit" type="button"
                                 onClick={handleSubmit}
-                                disabled={submitting || finished || remaining <= 0 || (projectProblem && !projectConfigured)}
+                                disabled={submitting || finished || (bundled && !bundle.ready) || remaining <= 0 || unavailableProject}
                                 title={finished ? "考试已结束" : remaining <= 0 ? "本题提交次数已用完" : undefined}>
                             <Icon name="arrow-up" size={14} strokeWidth={1.9}/>
-                            {submitting ? "提交中…" : projectProblem ? "提交工程" : "提交答卷"}
+                            {submitting ? "提交中…" : problem?.type === "engineering" ? "提交工程" : "提交答卷"}
                             <span className="sub">剩余 {remaining} 次</span>
                         </button>
                         <div className="avatar">{(user?.nickname || "生").slice(0, 1)}</div>
@@ -879,10 +935,10 @@ export function WorkbenchPage() {
                                     任务 {problem.order + 1} / {problems.length} · {problem.title}
                                 </span>
                                 <span className="meta-chip blue">{TypeLabels[problem.type] || problem.type}</span>
-                                <span className="meta-chip">{projectProblem ? "在线工程" : problem.language}</span>
+                                <span className="meta-chip">{unavailableProject ? "旧版工程题" : problem.language}</span>
                                 {problem.publicFiles && (
                                     <span className="meta-chip blue">
-                                        {Object.keys(problem.publicFiles).length} 个文件一并提交
+                                        {Object.keys(bundle.files).length} 个工作区文件
                                     </span>
                                 )}
                             </>
@@ -891,7 +947,7 @@ export function WorkbenchPage() {
                         <span className="meta-chip green"><span className="status-dot"/>提交后自动判题</span>
                     </div>
                     <div className="metabar-right">
-                        <span>{projectProblem ? "网页编辑与判题" : "本地草稿自动保存"}</span>
+                        <span>{unavailableProject ? "已停用" : bundled ? "网页编辑与判题" : "本地草稿自动保存"}</span>
                         <span className="divider-dot">·</span>
                         <span className="link" onClick={() => history.push(Routes.examPrecheck(examId))}>
                             查看考试须知
@@ -906,22 +962,30 @@ export function WorkbenchPage() {
                             <button type="button"
                                     className="link"
                                     style={{ fontSize: 11 }}
-                                    title="立即把当前代码写入本地草稿"
-                                    disabled={projectProblem} onClick={handleSaveDraft}>
-                                保存草稿
+                                    disabled={unavailableProject || finished || (bundled && !bundle.ready)}
+                                    onClick={() => bundled ? bundle.snapshot().catch(e => toast(e.message, "warning")) : handleSaveDraft()}>
+                                {bundled ? "保存工程" : "保存草稿"}
                             </button>
                         </div>
+                        {bundled && bundle.error && <div className="bundle-row" role="alert">
+                            {bundle.error}<button className="link" onClick={bundle.recover}>重新加载</button>
+                        </div>}
+                        {bundled && !finished && bundle.ready && <div className="bundle-row">
+                            {problem?.bundleOptions?.allowNewFiles && <button className="link" onClick={addFile}>＋ 新建文件</button>}
+                            <button className="link" onClick={restore}>{original ? "还原当前文件" : "删除当前文件"}</button>
+                        </div>}
                         <div className="section-label">{detail.course || "EXAM"}</div>
                         <div className="tree">
                             {problems.map(item => {
-                                const files = filesForProblem(item);
+                                const files = bundled && item.problemId === problem?.problemId ?
+                                    filesForProblem({ ...item, publicFiles: bundle.files }) : filesForProblem(item);
                                 return (
                                     <React.Fragment key={item.problemId}>
                                         <div className={"tree-row root" + (item.problemId === problem?.problemId ? " active" : "")} title={item.title}
                                              onClick={async () => {
                                                  if (item.problemId === problem?.problemId) return;
                                                  try {
-                                                     if (!finished) await projectWorkspace.current?.save();
+                                                     await saveBeforeSwitch();
                                                      setCurrentProblemId(item.problemId);
                                                  } catch (error) {
                                                      toast((error as Error).message, "warning");
@@ -940,7 +1004,7 @@ export function WorkbenchPage() {
                                                      onClick={async () => {
                                                          try {
                                                              if (item.problemId !== problem?.problemId && !finished) {
-                                                                 await projectWorkspace.current?.save();
+                                                                 await saveBeforeSwitch();
                                                              }
                                                              setCurrentProblemId(item.problemId);
                                                              setSelectedProjectFile(current => ({ ...current, [item.problemId]: file.path }));
@@ -993,7 +1057,9 @@ export function WorkbenchPage() {
                     </aside>}
                     problem={<div className="problem">
                             <div className="tabs">
-                                {ProblemTabs.map(tab => (
+                                {ProblemTabs.filter(tab => tab.key === "materials" ?
+                                    !!(problem?.bundleOptions?.materials.length || problem?.bundleOptions?.fixtures.length) :
+                                    tab.key !== "samples" || !bundled).map(tab => (
                                     <div key={tab.key}
                                          className={"tab" + (problemTab === tab.key ? " active" : "")}
                                          onClick={() => setProblemTab(tab.key)}>
@@ -1011,6 +1077,8 @@ export function WorkbenchPage() {
                                 </div>
                             </div>
 
+                            {problem?.bundleOptions && problemTab === "materials" &&
+                                <BundleMaterials key={problem.problemId} exam={detail.id} problem={problem}/>}
                             {problem && problemTab === "statement" && (
                                 <div className="problem-body">
                                     <div className="problem-title-row">
@@ -1087,21 +1155,8 @@ export function WorkbenchPage() {
                             )}
                         </div>}
                     editor={<div className="editor">
-                            {projectProblem && problem ? (
-                                <>
-                                    <div className="project-workspace-materials">
-                                        {projectConfigured && ([...(problem.hasStarterArchive ? ["starter.zip" as const] : []), "public.py" as const]).map(asset => (
-                                            <button className="btn btn-secondary btn-sm" type="button" key={asset}
-                                                    onClick={() => void downloadProjectAsset(detail.id, problem.problemId, asset)
-                                                        .catch((error: ApiError) => toast(error.message, "warning"))}>
-                                                {asset === "starter.zip" ? "下载课程资料" : "下载公开评分脚本"}
-                                            </button>
-                                        ))}
-                                    </div>
-                                    {projectConfigured ? <ProjectWorkspacePanel key={detail.id + ":" + problem.problemId}
-                                        ref={projectWorkspace} examId={detail.id} problem={problem} finished={finished}/>
-                                        : <p className="problem-body" role="status">此题尚未配置评分脚本。</p>}
-                                </>
+                            {unavailableProject ? (
+                                <p className="problem-body" role="status">该题使用已停用的分附件格式，请联系教师重新导入工程题 ZIP。</p>
                             ) : <>
                             <div className="editor-tabs">
                                 <div className={"editor-tab active"}>
@@ -1121,12 +1176,12 @@ export function WorkbenchPage() {
                                             <option key={option.id} value={option.id}>{option.label}</option>
                                         ))}
                                     </select>
-                                    <span className="ok">● 本地草稿已开启</span>
+                                    <span className="ok">● {bundled ? bundle.status : "本地草稿已开启"}</span>
                                 </div>
                             </div>
                             <div className="editor-body">
                                 {currentPath ? (
-                                    <CodeEditor key={"editor-" + editorEpoch}
+                                    <CodeEditor key={"editor-" + editorEpoch + "-" + (bundled ? prefix + bundle.epoch : "single")}
                                                 path={currentPath}
                                                 initialValue={currentCode}
                                                 language={currentLanguage}
@@ -1137,9 +1192,14 @@ export function WorkbenchPage() {
                             </div>
                             {problem && (
                                 <SampleRunPanel examId={detail.id} problem={problem}
-                                                code={currentCode} finished={finished}/>
+                                                code={sourceKey} prepareSource={bundled ? bundle.snapshot : undefined} finished={finished}/>
                             )}
                             </>}
+                            {problem && !unavailableProject && <details className="bundle-terminal" key={problem.problemId}>
+                                <summary>交互终端 · 独立运行，临时改动不会交卷</summary>
+                                <TerminalPanel examId={detail.id} problem={problem} finished={finished}
+                                    code={sourceKey} prepareSource={bundled ? bundle.snapshot : undefined}/>
+                            </details>}
                         </div>}
                     agent={<aside className="agent">
                         <div className="agent-head">
@@ -1151,7 +1211,7 @@ export function WorkbenchPage() {
                                     <div className="agent-name">Coding Agent</div>
                                     <div className="agent-sub">
                                         {agentCaps
-                                            ? `${agentCaps.levelLabel} · ${agentCaps.model}${agentCaps.mock ? " · 本地模拟" : ""}`
+                                            ? `${agentCaps.canEditCode ? agentCaps.levelLabel : "仅回答"} · ${agentCaps.model}${agentCaps.mock ? " · 本地模拟" : ""}`
                                             : agentDisabledReason || (agentLoading ? "正在加载…" : "未接入")}
                                     </div>
                                 </div>
@@ -1174,12 +1234,12 @@ export function WorkbenchPage() {
                             <div className="agent-tabs">
                                 <span className={"agent-tab" + (agentTab === "chat" ? " active" : "")}
                                       onClick={() => setAgentTab("chat")}>对话</span>
-                                <span className={"agent-tab" + (agentTab === "changes" ? " active" : "")}
+                                {(agentCaps.canEditCode || agentChanges.length > 0) && <span className={"agent-tab" + (agentTab === "changes" ? " active" : "")}
                                       onClick={() => setAgentTab("changes")}>
                                     修改{agentChanges.length > 0 ? ` ${agentChanges.length}` : ""}
-                                </span>
+                                </span>}
                                 <span className="agent-tab-hint">
-                                    {agentCaps.canEditCode ? "AI 可以直接修改工作区" : "AI 按提问范围回答，不修改工作区"}
+                                    {agentCaps.canEditCode ? "默认仅回答，可逐轮授权运行或修改" : "AI 按提问范围回答，不修改工作区"}
                                 </span>
                             </div>
                         )}
@@ -1188,7 +1248,7 @@ export function WorkbenchPage() {
                             <span className="ctx-label">上下文</span>
                             <span className="ctx-chip">
                                 <Icon name="file" size={10}/>
-                                {currentPath || "—"}
+                                {currentFileLabel || "—"}
                             </span>
                         </div>
 
@@ -1242,8 +1302,8 @@ export function WorkbenchPage() {
                                         <div className="agent-notice">
                                             可以问我题目思路、帮你看代码或分析 bug。
                                             {agentCaps.canEditCode
-                                                ? "当前级别允许我直接修改工作区。"
-                                                : "我会针对你的具体问题回答，不提供整题代码，也不会改动工作区。"}
+                                                ? "默认只回答，运行或修改代码需在本轮单独授权。"
+                                                : "本题仅开放问答，我会根据当前代码和考试规则回答。"}
                                         </div>
                                     )}
                             </div>
@@ -1276,7 +1336,7 @@ export function WorkbenchPage() {
                             </div>
                         )}
 
-                        <div className="agent-input-wrap">
+                        {!unavailableProject && detail.aiMode !== "closed" && <div className="agent-input-wrap">
                             <div className="agent-input">
                                 <textarea style={AgentInputStyle}
                                           value={agentDraft}
@@ -1304,9 +1364,9 @@ export function WorkbenchPage() {
                                                     aria-label="本轮 AI 授权"
                                                     onChange={event => setAgentAction(event.target.value as "answer" | "run" | "edit" | "solve")}>
                                                 <option value="answer">仅回答</option>
-                                                <option value="run">运行验证</option>
-                                                <option value="edit">允许修改</option>
-                                                {problem?.publicFiles && <option value="solve">实现并验证</option>}
+                                                {agentCaps.actions.includes("run") && <option value="run">运行验证</option>}
+                                                {agentCaps.actions.includes("edit") && <option value="edit">允许修改</option>}
+                                                {agentCaps.actions.includes("solve") && <option value="solve">实现并验证</option>}
                                             </select>
                                         )}
                                         {agentCaps?.canEditCode && problem?.publicFiles && ["edit", "solve"].includes(agentAction) && (
@@ -1351,14 +1411,14 @@ export function WorkbenchPage() {
                                 <Icon name="lock" size={10} strokeWidth={2}/>
                                 对话会留痕，可供学习过程分析
                             </div>
-                        </div>
+                        </div>}
                     </aside>}
                 />
 
                 {/* 底部状态栏 */}
                 <footer className="statusbar">
                     <div className="status-left">
-                        <span className="status-item"><span className="status-dot"/>本地作答模式</span>
+                        <span className="status-item"><span className="status-dot"/>{bundled ? "工程工作区" : "本地作答模式"}</span>
                         <span className="status-item">提交后自动判题</span>
                     </div>
                     <div className="status-right">

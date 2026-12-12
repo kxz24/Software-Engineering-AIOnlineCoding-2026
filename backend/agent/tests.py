@@ -1299,7 +1299,7 @@ class ProjectHarnessRoutingTests(AgentBaseTestCase):
         self.assertIn("print(1)", excerpt)
         self.assertNotIn("other", excerpt)
 
-    @override_settings(AGENT_PROJECT_HARNESS_ENABLED=True)
+    @override_settings(AGENT_PROJECT_HARNESS_ENABLED=True, DEEPSEEK_API_KEY="test")
     def test_edit_job_requires_open_mode_and_explicit_scope(self):
         limited = service.get_or_create_session(self.exam, self.student, self.problem)
         self.auth()

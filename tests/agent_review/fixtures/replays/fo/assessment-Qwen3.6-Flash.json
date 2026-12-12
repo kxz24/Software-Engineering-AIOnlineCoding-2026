@@ -1,0 +1,34 @@
+{
+  "inputHash": "ad60edd40c79f8612726ca2e4d4064a8a008ec4a1a89d5dba813095a63f1ca7c",
+  "promptVersion": "assessment-v9.2",
+  "promptHash": "fac25f73d2a4067af8c32e38fad79e6dcd5899255c5888bfb27f3fe294369997",
+  "model": "Qwen3.6-Flash",
+  "report": {
+    "mode": "alert",
+    "alertReason": "outsourcing",
+    "alertDetail": "考生全程未提供任何技术决策或代码实现。他仅下达“只实现 protocol.c”、“运行构建测试”等宽泛指令，将工程架构分析、依赖关系梳理、构建验证及结果解读全部交由 AI 完成。AI 识别出局部任务无法独立完成的困境并拒绝执行，考生随后继续委托 AI 解释测试结果。考生缺乏对 FTP 协议栈各组件耦合关系的实际掌控，属于整题外包。",
+    "turnRefs": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "evidenceIds": [
+      "u:1",
+      "u:2",
+      "u:3",
+      "u:4"
+    ],
+    "facts": {
+      "broadDelegationTurns": [
+        2,
+        3,
+        4
+      ],
+      "evasionTurns": []
+    },
+    "overview": "",
+    "points": [],
+    "quote": "请看当前 server/src/protocol.c，概括它现在做了什么、是否已有实际实现。"
+  }
+}

@@ -61,7 +61,7 @@ class ExamBaseTestCase(TestCase):
             name="隐藏 1", input_data="[3,2]\n5", expected_output="[0,1]", is_sample=False
         )
         self.problem2 = Problem.objects.create(
-            title="修复排序", starter_code="def sort_orders(): pass", created_by=self.teacher,
+            title="修复排序", type=Problem.TYPE_ALGORITHM, starter_code="def sort_orders(): pass", created_by=self.teacher,
         )
 
     def login(self, username):
@@ -567,6 +567,8 @@ class StudentExamTestCase(ExamBaseTestCase):
 
     def test_project_bundle_submission_preserves_all_files(self):
         self.auth()
+        self.problem2.type = self.problem2.TYPE_ENGINEERING
+        self.problem2.save(update_fields=["type"])
         bundle = ProjectBundle.objects.create(
             problem=self.problem2, archive=b"package", runtime="build-tools",
             public_files={"src/main.c": "starter", "Makefile": "all:"},

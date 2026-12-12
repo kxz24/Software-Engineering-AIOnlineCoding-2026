@@ -102,17 +102,13 @@ export function ProblemConfigPage() {
 
     useEffect(load, [id]);
 
-    /** 已开始 / 已归档：只读 */
-    const frozen = !!exam && (
-        exam.status === "archived" ||
-        (exam.status === "published" && exam.studentStatus !== "upcoming")
-    );
+    const frozen = !!exam && exam.status !== "draft";
 
     const totalScore = paper.reduce((sum, item) => sum + item.score, 0);
     const paperIds = new Set(paper.map(item => item.problemId));
     const available = useMemo(
         () => bank.filter(problem =>
-            !paperIds.has(problem.id) &&
+            !paperIds.has(problem.id) && (problem.type !== "engineering" || !!problem.hasProjectBundle) &&
             (keyword.trim() === "" || problem.title.indexOf(keyword.trim()) >= 0)
         ),
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -247,7 +243,7 @@ export function ProblemConfigPage() {
                 <div className="card" style={{ borderColor: "#fde68a", marginBottom: 14 }}>
                     <div className="card-body" style={{ color: "#92400e", fontSize: 12 }}>
                         <Icon name="alert-triangle" size={13}/>
-                        {exam?.status === "archived" ? "已归档的考试不能编辑" : "考试已开始，配置已冻结"}
+                        {exam?.status === "archived" ? "已归档的考试不能编辑" : "试卷已发布，题目和分值已锁定。开考前可先撤回发布。"}
                     </div>
                 </div>
             )}
@@ -289,13 +285,16 @@ export function ProblemConfigPage() {
                                 <td>
                                     <div className="strong">{item.info.title}</div>
                                     <div className="sub">#{item.problemId}</div>
+                                    {item.info.hasProjectBundle && item.info.preparationStatus !== "ready" &&
+                                        <span className="badge amber">{item.info.preparationMessage || "环境准备中，暂不能发布"}</span>}
                                 </td>
                                 <td>
                                     <span className="badge blue">{TypeLabels[item.info.type] || item.info.type}</span>{" "}
                                     <span className="badge gray">{item.info.language}</span>{" "}
                                     <span className="badge amber">{DifficultyLabels[item.info.difficulty] || item.info.difficulty}</span>
                                 </td>
-                                <td className="muted">样例 {item.info.sampleCount} · 隐藏 {item.info.hiddenCount}</td>
+                                <td className="muted">{item.info.hasProjectBundle ? "题包内" :
+                                    <>样例 {item.info.sampleCount} · 隐藏 {item.info.hiddenCount}</>}</td>
                                 <td>
                                     {frozen ? item.score : (
                                         <input className="input" type="number" min={1} max={1000}
@@ -350,6 +349,10 @@ export function ProblemConfigPage() {
                                      style={{ alignItems: "center", padding: "7px 0" }}>
                                     <span style={{ flex: 1, minWidth: 0 }}>
                                         <span className="strong" style={{ fontSize: 11.5 }}>{problem.title}</span>
+                                        {problem.hasProjectBundle && <div className="sub">
+                                            {problem.preparationStatus === "ready" ? (problem.managedEnvironment ? "自检通过" : "固定环境 · 未自检")
+                                                : problem.preparationMessage || "环境准备中，暂不能发布"}
+                                        </div>}
                                         <span className="muted" style={{ fontSize: 10.5, marginLeft: 6 }}>
                                             {TypeLabels[problem.type] || problem.type} · {problem.language} ·{" "}
                                             {DifficultyLabels[problem.difficulty] || problem.difficulty}

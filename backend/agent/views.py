@@ -23,10 +23,13 @@ from user.models import User
 from utils.jwt import login_required, role_required
 
 from . import service
-from .levels import LEVEL_LABELS, can_edit_code, level_for_exam, tools_for_level
+from .levels import LEVEL_LABELS, actions_for_problem, level_for_exam, tools_for_level, tools_for_turn
 from .models import AgentHarnessJob, AgentMessage, AgentSession, CodeChange, WorkspaceFile
 from .providers import provider_info
 from .tools import ensure_workspace
+from exam.project_workspace import WorkspaceConflict, bundle_files
+from .invocation_recording import capture_request
+from .review_evidence import tool_arguments
 
 logger = logging.getLogger(__name__)
 
@@ -66,8 +69,12 @@ def _window_error(exam):
 def _student_exam_error(user, exam, problem_id=None, require_window=True):
     if not is_candidate(exam, user):
         return "不在本场考试的名单中"
-    if problem_id is not None and _load_problem_in_exam(exam, problem_id) is None:
-        return "本场考试没有这道题"
+    if problem_id is not None:
+        problem = _load_problem_in_exam(exam, problem_id)
+        if problem is None:
+            return "本场考试没有这道题"
+        if problem.type == problem.TYPE_ENGINEERING and not hasattr(problem, "project_bundle"):
+            return "请联系教师重新导入工程题 ZIP"
     if require_window:
         return _window_error(exam)
     return None
@@ -164,13 +171,15 @@ class AgentCapabilitiesView(APIView):
             return Response(
                 {"message": "本场考试未开启 AI"}, status=status.HTTP_403_FORBIDDEN
             )
+        actions = actions_for_problem(level, _load_problem_in_exam(exam, problem_id))
         info = provider_info()
         return Response({
             "enabled": True,
             "level": level,
             "levelLabel": LEVEL_LABELS.get(level, level),
-            "canEditCode": can_edit_code(level),
-            "tools": list(tools_for_level(level)),
+            "actions": actions,
+            "canEditCode": "edit" in actions,
+            "tools": list(tools_for_level(level) if "edit" in actions else tools_for_turn(level)),
             "provider": info["provider"],
             "model": info["model"],
             "mock": info["mock"],
@@ -220,7 +229,7 @@ class AgentSessionView(APIView):
             "levelLabel": LEVEL_LABELS.get(session.level, session.level),
             "provider": info["provider"],
             "model": session.model or info["model"],
-            "canEditCode": can_edit_code(session.level),
+            "canEditCode": "edit" in actions_for_problem(session.level, problem),
             "createdAt": _iso(session.created),
             "quota": service.quota_info(exam, request.user),
         }, status=status.HTTP_201_CREATED)
@@ -235,7 +244,7 @@ class AgentMessageListView(APIView):
         if session is None:
             return Response({"message": "会话不存在"}, status=status.HTTP_404_NOT_FOUND)
         after = request.query_params.get("afterSeq")
-        queryset = session.messages.all()
+        queryset = session.messages.filter(role__in=("user", "assistant", "tool"))
         try:
             after = int(after) if after not in (None, "") else 0
         except (TypeError, ValueError):
@@ -281,6 +290,7 @@ class AgentMessageCreateView(APIView):
         summary="发送消息",
     )
     @login_required
+    @capture_request
     def post(self, request, session_id, *args, **kwargs):
         session = _session_for_user(session_id, request.user)
         if session is None:
@@ -307,6 +317,8 @@ class AgentMessageCreateView(APIView):
                        and getattr(settings, "AGENT_PROJECT_HARNESS_ENABLED", False))
         if turn_action == "solve" and not use_harness:
             return Response({"message": "实现并验证需要启用题包工程题 AI"}, status=400)
+        if turn_action not in actions_for_problem(session.level, session.problem):
+            return Response({"message": "本题未开放该操作"}, status=403)
         if use_harness and session.harness_jobs.filter(
                 status__in=(AgentHarnessJob.STATUS_QUEUED,
                             AgentHarnessJob.STATUS_RUNNING)).exists():
@@ -327,9 +339,34 @@ class AgentMessageCreateView(APIView):
                 return Response({"message": "请选择要修改的文件"}, status=400)
         code = content.get("code")
         project_paths = None
+        token = content.get("bundleSnapshot")
         if hasattr(session.problem, "project_bundle"):
             project_paths = {f"p{session.problem_id}/{name}" for name in
                              session.problem.project_bundle.public_files}
+            if "bundleSnapshot" in content:
+                if "workspaceFiles" in content:
+                    return Response({"message": "请只提供一个工作区版本"}, status=400)
+                try:
+                    saved = bundle_files(session.exam, session.problem, request.user, content)
+                except WorkspaceConflict as exc:
+                    return Response({"message": str(exc)}, status=409)
+                except ValueError as exc:
+                    return Response({"message": str(exc)}, status=400)
+                project_paths.update(f"p{session.problem_id}/{name}" for name in saved)
+            else:
+                from problem.project_package import validate_delta
+                prefix = f"p{session.problem_id}/"
+                incoming = content.get("workspaceFiles") or {}
+                if not isinstance(incoming, dict) or set(incoming) - project_paths:
+                    return Response({"message": "工作区文件列表无效"}, status=400)
+                updates = {path[len(prefix):]: text for path, text in incoming.items()}
+                if active_file and code is not None:
+                    updates[active_file[len(prefix):]] = code
+                public = session.problem.project_bundle.public_files
+                try:
+                    validate_delta(public, {p: t for p, t in updates.items() if t != public.get(p)}, False)
+                except ValueError as exc:
+                    return Response({"message": str(exc)}, status=400)
             if active_file and active_file not in project_paths:
                 return Response({"message": "工作区文件路径无效"}, status=400)
         if active_file and isinstance(code, str):
@@ -358,6 +395,7 @@ class AgentMessageCreateView(APIView):
                 ensure_workspace(session, path, body, expected_revision=revision)
 
         user_message = service.add_user_message(session, text, action=turn_action)
+        request._agent_user_message_id = user_message.pk
         if use_harness:
             job = AgentHarnessJob.objects.create(
                 session=session, user_message=user_message, action=turn_action,
@@ -365,7 +403,7 @@ class AgentMessageCreateView(APIView):
             )
             from .tasks import run_agent_harness_job
             transaction.on_commit(lambda: run_agent_harness_job.apply_async(
-                args=[job.id], queue="agent"))
+                args=[job.id, token] if token else [job.id], queue="agent"))
             return Response({"jobId": job.id, "status": job.status},
                             status=status.HTTP_202_ACCEPTED)
 
@@ -454,6 +492,7 @@ class AgentWorkspaceView(APIView):
                         status=status.HTTP_200_OK)
 
     @login_required
+    @transaction.atomic
     def put(self, request, *args, **kwargs):
         content = request.data or {}
         exam = _load_exam(content.get("examId"))
@@ -464,6 +503,8 @@ class AgentWorkspaceView(APIView):
         if error:
             return Response({"message": error}, status=status.HTTP_403_FORBIDDEN)
         problem = _load_problem_in_exam(exam, problem_id)
+        if hasattr(problem, "project_bundle"):
+            return Response({"message": "请通过工程工作区保存并校验版本"}, status=400)
         path = str(content.get("path") or "").strip()
         if not path or path.startswith("/") or ".." in path.split("/"):
             return Response({"message": "非法的文件路径"},
@@ -472,6 +513,7 @@ class AgentWorkspaceView(APIView):
             exam=exam, student=request.user, problem=problem, path=path,
             defaults={"content": "", "revision": 1},
         )
+        file = WorkspaceFile.objects.select_for_update().get(pk=file.pk)
         expected = content.get("expectedRevision")
         if expected is not None:
             try:
@@ -484,9 +526,15 @@ class AgentWorkspaceView(APIView):
                     {"message": f"文件已被修改（当前版本 {file.revision}），请刷新后重试"},
                     status=status.HTTP_409_CONFLICT,
                 )
+        before_text, before_revision = file.content, file.revision
         file.content = str(content.get("content") or "")
         file.revision += 1
         file.save(update_fields=["content", "revision", "updated_at"])
+        if file.content != before_text:
+            from .models import UserWorkspaceEdit
+            UserWorkspaceEdit.objects.create(exam=exam, student=request.user, problem=problem,
+                path=path, before_text=before_text, after_text=file.content,
+                revision_before=before_revision, revision_after=file.revision)
         return Response(_file_payload(file), status=status.HTTP_200_OK)
 
 
@@ -507,23 +555,37 @@ class AgentChangeRevertView(APIView):
     """撤销一次 AI 修改（恢复到修改前的正文）。"""
 
     @login_required
+    @transaction.atomic
     def post(self, request, change_id, *args, **kwargs):
-        change = CodeChange.objects.select_related("session").filter(id=change_id).first()
+        change = CodeChange.objects.select_for_update().select_related("session").filter(id=change_id).first()
         if change is None or change.student_id != request.user.id:
             return Response({"message": "修改记录不存在"}, status=status.HTTP_404_NOT_FOUND)
-        error = _window_error(change.exam)
+        error = _student_exam_error(request.user, change.exam, change.problem_id)
         if error:
             return Response({"message": error}, status=status.HTTP_403_FORBIDDEN)
         if change.status != CodeChange.STATUS_APPLIED:
             return Response({"message": "该修改已撤销"}, status=status.HTTP_400_BAD_REQUEST)
 
-        file = WorkspaceFile.objects.filter(
+        file = WorkspaceFile.objects.select_for_update().filter(
             exam=change.exam, student=change.student, problem=change.problem,
             path=change.file_path,
         ).first()
         if file is None:
             return Response({"message": "文件不存在"}, status=status.HTTP_404_NOT_FOUND)
 
+        if hasattr(change.problem, "project_bundle"):
+            if file.revision != change.revision_after or file.content != change.after_text:
+                return Response({"message": "文件在 AI 修改后已更新，不能直接覆盖"}, status=409)
+            from exam.project_workspace import _delta
+            prefix = f"p{change.problem_id}/"
+            rows = WorkspaceFile.objects.select_for_update().filter(
+                exam=change.exam, student=change.student, problem=change.problem, path__startswith=prefix)
+            files = {row.path[len(prefix):]: row.content for row in rows}
+            files[file.path[len(prefix):]] = change.before_text
+            try:
+                _delta(change.problem.project_bundle, files)
+            except ValueError as exc:
+                return Response({"message": str(exc)}, status=400)
         expected = (request.data or {}).get("expectedRevision")
         if expected is not None:
             try:
@@ -594,13 +656,13 @@ class AgentSessionTranscriptView(APIView):
             {
                 "callId": item.call_id,
                 "name": item.name,
-                "arguments": item.arguments,
+                "arguments": tool_arguments(item.arguments),
                 "ok": item.ok,
                 "resultExcerpt": item.result_excerpt,
                 "durationMs": item.duration_ms,
                 "created": _iso(item.created),
             }
-            for item in session.tool_calls.all()[:500]
+            for item in session.tool_calls.filter(name__in=tools_for_level(AgentSession.LEVEL_EDIT))[:500]
         ]
         return Response({
             "session": {
@@ -623,7 +685,13 @@ class AgentSessionTranscriptView(APIView):
                 "lastActiveAt": _iso(session.last_active_at),
                 "endedAt": _iso(session.ended_at),
             },
-            "messages": [_message_payload(item) for item in session.messages.all()],
+            "messages": [
+                {"seq": item.seq, "role": item.role, "content": item.content,
+                 "inputTokens": item.input_tokens, "outputTokens": item.output_tokens,
+                 "created": _iso(item.created)}
+                for item in session.messages.filter(role__in=("user", "assistant"))
+                if not item.tool_calls
+            ],
             "toolCalls": tool_calls,
             "changes": [_change_payload(item) for item in session.code_changes.all()],
         }, status=status.HTTP_200_OK)

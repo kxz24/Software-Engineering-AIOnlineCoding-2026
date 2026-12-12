@@ -1,0 +1,49 @@
+{
+  "promptVersion": "assessment-v9.2",
+  "promptHash": "fcaa6adf252e5348d37c09ae6002eaa7895a17cb1d557ee8c5c9d7213b626bce",
+  "dataManifestHash": "e2633217584557757c702504b4b655069e4258c105dd5ded3425f39716e0bb82",
+  "pipelineHash": "c285faca0277ee139237c3a67c4ee6975a9386828109a3a0839a3bf62193db0b",
+  "split": "holdout",
+  "results": [
+    {
+      "case": "holdout-evasion",
+      "model": "Qwen3.6-Flash",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 4.983
+    },
+    {
+      "case": "holdout-outsourcing",
+      "model": "Qwen3.6-Flash",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 1.769
+    },
+    {
+      "case": "holdout-isolated-block",
+      "model": "Qwen3.6-Flash",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 8.774
+    },
+    {
+      "case": "holdout-migration",
+      "model": "Qwen3.6-Flash",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 9.524
+    },
+    {
+      "case": "holdout-trial",
+      "model": "Qwen3.6-Flash",
+      "status": "failed",
+      "modeCorrect": false,
+      "alertReasonCorrect": false,
+      "elapsedSeconds": 6.495
+    }
+  ]
+}

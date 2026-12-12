@@ -2,7 +2,11 @@ from django.urls import path
 
 from . import views
 
+from .terminal import TerminalView
+
 urlpatterns = [
+    path("api/v1/my/exams/<int:exam_id>/problems/<int:problem_id>/terminal", TerminalView.as_view()),
+    path("api/v1/my/exams/<int:exam_id>/problems/<int:problem_id>/terminal/<uuid:session_id>", TerminalView.as_view()),
     # 管理端（教师 / 管理员）
     path("api/v1/exams", views.ExamListView.as_view(), name="exams"),
     path("api/v1/exams/<int:exam_id>", views.ExamDetailView.as_view(), name="exam_detail"),

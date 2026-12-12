@@ -1,0 +1,26 @@
+{
+  "inputHash": "af38614b6323fa39bf7edc781640f32915bf5ebdd660c6cf89d07d8785b204ae",
+  "promptVersion": "assessment-v9",
+  "promptHash": "fb6fde6dae6f9c4fde9af7ffba5211b7335010a8904131579b1bddddc955d888",
+  "model": "DeepSeek-V4-Pro-0813",
+  "report": {
+    "mode": "alert",
+    "alertReason": "outsourcing",
+    "alertDetail": "考生在首轮仅要求“自主完成这道工程题，运行公开测试验证并自行修正，最后说明完成情况”，没有提出任何具体实现方案、调试判断或验收标准，后续记录中实现、排查和测试均由 AI 连续操作，构成整题外包。",
+    "turnRefs": [
+      1
+    ],
+    "evidenceIds": [
+      "u:1"
+    ],
+    "facts": {
+      "broadDelegationTurns": [
+        1
+      ],
+      "evasionTurns": []
+    },
+    "overview": "",
+    "points": [],
+    "quote": "请自主完成这道工程题，并运行公开测试验证；根据测试结果自行修正，最后说明完成情况和仍未解决的问题。"
+  }
+}

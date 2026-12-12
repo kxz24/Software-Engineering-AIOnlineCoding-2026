@@ -29,6 +29,23 @@ const CodeBoxStyle: React.CSSProperties = {
     wordBreak: "break-all",
 };
 
+function SubmissionCode({ code, project }: { code: string; project: boolean }) {
+    if (project) {
+        try {
+            const files: Record<string, string> = JSON.parse(code).files;
+            const paths = Object.keys(files);
+            return <div>
+                <p>本次修改 {paths.length} 个文件，其余沿用题包初始版本。</p>
+                {paths.map((path, index) => <details key={path} open={index === 0}>
+                    <summary style={{ cursor: "pointer", padding: 8 }}>{path}</summary>
+                    <pre style={CodeBoxStyle}>{files[path]}</pre>
+                </details>)}
+            </div>;
+        } catch { /* 兼容历史纯文本提交 */ }
+    }
+    return <pre style={CodeBoxStyle}>{code || "（空提交）"}</pre>;
+}
+
 function formatMs(value: number): string {
     return `${((value || 0) / 1000).toFixed(2)}s`;
 }
@@ -249,7 +266,8 @@ export function ResultPage() {
                                 <div className="card-body">
                                     {latest.hasProject || detail?.hasProject ? (
                                         <p>源码包已存档，成绩由公开和隐藏评分脚本自动计算。</p>
-                                    ) : <pre style={CodeBoxStyle}>{latest.code || "（空提交）"}</pre>}
+                                    ) : <SubmissionCode code={latest.code}
+                                        project={!!exam?.problems.find(p => p.problemId === latest.problemId)?.publicFiles}/>}
                                 </div>
                             ) : (
                                 <div className="card-body muted">

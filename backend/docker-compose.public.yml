@@ -1,8 +1,11 @@
 services:
   app:
-    environment:
+    environment: &public-app-env
       DJANGO_ALLOWED_HOSTS: "${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1},82.157.147.142"
       DJANGO_SECURE_COOKIES: "1"
+
+  terminal-api:
+    environment: *public-app-env
 
   edge:
     image: caddy:2.11-alpine

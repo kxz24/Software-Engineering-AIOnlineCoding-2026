@@ -64,7 +64,6 @@ def build(handout, reference, output):
     description = notice + (handout / "README.md").read_text(encoding="utf-8")
     manifest = {
         "title": "Arch Lab：Y86-64 处理器与 ncopy 优化",
-        "description": description,
         "difficulty": "hard",
         "language": "c",
         "environment": {
@@ -79,7 +78,7 @@ def build(handout, reference, output):
     output.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("project.json", json.dumps(manifest, ensure_ascii=False))
-        archive.writestr("public/README.md", description)
+        archive.writestr("statement.md", description)
         for name in ("sum", "rsum", "copy"):
             archive.writestr(
                 f"public/PartA/{name}.ys",
