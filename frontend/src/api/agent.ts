@@ -77,6 +77,7 @@ export interface AgentCapabilities {
     enabled: boolean;
     level: AgentLevel;
     levelLabel: string;
+    actions: string[];
     canEditCode: boolean;
     tools: string[];
     provider: string;
@@ -316,9 +317,8 @@ export async function streamAgentMessage(
         scope?: "file" | "project";
         activeFile?: string;
         code?: string;
+        bundleSnapshot?: import("./client").WorkspaceSource;
         workspaceRevision?: number;
-        workspaceFiles?: Record<string, string>;
-        workspaceRevisions?: Record<string, number>;
         clientMessageId?: string;
     },
     onEvent: (event: AgentStreamEvent) => void,

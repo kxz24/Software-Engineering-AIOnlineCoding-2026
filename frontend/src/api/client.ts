@@ -647,7 +647,11 @@ export interface StudentSample {
 }
 
 /** 学生视角的题目：题面 + 初始代码 + 样例测试（无隐藏测试） */
+export interface BundleAsset { name: string; size: number; id: number }
+
 export interface StudentProblem {
+    bundleOptions?: { allowNewFiles: boolean; publicTests: boolean;
+                      materials: BundleAsset[]; fixtures: BundleAsset[] };
     problemId: number;
     order: number;
     score: number;
@@ -734,15 +738,15 @@ export interface WorkspaceSource {
     workspaceVersion: number;
 }
 
-export type SubmissionSource = string | File | WorkspaceSource;
+export type SubmissionSource = string | File | WorkspaceSource | { bundleSnapshot: WorkspaceSource };
 
 export function fetchProjectWorkspace(examId: number, problemId: number): Promise<ProjectWorkspace> {
     return request(Urls.projectWorkspace(examId, problemId));
 }
 
 export function saveProjectWorkspace(examId: number, problemId: number, files: Record<string, string>,
-                                     source: WorkspaceSource): Promise<ProjectWorkspace> {
-    return request(Urls.projectWorkspace(examId, problemId), { method: "PUT", body: { files, ...source } });
+                                     source: WorkspaceSource, bundle = false): Promise<ProjectWorkspace> {
+    return request(Urls.projectWorkspace(examId, problemId), { method: "PUT", body: bundle ? { bundleChanges: files, ...source } : { files, ...source } });
 }
 
 export function startSampleRun(
@@ -814,12 +818,11 @@ export function submitCode(
     examId: number,
     problemId: number,
     code: SubmissionSource,
-    language?: string,
-    files?: Record<string, string>
+    language?: string
 ): Promise<{ submission: { id: number; problemId: number; status: string; created: string }; used: number; remaining: number }> {
     return request(Urls.mySubmission(examId, problemId), {
         method: "POST",
-        body: files ? { files, language } : submissionBody(code, language),
+        body: submissionBody(code, language),
     });
 }
 
@@ -852,7 +855,12 @@ export function downloadProjectAsset(examId: number, problemId: number, asset: "
     return downloadFile(Urls.projectAsset(examId, problemId, asset), asset);
 }
 
-async function downloadFile(url: string, filename: string): Promise<void> {
+export function bundleAsset(examId: number, problemId: number, group: string, item: BundleAsset, preview: boolean) {
+    const url = Urls.projectAsset(examId, problemId, group + "-" + item.id);
+    return preview ? readFile(url).then(blob => blob.text()) : downloadFile(url, item.name).then(() => "");
+}
+
+async function readFile(url: string) {
     const response = await fetch(url, {
         headers: { Authorization: getToken() || "" },
     });
@@ -860,7 +868,11 @@ async function downloadFile(url: string, filename: string): Promise<void> {
         const json = await readJson(response);
         throw new ApiError(json.message || "下载工程包失败", response.status);
     }
-    const href = URL.createObjectURL(await response.blob());
+    return response.blob();
+}
+
+async function downloadFile(url: string, filename: string): Promise<void> {
+    const href = URL.createObjectURL(await readFile(url));
     const link = document.createElement("a");
     link.href = href;
     link.download = filename;
@@ -911,4 +923,8 @@ export async function importProblemSamples(file: File, problemId?: number | null
         duplicateCount: number;
         uniqueCount: number;
     };
+}
+
+export function terminalRequest(url: string, method: string, body?: SubmissionSource | object): Promise<any> {
+    return request(url, { method, body: body instanceof File || typeof body === "string" ? submissionBody(body) : body });
 }
