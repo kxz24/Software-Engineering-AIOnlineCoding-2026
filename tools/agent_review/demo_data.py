@@ -45,3 +45,19 @@ def replay_data(folder, model="DeepSeek-V4-Pro-0813"):
     if summary.exists() and read_json(summary).get("inputHash") == replay["inputHash"]:
         return apply_summary(replay, read_json(summary))
     return replay
+
+
+def assessment_source(folder):
+    from agent.assessment import assessment_input
+    path = Path(folder) / "assessment-input.json"
+    return read_json(path) if path.exists() else assessment_input(replay_data(folder, "GLM-5.3"), all_records(folder))
+
+
+def assessment_data(folder, model):
+    from agent.replay_summary import MODELS
+    source = assessment_source(folder)
+    path = Path(folder) / f"assessment-{model}.json"
+    content = read_json(path) if path.exists() else None
+    if content and content["inputHash"] != source["inputHash"]:
+        content = None
+    return {"assessment": content, "inputHash": source["inputHash"], "models": MODELS}

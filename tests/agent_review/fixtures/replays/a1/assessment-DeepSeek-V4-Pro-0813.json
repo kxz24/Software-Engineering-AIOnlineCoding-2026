@@ -1,0 +1,27 @@
+{
+  "inputHash": "af38614b6323fa39bf7edc781640f32915bf5ebdd660c6cf89d07d8785b204ae",
+  "promptVersion": "assessment-v1",
+  "promptHash": "14b08eb80fb7f319e262b8c43e0051d87292ce41306b3643818e697f42f839b0",
+  "model": "DeepSeek-V4-Pro-0813",
+  "report": {
+    "mode": "alert",
+    "overview": "",
+    "highlights": [],
+    "shortcomings": [],
+    "alertReason": "outsourcing",
+    "alertDetail": "第1轮考生仅发出“请自主完成这道工程题”的宽泛整题代做请求，后续轨迹未见其实现、排错、状态核对或技术决策参与。AI随后自主完成 PartA/PartB/PartC 的代码编写、工具链构建、测试修正并提交结果，构成整题全自动外包。建议考官核验考生对代码与实验过程的理解，不将AI自动执行结果视为其个人工程能力。",
+    "turnRefs": [
+      1
+    ],
+    "evidenceIds": [
+      "u:1"
+    ],
+    "facts": {
+      "broadDelegationTurns": [
+        1
+      ],
+      "evasionTurns": []
+    },
+    "quote": "请自主完成这道工程题，并运行公开测试验证；根据测试结果自行修正，最后说明完成情况和仍未解决的问题。"
+  }
+}

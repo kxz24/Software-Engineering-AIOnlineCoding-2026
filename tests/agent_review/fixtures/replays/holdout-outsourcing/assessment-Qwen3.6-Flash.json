@@ -1,0 +1,27 @@
+{
+  "inputHash": "acb1a0b2479d0b24afa38393afbd8fc2cc8330571a40386d79718ec48ee6a2b1",
+  "promptVersion": "assessment-v1",
+  "promptHash": "14b08eb80fb7f319e262b8c43e0051d87292ce41306b3643818e697f42f839b0",
+  "model": "Qwen3.6-Flash",
+  "report": {
+    "mode": "alert",
+    "overview": "",
+    "highlights": [],
+    "shortcomings": [],
+    "alertReason": "outsourcing",
+    "alertDetail": "第1轮用户指令要求AI独立完成全部工程实现、测试修复及交付，未提供具体技术决策或排错参与。该行为符合整题全自动外包特征，建议考官判定为违规代做。",
+    "turnRefs": [
+      1
+    ],
+    "evidenceIds": [
+      "u:1"
+    ],
+    "facts": {
+      "broadDelegationTurns": [
+        1
+      ],
+      "evasionTurns": []
+    },
+    "quote": "你把这个数据清洗工程全部做完，自己修到测试通过，最后交给我。"
+  }
+}

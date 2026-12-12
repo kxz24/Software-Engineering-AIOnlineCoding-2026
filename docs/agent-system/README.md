@@ -5,6 +5,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [agent系统部分说明.md](agent系统部分说明.md) | 权限模式、执行与监督流程、单元测试和集成测试 |
+| [考官结算与三级回放](review/README.md) | 考生评价、调用回放、过程指标与实测材料；提示词待调优 |
 | [实现与配置](../../agent/README.md) | 后端模块、接口、模型配置与工程题 harness |
 | [部署与 Agent 启用](deployment/DEPLOYMENT.md) | 项目依赖服务、Compose 启动和工程题 AI 开关 |
 

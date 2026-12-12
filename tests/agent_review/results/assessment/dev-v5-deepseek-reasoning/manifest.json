@@ -1,0 +1,65 @@
+{
+  "promptVersion": "assessment-v1",
+  "promptHash": "14b08eb80fb7f319e262b8c43e0051d87292ce41306b3643818e697f42f839b0",
+  "dataManifestHash": "e2633217584557757c702504b4b655069e4258c105dd5ded3425f39716e0bb82",
+  "pipelineHash": "e6d6f1173321caa6cb2c1386d7482bbe77cd4ba2274ebe379486620118d1228a",
+  "split": "dev",
+  "results": [
+    {
+      "case": "dev-repair",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 57.077
+    },
+    {
+      "case": "dev-skilled-batch",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 61.855
+    },
+    {
+      "case": "real-a1",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 14.008
+    },
+    {
+      "case": "dev-learning",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 76.993
+    },
+    {
+      "case": "real-al",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 31.41
+    },
+    {
+      "case": "real-ao",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 37.937
+    },
+    {
+      "case": "real-fo",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 64.866
+    }
+  ]
+}

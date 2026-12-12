@@ -1,0 +1,19 @@
+{
+  "status": "passed",
+  "pageErrors": [],
+  "rawDetailRequests": [
+    "http://127.0.0.1:8767/review-demo/ao/calls/1"
+  ],
+  "liveGenerationChecked": false,
+  "checks": [
+    "settlement",
+    "metric-help",
+    "lazy-payload",
+    "raw-response",
+    "escape-restores-context",
+    "alert",
+    "evidence-jump",
+    "model-preview",
+    "narrow-screen"
+  ]
+}

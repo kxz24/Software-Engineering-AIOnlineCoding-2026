@@ -1,0 +1,80 @@
+{
+  "backendFull": {
+    "tests": 269,
+    "seconds": 95.241,
+    "status": "passed"
+  },
+  "backendFinalRelated": {
+    "tests": 129,
+    "seconds": 56.34,
+    "status": "passed"
+  },
+  "frontendComponents": {
+    "tests": 5,
+    "status": "passed"
+  },
+  "frontendBuild": {
+    "status": "passed"
+  },
+  "browser": {
+    "status": "passed",
+    "pageErrors": [],
+    "rawDetailRequests": [
+      "http://127.0.0.1:8767/review-demo/ao/calls/1"
+    ],
+    "liveGenerationChecked": true,
+    "checks": [
+      "settlement",
+      "metric-help",
+      "lazy-payload",
+      "raw-response",
+      "escape-restores-context",
+      "alert",
+      "evidence-jump",
+      "model-preview",
+      "narrow-screen"
+    ]
+  },
+  "replayFinal": {
+    "tests": 15,
+    "seconds": 5.634,
+    "status": "passed"
+  },
+  "gitDiffCheck": {
+    "status": "passed"
+  },
+  "baseCommit": "ba97b72e8b441f30b9ab64e40cadeaf07a812bc0",
+  "remoteBaseBranch": "upstream/feat/agent-system-stability",
+  "localBranchAtVerification": "codex/examiner-replay-evaluation",
+  "newCommitsAtVerification": 0,
+  "pushPerformedAtVerification": false,
+  "verificationPhase": "提交整理前的工作树检查",
+  "uploadVerification": {
+    "backendTests": 273,
+    "backendStatus": "passed",
+    "frontendComponentTests": 5,
+    "frontendStatus": "passed",
+    "standardBuild": "passed-with-existing-warnings",
+    "strictCiBuild": "failed-on-eslint-warnings",
+    "browser": {
+      "status": "passed",
+      "pageErrors": [],
+      "rawDetailRequests": [
+        "http://127.0.0.1:8767/review-demo/ao/calls/1"
+      ],
+      "liveGenerationChecked": false,
+      "checks": [
+        "settlement",
+        "metric-help",
+        "lazy-payload",
+        "raw-response",
+        "escape-restores-context",
+        "alert",
+        "evidence-jump",
+        "model-preview",
+        "narrow-screen"
+      ]
+    },
+    "promptStatus": "提示词待调优；尚未按新长度要求重新调试"
+  }
+}

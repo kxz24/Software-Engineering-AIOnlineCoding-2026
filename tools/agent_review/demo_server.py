@@ -13,7 +13,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(HERE))
-from demo_data import FIXTURES, all_records, call_record, read_json, replay_data
+from demo_data import (FIXTURES, all_records, call_record, read_json, replay_data,
+                       assessment_source, assessment_data)
 
 LOCKS = {}
 
@@ -47,6 +48,12 @@ class Handler(SimpleHTTPRequestHandler):
                 if parts == ["index"]:
                     return self.json_response(read_json(FIXTURES / "index.json"))
                 folder = self.case_folder(parts[0])
+                if len(parts) == 2 and parts[1] == "assessment":
+                    from agent.replay_summary import MODELS
+                    model = parse_qs(parsed.query).get("model", [MODELS[0]])[0]
+                    if model not in MODELS:
+                        raise ValueError("未配置的模型")
+                    return self.json_response(assessment_data(folder, model))
                 if len(parts) == 1:
                     model = parse_qs(parsed.query).get("model", ["DeepSeek-V4-Pro-0813"])[0]
                     from agent.replay_summary import MODELS
@@ -73,7 +80,7 @@ class Handler(SimpleHTTPRequestHandler):
         if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
             return self.json_response({"message": "需要 JSON 请求"}, 415)
         parts = urlsplit(self.path).path.split("/")[2:]
-        if len(parts) != 2 or parts[1] != "summary":
+        if len(parts) != 2 or parts[1] not in ("summary", "assessment"):
             return self.json_response({"message": "接口不存在"}, 404)
         try:
             folder = self.case_folder(parts[0])
@@ -88,6 +95,12 @@ class Handler(SimpleHTTPRequestHandler):
             if not lock.acquire(blocking=False):
                 return self.json_response({"message": "本案例正在生成概述"}, 409)
             try:
+                if parts[1] == "assessment":
+                    from agent.assessment import generate_assessment
+                    content, attempts = generate_assessment(assessment_source(folder), model)
+                    (folder / f"assessment-{model}.json").write_text(json.dumps(content, ensure_ascii=False, indent=2), encoding="utf-8")
+                    (folder / f"assessment-attempts-{model}.json").write_text(json.dumps(attempts, ensure_ascii=False, indent=2), encoding="utf-8")
+                    return self.json_response(assessment_data(folder, model))
                 summary, attempts = generate_replay_summary(read_json(folder / "replay.json"), all_records(folder), model)
                 (folder / f"summary-{model}.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
                 (folder / f"attempts-{model}.json").write_text(json.dumps(attempts, ensure_ascii=False, indent=2), encoding="utf-8")

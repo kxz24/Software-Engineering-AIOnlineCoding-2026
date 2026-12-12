@@ -1,0 +1,235 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "系统绑定引用后的考生评价",
+  "description": "模型不生成quote，系统按evidenceIds绑定原文；证据存在、轮次对应和文风另由运行时校验。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "mode",
+    "overview",
+    "highlights",
+    "shortcomings",
+    "alertReason",
+    "alertDetail",
+    "turnRefs",
+    "evidenceIds",
+    "quote",
+    "facts"
+  ],
+  "properties": {
+    "mode": {
+      "enum": [
+        "normal",
+        "alert"
+      ]
+    },
+    "overview": {
+      "type": "string"
+    },
+    "highlights": {
+      "type": "array",
+      "maxItems": 7,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dimension",
+          "point",
+          "evidence",
+          "turnRefs",
+          "evidenceIds",
+          "quote"
+        ],
+        "properties": {
+          "dimension": {
+            "type": "string"
+          },
+          "point": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "quote": {
+            "type": "string"
+          },
+          "turnRefs": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "uniqueItems": true
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "shortcomings": {
+      "type": "array",
+      "maxItems": 7,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dimension",
+          "point",
+          "evidence",
+          "turnRefs",
+          "evidenceIds",
+          "quote"
+        ],
+        "properties": {
+          "dimension": {
+            "type": "string"
+          },
+          "point": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "quote": {
+            "type": "string"
+          },
+          "turnRefs": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "uniqueItems": true
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "alertReason": {
+      "enum": [
+        "",
+        "outsourcing",
+        "evasion"
+      ]
+    },
+    "alertDetail": {
+      "type": "string"
+    },
+    "turnRefs": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "uniqueItems": true
+    },
+    "evidenceIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "quote": {
+      "type": "string"
+    },
+    "facts": {
+      "type": "object",
+      "required": [
+        "broadDelegationTurns",
+        "evasionTurns"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "broadDelegationTurns": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "uniqueItems": true
+        },
+        "evasionTurns": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "uniqueItems": true
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "mode": {
+            "const": "normal"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "overview": {
+            "type": "string",
+            "minLength": 150,
+            "maxLength": 230
+          },
+          "alertReason": {
+            "const": ""
+          },
+          "alertDetail": {
+            "const": ""
+          },
+          "quote": {
+            "const": ""
+          },
+          "turnRefs": {
+            "maxItems": 0
+          },
+          "evidenceIds": {
+            "maxItems": 0
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "overview": {
+            "const": ""
+          },
+          "highlights": {
+            "maxItems": 0
+          },
+          "shortcomings": {
+            "maxItems": 0
+          },
+          "alertReason": {
+            "enum": [
+              "outsourcing",
+              "evasion"
+            ]
+          },
+          "alertDetail": {
+            "minLength": 30,
+            "maxLength": 700
+          },
+          "turnRefs": {
+            "minItems": 1
+          },
+          "evidenceIds": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ]
+}

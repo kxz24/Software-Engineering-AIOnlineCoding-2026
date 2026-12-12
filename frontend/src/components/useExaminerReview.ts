@@ -1,0 +1,51 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { CallDetail, ReplayData } from "./AgentReplay";
+import { AssessmentData, AssessmentResponse, REVIEW_MODELS } from "./ExaminerSettlement";
+
+export interface ReviewTransport {
+    replay: () => Promise<ReplayData>;
+    assessment: (model: string) => Promise<AssessmentResponse>;
+    summarize: (model: string) => Promise<ReplayData>;
+    assess: (model: string) => Promise<AssessmentResponse>;
+    call: (id: string) => Promise<CallDetail>;
+}
+export function useExaminerReview(transport: ReviewTransport) {
+    const [data, setData] = useState<ReplayData | null>(null);
+    const [assessment, setAssessment] = useState<AssessmentData | null>(null);
+    const [model, setModel] = useState(REVIEW_MODELS[0]);
+    const [error, setError] = useState("");
+    const [assessing, setAssessing] = useState(false);
+    const [summarizing, setSummarizing] = useState(false);
+    const [assessmentLoading, setAssessmentLoading] = useState(false);
+    const [revision, setRevision] = useState(0);
+    const epoch = useRef(0);
+    useEffect(() => {
+        let alive = true; epoch.current += 1; setData(null); setError(""); setAssessing(false); setSummarizing(false);
+        transport.replay().then(result => { if (alive) setData(result); })
+            .catch(reason => { if (alive) setError(reason.message); });
+        return () => { alive = false; epoch.current += 1; };
+    }, [transport]);
+    useEffect(() => {
+        let alive = true; setAssessment(null); setAssessmentLoading(true);
+        transport.assessment(model).then(result => { if (alive) setAssessment(result.assessment); })
+            .catch(reason => { if (alive) setError(reason.message); })
+            .finally(() => { if (alive) setAssessmentLoading(false); });
+        return () => { alive = false; };
+    }, [transport, model, revision]);
+    const onModelChange = useCallback((value: string) => { setError(""); setModel(value); }, []);
+    const onAssess = () => {
+        const current = epoch.current; setAssessing(true); setError("");
+        transport.assess(model).then(result => { if (current === epoch.current) setAssessment(result.assessment); })
+            .catch(reason => { if (current === epoch.current) setError(reason.message); })
+            .finally(() => { if (current === epoch.current) setAssessing(false); });
+    };
+    const onSummarize = () => {
+        const current = epoch.current; setSummarizing(true); setError("");
+        transport.summarize("GLM-5.3").then(result => { if (current === epoch.current) {
+            setData(result); setRevision(value => value + 1);
+        } }).catch(reason => { if (current === epoch.current) setError(reason.message); })
+            .finally(() => { if (current === epoch.current) setSummarizing(false); });
+    };
+    return { data, error, assessment, model, onModelChange, onAssess, onSummarize,
+        assessing, summarizing, assessmentLoading, loadCall: transport.call };
+}

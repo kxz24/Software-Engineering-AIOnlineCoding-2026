@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import "./AgentReplay.css";
+import { ReviewMetrics } from "./ExaminerSettlement";
 
 export interface ReplayCall {
     id: string; code: string; kind: string; model: string; summary: string;
@@ -13,6 +14,7 @@ export interface ReplayData {
     schemaVersion: number; session: { id: number | string; student?: string; problemTitle?: string; level?: string };
     inputHash: string; turns: ReplayTurn[]; issues: Array<{ code: string; message?: string }>;
     summaryModel?: string; summaryVersion?: string;
+    metrics?: ReviewMetrics;
 }
 export interface CallDetail {
     id: string; kind: string; model?: string; request: Record<string, unknown>;

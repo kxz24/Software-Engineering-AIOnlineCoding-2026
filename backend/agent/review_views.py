@@ -4,9 +4,10 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from utils.jwt import login_required
-from .models import AgentInvocation, AgentReplaySummary, AgentSession
+from .models import AgentAssessment, AgentInvocation, AgentReplaySummary, AgentSession
 from .replay import replay_for_session, session_records
 from .replay_summary import MODELS, PROMPT_VERSION, ReplaySummaryError, generate_replay_summary
+from .assessment import PROMPT_VERSION as ASSESSMENT_VERSION, generate_assessment, session_assessment_input
 
 
 def examiner_session(session_id, user):
@@ -27,6 +28,41 @@ class ReplayView(APIView):
         return Response(replay_for_session(session))
 
 
+class AssessmentView(APIView):
+    @login_required
+    def get(self, request, session_id):
+        session = examiner_session(session_id, request.user)
+        if session is None:
+            return Response({"message": "没有该会话的考官访问权限"}, status=403)
+        model = request.query_params.get("model", MODELS[0])
+        if model not in MODELS:
+            return Response({"message": "未配置的考官模型"}, status=400)
+        source = session_assessment_input(session)
+        item = session.assessments.filter(model=model, input_hash=source["inputHash"],
+            prompt_version=ASSESSMENT_VERSION).exclude(content={}).order_by("-id").first()
+        return Response({"assessment": item.content if item else None,
+            "inputHash": source["inputHash"], "models": MODELS})
+
+    @login_required
+    def post(self, request, session_id):
+        session = examiner_session(session_id, request.user)
+        if session is None:
+            return Response({"message": "没有该会话的考官访问权限"}, status=403)
+        model = request.data.get("model", MODELS[0])
+        if model not in MODELS:
+            return Response({"message": "未配置的考官模型"}, status=400)
+        source = session_assessment_input(session)
+        try:
+            content, attempts = generate_assessment(source, model)
+        except ReplaySummaryError as exc:
+            AgentAssessment.objects.create(session=session, input_hash=source["inputHash"],
+                prompt_version=ASSESSMENT_VERSION, model=model, attempts=exc.attempts)
+            return Response({"message": str(exc)}, status=502)
+        AgentAssessment.objects.create(session=session, input_hash=source["inputHash"],
+            prompt_version=ASSESSMENT_VERSION, model=model, content=content, attempts=attempts)
+        if source["inputHash"] != session_assessment_input(session)["inputHash"]:
+            return Response({"message": "会话已更新，请基于最新记录重新生成评价"}, status=409)
+        return Response({"assessment": content, "inputHash": source["inputHash"], "models": MODELS})
 
 
 class ReplayCallView(APIView):
