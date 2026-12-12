@@ -87,8 +87,11 @@ def compact_call(raw):
     choices = response.get("choices") or []
     tool_calls = (((choices[0].get("message") or {}).get("tool_calls") or []) if choices else [])
     tool_calls += [event for event in response.get("events", []) if event.get("type") == "tool_call"]
+    reply = call_text(raw)
+    if len(reply) > 3000:
+        reply = reply[:1400] + "\n[中间内容省略]\n" + reply[-1500:]
     return {"id": str(raw["id"]), "kind": raw.get("kind", "unknown"),
-            "text": call_text(raw)[-700:], "command": command_text(raw)[:1600],
+            "text": reply, "command": command_text(raw)[:1600],
             "output": str(response.get("output", response.get("body", "")))[-1800:],
             "httpStatus": response.get("httpStatus"),
             "returncode": response.get("returncode"), "error": raw.get("error", "")[:500],
@@ -140,6 +143,15 @@ def fallback_call_summary(raw):
     return "生成当前回答并记录模型输出"
 
 
+def engineering_case(data):
+    kind = data.get("session", {}).get("problemType")
+    if kind:
+        return kind == "engineering"
+    # 早期导出的项目没有记录题型，只有工程题能产生 harness 调用。
+    return (any(call.get("kind") == "harness" for t in data.get("turns", []) for call in t.get("calls", []))
+            or any(e.get("actor") == "harness" for e in data.get("evidence", [])))
+
+
 def build_replay(users, invocations, *, session=None, summary=None, issues=None):
     """users 和 invocations 均为按实际时间排序的数据，不包含猜测的调用。"""
     grouped = defaultdict(list)
@@ -176,6 +188,7 @@ def build_replay(users, invocations, *, session=None, summary=None, issues=None)
                 "issues": raw.get("issues", []), "source": raw.get("source", "live")})
         turns.append({"id": str(user["id"]), "number": number, "userSeq": user.get("seq", number),
             "userText": user["content"], "action": user.get("action", "answer"),
+            **({"jobResult": user["jobResult"]} if "jobResult" in user else {}),
             "brief": generated_turn.get("brief", ""), "expanded": generated_turn.get("expanded", ""),
             "summaryStatus": "ready" if generated_turn else "pending", "calls": calls})
     return {"schemaVersion": SCHEMA_VERSION, "session": session or {}, "inputHash": input_hash,
@@ -198,6 +211,12 @@ def session_records(session, include_payload=False):
         if include_payload:
             row.update(request=item.request, response=item.response)
         rows.append(row)
+    # harness 内部的收尾命令与审查后真正展示的答复可能不同。
+    jobs = {job.user_message_id: job for job in session.harness_jobs.only("user_message_id", "status", "result", "error")}
+    for user in users:
+        job = jobs.get(user["id"])
+        if job:
+            user["jobResult"] = {"status": job.status, "reply": job.result, "error": job.error}
     requests = session.turn_requests.exclude(status=0).order_by("created")
     indexed_users = {user["id"]: user for user in users}
     for event in requests:
@@ -237,8 +256,10 @@ def session_records(session, include_payload=False):
 
 
 def replay_for_session(session):
+    from .replay_summary import PROMPT_VERSION
     users, rows, issues = session_records(session)
-    stored = session.replay_summaries.exclude(content={}).defer("attempts").order_by("-id").first()
+    stored = (session.replay_summaries.filter(prompt_version=PROMPT_VERSION)
+              .exclude(content={}).defer("attempts").order_by("-id").first())
     return build_replay(users, rows, session={"id": session.pk, "student": session.student.username,
-        "problemTitle": session.problem.title, "level": session.level},
+        "problemTitle": session.problem.title, "problemType": session.problem.type, "level": session.level},
         summary=stored.content if stored else None, issues=issues)

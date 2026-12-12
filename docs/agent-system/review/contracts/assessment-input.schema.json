@@ -18,6 +18,9 @@
     "session": {
       "type": "object"
     },
+    "problem": {
+      "type": "string"
+    },
     "metrics": {
       "type": "object"
     },

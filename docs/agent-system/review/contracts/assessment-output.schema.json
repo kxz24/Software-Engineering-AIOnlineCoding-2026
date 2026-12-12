@@ -7,8 +7,7 @@
   "required": [
     "mode",
     "overview",
-    "highlights",
-    "shortcomings",
+    "points",
     "alertReason",
     "alertDetail",
     "turnRefs",
@@ -26,16 +25,16 @@
     "overview": {
       "type": "string"
     },
-    "highlights": {
+    "points": {
       "type": "array",
-      "maxItems": 7,
+      "maxItems": 6,
+      "description": "工程题最多 6 点，其他题型由运行时限制为 4 点",
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": [
           "dimension",
           "point",
-          "evidence",
           "turnRefs",
           "evidenceIds",
           "quote"
@@ -45,53 +44,6 @@
             "type": "string"
           },
           "point": {
-            "type": "string"
-          },
-          "evidence": {
-            "type": "string"
-          },
-          "quote": {
-            "type": "string"
-          },
-          "turnRefs": {
-            "type": "array",
-            "items": {
-              "type": "integer",
-              "minimum": 1
-            },
-            "uniqueItems": true
-          },
-          "evidenceIds": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        }
-      }
-    },
-    "shortcomings": {
-      "type": "array",
-      "maxItems": 7,
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "dimension",
-          "point",
-          "evidence",
-          "turnRefs",
-          "evidenceIds",
-          "quote"
-        ],
-        "properties": {
-          "dimension": {
-            "type": "string"
-          },
-          "point": {
-            "type": "string"
-          },
-          "evidence": {
             "type": "string"
           },
           "quote": {
@@ -181,8 +133,11 @@
         "properties": {
           "overview": {
             "type": "string",
-            "minLength": 150,
-            "maxLength": 230
+            "minLength": 100,
+            "maxLength": 245
+          },
+          "points": {
+            "minItems": 1
           },
           "alertReason": {
             "const": ""
@@ -206,10 +161,7 @@
           "overview": {
             "const": ""
           },
-          "highlights": {
-            "maxItems": 0
-          },
-          "shortcomings": {
+          "points": {
             "maxItems": 0
           },
           "alertReason": {

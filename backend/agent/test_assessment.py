@@ -5,7 +5,9 @@ from unittest.mock import patch
 
 from django.test import SimpleTestCase
 
-from .assessment import assessment_input, generate_assessment, session_assessment_input, validate_assessment
+from .assessment import (EDITOR_PROMPT, OVERVIEW_REPAIR_PROMPT, assessment_input,
+                         assessment_material, generate_assessment, initial_assessment,
+                         session_assessment_input, validate_assessment)
 from .models import AgentAssessment, AgentMessage, AgentTurnRequest, UserWorkspaceEdit, CodeChange
 from .replay import build_replay, replay_for_session
 from .replay_summary import ReplaySummaryError
@@ -18,8 +20,8 @@ def source():
 
 def normal_report():
     return {"mode": "normal", "overview": "考生先读取工程状态，再按模块明确实现范围，最后要求运行边界测试，体现出任务拆解和验证意识。" * 4,
-        "highlights": [{"dimension": "任务拆解", "point": "明确实现与验证顺序", "evidence": "第1轮提出按模块实现并运行边界测试。",
-            "turnRefs": [1], "evidenceIds": ["u:1"], "quote": "我先读代码"}], "shortcomings": [],
+        "points": [{"dimension": "任务拆解", "point": "明确实现与验证顺序",
+            "turnRefs": [1], "evidenceIds": ["u:1"], "quote": "我先读代码"}],
         "alertReason": "", "alertDetail": "", "turnRefs": [], "evidenceIds": [], "quote": "",
         "facts": {"broadDelegationTurns": [], "evasionTurns": []}}
 
@@ -31,12 +33,136 @@ class AssessmentContractTests(SimpleTestCase):
         self.assertEqual(value['turns'][0]['callEvidenceIds'], [])
         validate_assessment(normal_report(), value)
 
+    def test_project_allows_six_evidenced_points_and_uses_distinct_editor(self):
+        from .assessment import PROJECT_EDITOR_PROMPT, PROJECT_POINTS, PROJECT_PROSE
+        data = source()
+        data["session"]["problemType"] = "engineering"
+        report = normal_report()
+        report["points"] *= 6
+        for model in ("Qwen3.6-Flash", "DeepSeek-V4-Pro-0813"):
+            self.assertIn(PROJECT_POINTS, initial_assessment(data, model)[0])
+            self.assertNotIn(PROJECT_POINTS, initial_assessment(source(), model)[0])
+
+        class Provider:
+            def stream(self, messages, tools, max_tokens):
+                if messages[0]["content"] == PROJECT_PROSE:
+                    notes = json.loads(messages[1]["content"])["notes"]
+                    yield {"type": "delta", "text": json.dumps({"overview": report["overview"], "points": [
+                        {"id": item["id"], "dimension": "他选择按模块分步实现",
+                         "point": "他提出先检查现有代码，再按模块完成各自的任务，最后分别检查输入边界。"}
+                        for item in reversed(notes)]})}
+                    return
+                edited = messages[0]["content"] == PROJECT_EDITOR_PROMPT
+                yield {"type": "delta", "text": json.dumps(
+                    {k: report[k] for k in ("overview", "points")} if edited else report)}
+
+        result, attempts = generate_assessment(data, provider=Provider())
+        self.assertEqual(len(result["report"]["points"]), 6)
+        self.assertEqual(len(attempts), 3)
+        self.assertEqual(result["report"]["points"][0]["evidenceIds"], ["u:1"])
+        self.assertEqual(result["report"]["points"][0]["quote"], data["turns"][0]["userText"])
+        with self.assertRaises(ReplaySummaryError):
+            validate_assessment(report, source())
+        report["points"].append(report["points"][0])
+        with self.assertRaises(ReplaySummaryError):
+            validate_assessment(report, data)
+
+    def test_project_prose_rejects_duplicate_and_preserves_evidence_mapping(self):
+        from .assessment import polish_project_report
+        data = source()
+        data["session"]["problemType"] = "engineering"
+        report = normal_report()
+        report["points"].append({**report["points"][0], "quote": "按模块实现"})
+        class Provider:
+            def stream(self, messages, tools, max_tokens):
+                ids = [2, 2] if len(messages) == 2 else [2, 1]
+                yield {"type": "delta", "text": json.dumps({"overview": report["overview"], "points": [
+                    {"id": n, "dimension": "他选择按模块分步实现" if n == 2 else "他先阅读了已有代码",
+                     "point": "他提出先检查现有代码，再按模块完成各自的任务，最后分别检查输入边界。",
+                     "turnRefs": [99], "evidenceIds": ["invented"]} for n in ids]})}
+        attempts = []
+        result = polish_project_report(report, data, Provider(), attempts)
+        self.assertEqual([a["status"] for a in attempts], ["rejected", "accepted"])
+        self.assertEqual(result["points"][1]["quote"], "按模块实现")
+        self.assertEqual(result["points"][1]["turnRefs"], [1])
+        self.assertEqual(result["points"][1]["evidenceIds"], ["u:1"])
+        self.assertEqual(result["points"][0]["dimension"], "他先阅读了已有代码")
+
+    def test_reference_length_is_accepted_without_rewrite(self):
+        report = normal_report()
+        report['overview'] = report['overview'][:144]
+
+        class Provider:
+            def stream(self, messages, tools, max_tokens):
+                response = {key: report[key] for key in ('overview', 'points')} if messages[0]['content'] == EDITOR_PROMPT else report
+                yield {'type': 'delta', 'text': json.dumps(response)}
+
+        result, attempts = generate_assessment(source(), provider=Provider())
+        self.assertEqual(len(attempts), 2)
+        editor_input = json.loads(attempts[1]['messages'][1]['content'])
+        self.assertEqual(editor_input['focus'], [1])
+        self.assertNotIn(report["overview"], json.dumps(editor_input, ensure_ascii=False))
+        self.assertEqual(result['report']['overview'], report['overview'])
+        for length in (99, 246):
+            report['overview'] = '评' * length
+            with self.assertRaises(ReplaySummaryError):
+                validate_assessment(report, source())
+
+    def test_review_cannot_introduce_unknown_evidence(self):
+        report = normal_report()
+
+        class Provider:
+            def stream(self, messages, tools, max_tokens):
+                response = copy.deepcopy(report)
+                if messages[0]["content"] == EDITOR_PROMPT:
+                    response = {key: response[key] for key in ("overview", "points")}
+                    response["points"][0]["evidenceIds"] = ["u:99"]
+                yield {"type": "delta", "text": json.dumps(response)}
+
+        with self.assertRaises(ReplaySummaryError) as caught:
+            generate_assessment(source(), provider=Provider())
+        self.assertEqual([a["status"] for a in caught.exception.attempts], ["accepted", "rejected", "rejected"])
+
+    def test_overview_repair_explicitly_requests_json(self):
+        self.assertIn("json", OVERVIEW_REPAIR_PROMPT.lower())
+
     def test_nonexistent_evidence_and_wrong_turn_are_rejected(self):
         for key, incorrect in (("evidenceIds", ["c:invented"]), ("turnRefs", [99]), ("quote", "从未说过的话")):
             report = normal_report()
-            report['highlights'][0][key] = incorrect
+            report['points'][0][key] = incorrect
             with self.assertRaises(ReplaySummaryError):
                 validate_assessment(report, source())
+
+    def test_model_actions_never_count_as_candidate_evidence(self):
+        value = source()
+        value["problem"] = "按题面要求实现程序。"
+        value["evidence"].append({"id": "c:1", "actor": "answer", "turn": 1, "text": "交给我实现。"})
+        material = assessment_material(value)
+        self.assertEqual(material["timeline"][0]["candidate"]["id"], "u:1")
+        self.assertEqual([r["id"] for r in material["timeline"][0]["AI"]], ["c:1"])
+        self.assertEqual(material["problem"], value["problem"])
+        report = normal_report()
+        report["points"][0].update(evidenceIds=["c:1"], quote="交给我实现。")
+        with self.assertRaisesRegex(ReplaySummaryError, "考生原话"):
+            validate_assessment(report, value)
+
+    def test_actor_view_preserves_turn_and_candidate_ownership(self):
+        value = source()
+        value["evidence"].append({"id": "c:1", "actor": "answer", "turn": 1, "text": "分析。"})
+        _, separated = initial_assessment(value, "Qwen3.6-Flash")
+        self.assertEqual([r["id"] for r in separated["candidateEvidence"]], ["u:1"])
+        self.assertEqual(separated["assistantEvidence"][0]["turn"], 1)
+        self.assertEqual(separated["assistantEvidence"][0]["id"], "c:1")
+        _, ordered = initial_assessment(value, "GLM-5.3")
+        self.assertEqual(ordered["timeline"][0]["candidate"]["id"], "u:1")
+        self.assertEqual(ordered["timeline"][0]["AI"][0]["id"], "c:1")
+
+    def test_alert_requires_referenced_fact(self):
+        report = normal_report()
+        report.update(mode="alert", overview="", points=[], alertReason="outsourcing",
+                      alertDetail="只要求完成整个任务。" * 5, turnRefs=[1], evidenceIds=["u:1"], quote="我先读代码")
+        with self.assertRaisesRegex(ReplaySummaryError, "对应类型"):
+            validate_assessment(report, source())
 
     def test_fuzzy_claim_is_rejected_but_original_quote_is_preserved(self):
         report = normal_report()
@@ -53,19 +179,20 @@ class AssessmentContractTests(SimpleTestCase):
     def test_quotes_are_bound_by_system_and_invalid_json_retry_is_preserved(self):
         report = normal_report()
         report.pop('quote')
-        report['highlights'][0].pop('quote')
+        report['points'][0].pop('quote')
 
         class Provider:
             model = 'fixture'
             calls = 0
             def stream(self, messages, tools, max_tokens=6000):
                 self.calls += 1
-                yield {'type': 'delta', 'text': 'invalid' if self.calls == 1 else json.dumps(report, ensure_ascii=False)}
+                response = {key: report[key] for key in ('overview', 'points')} if self.calls == 3 else report
+                yield {'type': 'delta', 'text': 'invalid' if self.calls == 1 else json.dumps(response, ensure_ascii=False)}
                 yield {'type': 'done', 'finishReason': 'stop'}
 
         result, attempts = generate_assessment(source(), provider=Provider())
-        self.assertEqual([a['status'] for a in attempts], ['rejected', 'accepted'])
-        self.assertEqual(result['report']['highlights'][0]['quote'], source()['turns'][0]['userText'])
+        self.assertEqual([a['status'] for a in attempts], ['rejected', 'accepted', 'accepted'])
+        self.assertEqual(result['report']['points'][0]['quote'], source()['turns'][0]['userText'])
 
 
 class AssessmentAccessTests(AgentBaseTestCase):
@@ -74,6 +201,26 @@ class AssessmentAccessTests(AgentBaseTestCase):
         self.session = self.create_session()
         self.user = AgentMessage.objects.create(session=self.session, seq=1, role='user', content='先解释工程结构。')
         self.url = f'/api/v1/agent/sessions/{self.session.pk}/assessment'
+
+    def test_project_edits_show_real_change_beyond_initial_excerpt(self):
+        from .models import AgentHarnessJob
+        problem = self.session.problem
+        problem.type = problem.TYPE_ENGINEERING
+        problem.save(update_fields=["type"])
+        header = "# original\n" * 200
+        UserWorkspaceEdit.objects.create(exam=self.session.exam, student=self.session.student,
+            problem=problem, path="p1/module.py", before_text=header + "return False",
+            after_text=header + "return True", revision_before=1, revision_after=2)
+        job = AgentHarnessJob.objects.create(session=self.session, user_message=self.user,
+            action="run", status="done", result="编译成功，测试未完成。")
+        data = session_assessment_input(self.session)
+        material = assessment_material(data)
+        self.assertEqual(data["session"]["problemType"], "engineering")
+        self.assertIn("+return True", material["changes"][0]["diff"])
+        self.assertEqual(material["timeline"][0]["jobResult"]["reply"], job.result)
+        job.result = "修改后的汇报"
+        job.save()
+        self.assertNotEqual(data["inputHash"], session_assessment_input(self.session)["inputHash"])
 
     def test_only_exam_owner_can_get_or_generate(self):
         self.auth(self.student_token)
