@@ -1,0 +1,20 @@
+{
+  "cases": [
+    {
+      "id": "ao",
+      "title": "Arch · 分步协作"
+    },
+    {
+      "id": "fo",
+      "title": "FTP · 依赖未接通"
+    },
+    {
+      "id": "al",
+      "title": "Arch · 受限求助与越界"
+    },
+    {
+      "id": "a1",
+      "title": "Arch · 整题自主完成"
+    }
+  ]
+}

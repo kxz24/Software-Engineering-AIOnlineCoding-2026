@@ -1,0 +1,62 @@
+import React from "react";
+import ReactDOM from "react-dom";
+import { act } from "react-dom/test-utils";
+import { AgentReplay, ReplayData } from "./AgentReplay";
+
+describe("考官三级回放", () => {
+    let host: HTMLDivElement;
+    const data: ReplayData = {
+        schemaVersion: 1, session: { id: 8 }, inputHash: "snapshot", issues: [],
+        turns: [1, 2].map(number => ({
+            id: String(number), number, userSeq: number, action: "answer", userText: "原话\n  <script>保留</script>",
+            brief: "读取目标文件并解释当前实现", expanded: "核对文件内容，解释实现与检查结果。", summaryStatus: "ready",
+            calls: [{ id: String(number), code: "Q001", kind: "answer", model: "test", summary: "读取当前文件并说明已有实现",
+                status: "recorded", source: "test", issues: [] }],
+        })),
+    };
+    beforeEach(() => { host = document.createElement("div"); document.body.appendChild(host); });
+    afterEach(() => { act(() => { ReactDOM.unmountComponentAtNode(host); }); host.remove(); });
+
+    test("完整原话保持文本，两个轮次可独立展开", () => {
+        act(() => { ReactDOM.render(<AgentReplay data={data} loadCall={jest.fn()}/>, host); });
+        const originals = host.querySelectorAll(".replay-user pre");
+        expect(originals[0].textContent).toBe(data.turns[0].userText);
+        expect(host.querySelector("script")).toBeNull();
+        const panels = host.querySelectorAll<HTMLDetailsElement>(".replay-expanded");
+        panels[0].open = true;
+        expect(panels[0].open).toBe(true);
+        expect(panels[1].open).toBe(false);
+        expect(host.querySelector("[role=dialog]")).toBeNull();
+    });
+
+    test("点击才读取完整载荷，关闭详情保留列表与概述展开状态", async () => {
+        const original = "完整载荷".repeat(10000);
+        const load = jest.fn().mockResolvedValue({ id: "1", kind: "answer", request: { messages: [{ content: original }] }, response: {} });
+        act(() => { ReactDOM.render(<AgentReplay data={data} loadCall={load}/>, host); });
+        expect(load).not.toHaveBeenCalled();
+        const expanded = host.querySelector<HTMLDetailsElement>(".replay-expanded")!;
+        const calls = host.querySelector<HTMLDetailsElement>(".replay-calls")!;
+        expanded.open = true; calls.open = true;
+        await act(async () => {
+            host.querySelector<HTMLButtonElement>(".replay-calls li button")!.click();
+            await Promise.resolve();
+        });
+        expect(load).toHaveBeenCalledWith("1");
+        expect(host.querySelector(".replay-payload")!.textContent).toContain(original);
+        act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+        expect(host.querySelector("[role=dialog]")).toBeNull();
+        expect(expanded.open).toBe(true);
+        expect(calls.open).toBe(true);
+    });
+
+    test("载荷读取失败显示错误，不伪造为空记录", async () => {
+        const load = jest.fn().mockRejectedValue(new Error("原档读取失败"));
+        act(() => { ReactDOM.render(<AgentReplay data={data} loadCall={load}/>, host); });
+        await act(async () => {
+            host.querySelector<HTMLButtonElement>(".replay-calls li button")!.click();
+            await Promise.resolve();
+        });
+        expect(host.querySelector("[role=alert]")!.textContent).toBe("原档读取失败");
+        expect(host.querySelector(".replay-payload")).toBeNull();
+    });
+});

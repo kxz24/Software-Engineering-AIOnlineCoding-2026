@@ -1,0 +1,120 @@
+"""本机 Demo 服务：只读取明示的冻结示例，模型密钥保留在服务端环境中。"""
+import argparse
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import re
+import sys
+from threading import Lock
+from urllib.parse import urlsplit, parse_qs
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(ROOT / "backend"))
+sys.path.insert(0, str(HERE))
+from demo_data import FIXTURES, all_records, call_record, read_json, replay_data
+
+LOCKS = {}
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(ROOT / "frontend/build"), **kwargs)
+
+    def json_response(self, value, status=200):
+        body = json.dumps(value, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def case_folder(self, case_id):
+        if not re.fullmatch(r"[a-z0-9_-]+", case_id):
+            raise ValueError("无效案例")
+        allowed = {case["id"] for case in read_json(FIXTURES / "index.json")["cases"]}
+        if case_id not in allowed:
+            raise FileNotFoundError("案例不存在")
+        return FIXTURES / case_id
+
+    def do_GET(self):
+        parsed = urlsplit(self.path)
+        if parsed.path.startswith("/review-demo/"):
+            try:
+                parts = parsed.path.split("/")[2:]
+                if parts == ["index"]:
+                    return self.json_response(read_json(FIXTURES / "index.json"))
+                folder = self.case_folder(parts[0])
+                if len(parts) == 1:
+                    model = parse_qs(parsed.query).get("model", ["DeepSeek-V4-Pro-0813"])[0]
+                    from agent.replay_summary import MODELS
+                    if model not in MODELS:
+                        raise ValueError("未配置的模型")
+                    return self.json_response(replay_data(folder, model))
+                if len(parts) == 3 and parts[1] == "calls":
+                    raw = call_record(folder, parts[2])
+                    raw["toolResults"] = raw.get("toolResults", []) + [
+                        call_record(folder, item) for item in raw.get("toolResultIds", [])]
+                    return self.json_response(raw)
+                raise FileNotFoundError()
+            except (ValueError, KeyError, FileNotFoundError) as exc:
+                return self.json_response({"message": str(exc) or "记录不存在"}, 404)
+        if parsed.path.startswith("/demo/agent-review"):
+            self.path = "/index.html"
+        return super().do_GET()
+
+    def do_POST(self):
+        from agent.replay_summary import MODELS, generate_replay_summary, ReplaySummaryError
+        origin = self.headers.get("Origin")
+        if origin and origin != f"http://{self.headers.get('Host')}":
+            return self.json_response({"message": "只接受同源请求"}, 403)
+        if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+            return self.json_response({"message": "需要 JSON 请求"}, 415)
+        parts = urlsplit(self.path).path.split("/")[2:]
+        if len(parts) != 2 or parts[1] != "summary":
+            return self.json_response({"message": "接口不存在"}, 404)
+        try:
+            folder = self.case_folder(parts[0])
+            size = int(self.headers.get("Content-Length", 0))
+            if not 0 < size < 4096:
+                raise ValueError("无效请求大小")
+            body = json.loads(self.rfile.read(size))
+            model = body.get("model", MODELS[0])
+            if model not in MODELS:
+                raise ValueError("未配置的模型")
+            lock = LOCKS.setdefault(str(folder), Lock())
+            if not lock.acquire(blocking=False):
+                return self.json_response({"message": "本案例正在生成概述"}, 409)
+            try:
+                summary, attempts = generate_replay_summary(read_json(folder / "replay.json"), all_records(folder), model)
+                (folder / f"summary-{model}.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+                (folder / f"attempts-{model}.json").write_text(json.dumps(attempts, ensure_ascii=False, indent=2), encoding="utf-8")
+                return self.json_response(replay_data(folder, model))
+            finally:
+                lock.release()
+        except ReplaySummaryError as exc:
+            from datetime import datetime
+            failure = folder / (parts[1] + "-failed-" + datetime.now().strftime("%Y%m%d%H%M%S%f") + ".json")
+            failure.write_text(json.dumps(exc.attempts, ensure_ascii=False, indent=2), encoding="utf-8")
+            return self.json_response({"message": str(exc)}, 502)
+        except (ValueError, KeyError, FileNotFoundError) as exc:
+            return self.json_response({"message": str(exc)}, 400)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--port", type=int, default=8767)
+    parser.add_argument("--env-file", type=Path)
+    args = parser.parse_args()
+    if args.env_file:
+        from dotenv import load_dotenv
+        load_dotenv(args.env_file, override=True)
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "app.settings")
+    import django
+    django.setup()
+    if not (ROOT / "frontend/build/index.html").exists():
+        raise SystemExit("请先在 frontend 中运行 npm run build")
+    print(f"Demo: http://127.0.0.1:{args.port}/demo/agent-review", flush=True)
+    ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
