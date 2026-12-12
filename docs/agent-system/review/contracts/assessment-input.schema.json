@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "session",
+    "turns",
+    "evidence",
+    "metrics",
+    "captureIssues",
+    "captureNote",
+    "inputHash"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "session": {
+      "type": "object"
+    },
+    "metrics": {
+      "type": "object"
+    },
+    "turns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "number",
+          "userText",
+          "action",
+          "brief",
+          "expanded",
+          "callEvidenceIds"
+        ],
+        "properties": {
+          "number": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "userText": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "brief": {
+            "type": "string"
+          },
+          "expanded": {
+            "type": "string"
+          },
+          "callEvidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "turn",
+          "actor"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "turn": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "actor": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "captureIssues": {
+      "type": "array"
+    },
+    "captureNote": {
+      "type": "string"
+    },
+    "inputHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  }
+}
