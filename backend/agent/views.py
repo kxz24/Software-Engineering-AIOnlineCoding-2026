@@ -28,6 +28,7 @@ from .models import AgentHarnessJob, AgentMessage, AgentSession, CodeChange, Wor
 from .providers import provider_info
 from .tools import ensure_workspace
 from .invocation_recording import capture_request
+from .review_evidence import tool_arguments
 
 logger = logging.getLogger(__name__)
 
@@ -236,7 +237,7 @@ class AgentMessageListView(APIView):
         if session is None:
             return Response({"message": "会话不存在"}, status=status.HTTP_404_NOT_FOUND)
         after = request.query_params.get("afterSeq")
-        queryset = session.messages.all()
+        queryset = session.messages.filter(role__in=("user", "assistant", "tool"))
         try:
             after = int(after) if after not in (None, "") else 0
         except (TypeError, ValueError):
@@ -605,13 +606,13 @@ class AgentSessionTranscriptView(APIView):
             {
                 "callId": item.call_id,
                 "name": item.name,
-                "arguments": item.arguments,
+                "arguments": tool_arguments(item.arguments),
                 "ok": item.ok,
                 "resultExcerpt": item.result_excerpt,
                 "durationMs": item.duration_ms,
                 "created": _iso(item.created),
             }
-            for item in session.tool_calls.all()[:500]
+            for item in session.tool_calls.filter(name__in=tools_for_level(AgentSession.LEVEL_EDIT))[:500]
         ]
         return Response({
             "session": {
@@ -634,7 +635,13 @@ class AgentSessionTranscriptView(APIView):
                 "lastActiveAt": _iso(session.last_active_at),
                 "endedAt": _iso(session.ended_at),
             },
-            "messages": [_message_payload(item) for item in session.messages.all()],
+            "messages": [
+                {"seq": item.seq, "role": item.role, "content": item.content,
+                 "inputTokens": item.input_tokens, "outputTokens": item.output_tokens,
+                 "created": _iso(item.created)}
+                for item in session.messages.filter(role__in=("user", "assistant"))
+                if not item.tool_calls
+            ],
             "toolCalls": tool_calls,
             "changes": [_change_payload(item) for item in session.code_changes.all()],
         }, status=status.HTTP_200_OK)

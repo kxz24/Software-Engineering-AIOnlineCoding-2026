@@ -27,7 +27,7 @@ def main():
         expect(page.get_by_role("heading", name="其他指标", exact=True)).to_be_visible()
         page.get_by_role("button", name="指标解读说明").click()
         expect(page.get_by_role("note")).to_contain_text("故仅仅列出供面试官参考")
-        assert not any("/calls/" in request for request in requests), "原始载荷应按需读取"
+        assert not any("/calls/" in request for request in requests), "执行证据应按需读取"
         page.screenshot(path=str(output / "01-settlement.png"), full_page=True)
         turns = page.locator(".replay-turn")
         first = turns.nth(0)
@@ -36,8 +36,8 @@ def main():
         first.locator(".replay-calls li button").first.click()
         expect(page.get_by_role("dialog")).to_be_visible()
         expect(page.locator(".replay-payload")).not_to_be_empty()
-        page.get_by_role("button", name="原始输出", exact=True).click()
-        expect(page.locator(".replay-payload")).not_to_be_empty()
+        expect(page.get_by_role("button", name="复制执行证据", exact=True)).to_be_enabled()
+        expect(page.get_by_role("button", name="原始输入", exact=True)).to_have_count(0)
         page.screenshot(path=str(output / "02-call-detail.png"))
         page.keyboard.press("Escape")
         expect(page.get_by_role("dialog")).to_have_count(0)

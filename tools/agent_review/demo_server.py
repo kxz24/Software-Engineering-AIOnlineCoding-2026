@@ -13,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(HERE))
+from agent.review_evidence import call_evidence, public_replay
 from demo_data import (FIXTURES, all_records, call_record, read_json, replay_data,
                        assessment_source, assessment_data)
 
@@ -71,12 +72,12 @@ class Handler(SimpleHTTPRequestHandler):
                     from agent.replay_summary import MODELS
                     if model not in MODELS:
                         raise ValueError("未配置的模型")
-                    return self.json_response(replay_data(folder, model))
+                    return self.json_response(public_replay(replay_data(folder, model)))
                 if len(parts) == 3 and parts[1] == "calls":
                     raw = call_record(folder, parts[2])
                     raw["toolResults"] = raw.get("toolResults", []) + [
                         call_record(folder, item) for item in raw.get("toolResultIds", [])]
-                    return self.json_response(raw)
+                    return self.json_response(call_evidence(raw))
                 raise FileNotFoundError()
             except (ValueError, KeyError, FileNotFoundError) as exc:
                 return self.json_response({"message": str(exc) or "记录不存在"}, 404)
@@ -125,14 +126,14 @@ class Handler(SimpleHTTPRequestHandler):
                 summary, attempts = generate_replay_summary(read_json(folder / "replay.json"), all_records(folder), model)
                 (folder / f"summary-{model}.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
                 (folder / f"attempts-{model}.json").write_text(json.dumps(attempts, ensure_ascii=False, indent=2), encoding="utf-8")
-                return self.json_response(replay_data(folder, model))
+                return self.json_response(public_replay(replay_data(folder, model)))
             finally:
                 lock.release()
         except ReplaySummaryError as exc:
             from datetime import datetime
             failure = folder / (parts[1] + "-failed-" + datetime.now().strftime("%Y%m%d%H%M%S%f") + ".json")
             failure.write_text(json.dumps(exc.attempts, ensure_ascii=False, indent=2), encoding="utf-8")
-            return self.json_response({"message": str(exc)}, 502)
+            return self.json_response({"message": "模型生成失败，请检查服务端记录"}, 502)
         except (ValueError, KeyError, FileNotFoundError) as exc:
             return self.json_response({"message": str(exc)}, 400)
 

@@ -4,10 +4,11 @@ import { ReviewMetrics } from "./ExaminerSettlement";
 
 export interface ReplayCall {
     id: string; code: string; kind: string; model: string; summary: string;
-    status: string; issues: Array<{ code: string }>; source: string;
+    status: string; issues: Array<{ code: string }>; source?: string;
 }
 export interface ReplayTurn {
     id: string; number: number; userSeq: number | null; userText: string; action: string;
+    deliveredReply?: string;
     jobResult?: { status: string; reply: string; error: string };
     brief: string; expanded: string; summaryStatus: string; calls: ReplayCall[];
 }
@@ -18,13 +19,8 @@ export interface ReplayData {
     metrics?: ReviewMetrics;
 }
 export interface CallDetail {
-    id: string; kind: string; model?: string; request: Record<string, unknown>;
-    response: Record<string, unknown>; error?: string; toolResults?: unknown[];
-    issues?: Array<{ code: string }>; source?: string; payloadHash?: string;
-}
-
-function formatted(value: unknown): string {
-    return typeof value === "string" ? value : JSON.stringify(value, null, 2);
+    id: string;
+    sections: Array<{ title: string; text: string }>;
 }
 
 function CallDrawer({ call, load, close }: {
@@ -32,7 +28,6 @@ function CallDrawer({ call, load, close }: {
 }) {
     const [data, setData] = useState<CallDetail | null>(null);
     const [error, setError] = useState("");
-    const [tab, setTab] = useState("request");
     const [copyState, setCopyState] = useState("");
     const closeButton = useRef<HTMLButtonElement>(null);
     useEffect(() => {
@@ -55,24 +50,26 @@ function CallDrawer({ call, load, close }: {
         document.addEventListener("keydown", key);
         return () => { alive = false; document.removeEventListener("keydown", key); previous?.focus(); };
     }, [call.id, load, close]);
-    const payload = !data ? null : tab === "request" ? data.request : tab === "response" ? data.response
-        : tab === "tools" ? data.toolResults || [] : data;
+    const evidence = data?.sections?.map(section => section.title + "\n" + section.text).join("\n\n");
     return <div className="replay-overlay" onMouseDown={event => { if (event.target === event.currentTarget) close(); }}>
         <section className="replay-drawer" role="dialog" aria-modal="true" aria-labelledby="replay-call-title">
-            <header><div><h3 id="replay-call-title">{call.code} · {call.summary}</h3><span>{call.kind} · {call.model || "记录载荷"}</span></div>
+            <header><div><h3 id="replay-call-title">{call.code} · {call.summary}</h3><span>{call.kind} · {call.model || "执行证据"}</span></div>
                 <button ref={closeButton} type="button" onClick={close} aria-label="关闭调用详情">关闭</button></header>
-            <nav aria-label="原始载荷类型">{[["request", "原始输入"], ["response", "原始输出"], ["tools", "工具回执"], ["all", "完整记录"]].map(([key, title]) =>
-                <button type="button" key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>{title}</button>)}
-                <button type="button" disabled={!data} onClick={() => {
-                    if (!navigator.clipboard) { setCopyState("可选择文本复制"); return; }
-                    navigator.clipboard.writeText(formatted(payload)).then(() => setCopyState("已复制"))
+            <nav aria-label="执行证据">
+                <button type="button" disabled={!evidence} onClick={() => {
+                    if (!evidence || !navigator.clipboard) { setCopyState("可选择文本复制"); return; }
+                    navigator.clipboard.writeText(evidence).then(() => setCopyState("已复制"))
                         .catch(() => setCopyState("复制失败，可选择文本复制"));
-                }}>复制当前载荷</button><span role="status">{copyState}</span></nav>
+                }}>复制执行证据</button><span role="status">{copyState}</span>
+            </nav>
             {error && <p role="alert">{error}</p>}
-            {!data && !error && <p role="status">正在读取完整记录…</p>}
-            {data?.error && <p className="replay-record-error">调用异常：{data.error}</p>}
-            {!!data?.issues?.length && <p className="replay-record-issues">记录问题：{data.issues.map(issue => issue.code).join("、")}</p>}
-            {data && <pre className="replay-payload" tabIndex={0}>{formatted(payload)}</pre>}
+            {!data && !error && <p role="status">正在读取执行证据…</p>}
+            {data && !evidence && <p role="status">本次调用暂无可展示的证据。</p>}
+            {evidence && <div className="replay-payload" tabIndex={0}>
+                {data?.sections.map((section, index) => <section key={index}>
+                    <h4>{section.title}</h4><pre>{section.text}</pre>
+                </section>)}
+            </div>}
         </section>
     </div>;
 }
@@ -91,6 +88,9 @@ function TurnCard({ turn, openCall, highlighted }: {
             <p>{turn.brief || "概述待生成"}</p></div>
         <details className="replay-expanded"><summary><span className="replay-closed-label">展开</span><span className="replay-open-label">收起</span>详细概述</summary>
             <p>{turn.expanded || "生成概述后显示本轮关键阶段与结果。"}</p></details>
+        {turn.deliveredReply && <details className="replay-original"><summary>查看考生收到的答复</summary>
+            <pre>{turn.deliveredReply}</pre>
+        </details>}
         {turn.jobResult && (turn.jobResult.reply || turn.jobResult.error) &&
             <details className="replay-original"><summary>查看工程任务原始答复</summary>
                 {turn.jobResult.reply && <pre>{turn.jobResult.reply}</pre>}
@@ -102,7 +102,7 @@ function TurnCard({ turn, openCall, highlighted }: {
                     <code>{call.code}</code><span>{call.summary}</span><small>{call.kind}</small>
                     {call.status === "failed" && <span className="replay-error-tag">异常</span>}
                     {!!call.issues.length && <span className="replay-issue-tag">记录缺失</span>}
-                    <span className="replay-call-link">查看原始记录</span>
+                    <span className="replay-call-link">查看执行证据</span>
                 </button></li>)}</ol>
             {!turn.calls.length && <p>本轮没有已记录的模型或工具调用。</p>}
             {limit < turn.calls.length && <button type="button" onClick={() => setLimit(current => current + 30)}>

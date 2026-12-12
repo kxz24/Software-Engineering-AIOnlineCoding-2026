@@ -23,6 +23,17 @@ class ReplayMappingTests(SimpleTestCase):
         self.assertEqual({issue['code'] for issue in rows[0]['issues']},
                          {'missing_response', 'missing_call_timestamp', 'ambiguous_call_role'})
 
+    def test_tool_evidence_omits_configuration_and_unapproved_final_answer(self):
+        from .review_evidence import call_evidence
+        row = {"kind": "tool", "id": "1", "request": {"action": {"command": "make test", "debug": "私有"}},
+               "response": {"output": "12 passed", "returncode": 0, "debug": "私有"}}
+        result = call_evidence(row)["sections"][0]["text"]
+        self.assertIn("make test", result)
+        self.assertIn("12 passed", result)
+        self.assertNotIn("私有", result)
+        row["request"]["action"]["command"] = "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT; echo 私有"
+        self.assertNotIn("私有", str(call_evidence(row)))
+
     def test_tool_without_shell_command_is_still_an_executor_receipt(self):
         row = {'id': 1, 'userId': 1, 'kind': 'tool', 'request': {'name': 'read_workspace'},
             'response': {'output': '已有文件正文', 'ok': True}}
@@ -250,32 +261,56 @@ class ReplayStorageTests(AgentBaseTestCase):
                 event.pop('type', None)
         self.assertEqual(AgentInvocation.objects.get().response['events'][0]['type'], 'delta')
 
-    def test_teacher_detail_is_full_but_index_does_not_embed_payload(self):
-        body = '原始长上下文' * 10000
-        record = AgentInvocation.objects.create(session=self.session, user_message=self.user_message,
-            kind='answer', request={'messages': [{'content': body}]}, response={'content': body},
-            payload_hash=digest(body))
+    def test_teacher_receives_delivered_answer_and_never_model_context(self):
+        marker = "PRIVATE_SYSTEM_MARKER"
         self.auth(self.teacher_token)
-        index = self.client.get(f'/api/v1/agent/sessions/{self.session.pk}/replay')
-        self.assertEqual(index.status_code, 200)
-        self.assertNotIn(body, index.content.decode())
-        detail = self.client.get(f'/api/v1/agent/sessions/{self.session.pk}/replay/calls/{record.pk}')
-        self.assertEqual(detail.status_code, 200)
-        self.assertEqual(detail.json()['request']['messages'][0]['content'], body)
-        self.auth(self.student_token)
-        self.assertEqual(self.client.get(
-            f'/api/v1/agent/sessions/{self.session.pk}/replay/calls/{record.pk}').status_code, 403)
+        base = f"/api/v1/agent/sessions/{self.session.pk}"
+        system = AgentMessage.objects.create(session=self.session, seq=2, role="system", content=marker)
+        AgentMessage.objects.create(session=self.session, seq=3, role="assistant", content="实际答复",
+                                    usage={"messages": marker})
+        request = {"messages": [{"role": role, "content": marker} for role in ("system", "developer", "user")],
+                   "tools": [{"description": marker}], "configuration": {"system_template": marker}}
+        for kind in ("answer", "harness", "supervisor", "unknown"):
+            record = AgentInvocation.objects.create(
+                session=self.session, user_message=self.user_message, kind=kind, request=request,
+                response={"events": [{"type": "delta", "text": json.dumps({"allowed": False, "why": marker})}],
+                          "rawChunks": [marker], "reasoning_content": marker},
+                issues=[{"code": "partial", "message": marker}], source=marker, error=marker)
+            detail = self.client.get(f"{base}/replay/calls/{record.pk}")
+            self.assertEqual(detail.status_code, 200)
+            self.assertEqual(set(detail.json()), {"id", "sections"})
+            self.assertNotIn(marker, detail.content.decode())
+            if kind == "supervisor":
+                self.assertEqual(detail.json()["sections"][0]["text"], "拒绝")
+            record.refresh_from_db()
+            self.assertEqual(record.request, request)
+        self.assertEqual(self.client.get(f"{base}/replay/calls/message-{system.pk}").status_code, 404)
+        for path in ("transcript", "replay"):
+            data = self.client.get(f"{base}/{path}")
+            self.assertEqual(data.status_code, 200)
+            self.assertIn("实际答复", data.content.decode())
+            self.assertNotIn(marker, data.content.decode())
+
+    def test_denial_detail_only_shows_status(self):
+        from .models import AgentTurnRequest
+        self.auth(self.teacher_token)
+        event = AgentTurnRequest.objects.create(session=self.session, request={"content": "用户提问", "prompt": "私有"},
+                                                response={"debug": "私有"}, status=403)
+        detail = self.client.get(f"/api/v1/agent/sessions/{self.session.pk}/replay/calls/request-{event.pk}")
+        self.assertEqual(detail.json()["sections"], [{"title": "请求处理结果", "text": "HTTP 403"}])
 
     def test_model_detail_includes_complete_correlated_tool_receipt(self):
         record = AgentInvocation.objects.create(session=self.session, user_message=self.user_message,
             kind='answer', response={'events': [{'type': 'tool_call', 'id': 'read-one', 'name': 'read_workspace'}]})
         output = '工具完整正文' * 5000
         AgentInvocation.objects.create(session=self.session, user_message=self.user_message, kind='tool',
-            request={'tool_call_id': 'read-one'}, response={'output': output})
+            request={'tool_call_id': 'read-one', 'messages': ['私有']},
+            response={'output': output, 'exception_info': '私有'})
         self.auth(self.teacher_token)
         response = self.client.get(f'/api/v1/agent/sessions/{self.session.pk}/replay/calls/{record.pk}')
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()['toolResults'][0]['response']['output'], output)
+        self.assertEqual(response.json()['sections'][0]['text'], output)
+        self.assertNotIn("私有", response.content.decode())
 
     def test_other_teacher_and_call_from_other_session_are_not_readable(self):
         other = self.create_session(self.create_exam('limited'))

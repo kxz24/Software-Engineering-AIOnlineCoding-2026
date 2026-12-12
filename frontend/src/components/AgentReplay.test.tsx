@@ -48,9 +48,12 @@ describe("考官三级回放", () => {
         expect(host.querySelector(".replay-user pre")!.textContent).toBe(long);
     });
 
-    test("点击才读取完整载荷，关闭详情保留列表与概述展开状态", async () => {
-        const original = "完整载荷".repeat(10000);
-        const load = jest.fn().mockResolvedValue({ id: "1", kind: "answer", request: { messages: [{ content: original }] }, response: {} });
+    test("点击才读取执行证据，关闭详情保留列表与概述展开状态", async () => {
+        const original = "工具回执".repeat(10000);
+        const load = jest.fn().mockResolvedValue({
+            id: "1", sections: [{ title: "工具执行记录", text: original }],
+            request: { messages: [{ role: "system", content: "私有上下文" }] },
+        });
         act(() => { ReactDOM.render(<AgentReplay data={data} loadCall={load}/>, host); });
         expect(load).not.toHaveBeenCalled();
         const expanded = host.querySelector<HTMLDetailsElement>(".replay-expanded")!;
@@ -62,13 +65,15 @@ describe("考官三级回放", () => {
         });
         expect(load).toHaveBeenCalledWith("1");
         expect(host.querySelector(".replay-payload")!.textContent).toContain(original);
+        expect(host.textContent).not.toMatch(/私有上下文|原始输入|完整记录/);
+        expect(host.textContent).toContain("复制执行证据");
         act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
         expect(host.querySelector("[role=dialog]")).toBeNull();
         expect(expanded.open).toBe(true);
         expect(calls.open).toBe(true);
     });
 
-    test("载荷读取失败显示错误，不伪造为空记录", async () => {
+    test("证据读取失败显示错误，不伪造为空记录", async () => {
         const load = jest.fn().mockRejectedValue(new Error("原档读取失败"));
         act(() => { ReactDOM.render(<AgentReplay data={data} loadCall={load}/>, host); });
         await act(async () => {

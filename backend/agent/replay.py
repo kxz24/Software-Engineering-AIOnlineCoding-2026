@@ -245,7 +245,7 @@ def session_records(session, include_payload=False):
     for message in session.messages.order_by("seq"):
         if message.role == "user":
             current = message.pk
-        elif current is not None and current not in recorded:
+        elif message.role in ("assistant", "tool") and current is not None and current not in recorded:
             rows.append({"id": f"message-{message.pk}", "userId": current, "kind": "legacy_message",
                 "request": {}, "response": {"content": message.content,
                     "toolCalls": message.tool_calls, "role": message.role}, "source": "legacy_message",

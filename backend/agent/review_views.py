@@ -1,4 +1,4 @@
-"""考官回放接口：仅允许创建考试的教师查看结算和完整模型载荷。"""
+"""考官回放接口：仅允许创建考试的教师查看结算和执行证据。"""
 from django.db.models import Count, Q
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
@@ -12,6 +12,7 @@ from .assessment import PROMPT_VERSION as ASSESSMENT_VERSION, session_assessment
 from .models import AgentSession, AgentTurnRequest
 from .replay import replay_for_session
 from .replay_summary import MODELS
+from .review_evidence import call_evidence, public_replay, tool_ids
 from .review_jobs import enqueue, expire_jobs
 
 
@@ -60,7 +61,17 @@ class ReplayView(ReviewView):
         session = examiner_session(session_id, request.user)
         if session is None:
             return Response({"message": "没有该会话的考官访问权限"}, status=403)
-        return Response(replay_for_session(session))
+        data = public_replay(replay_for_session(session))
+        # 普通问答只展示实际发送给考生的回复，不从模型调用中还原候选答案。
+        turns = {turn["id"]: turn for turn in data["turns"]}
+        current = None
+        messages = session.messages.filter(role__in=("user", "assistant")).order_by("seq")
+        for message in messages.only("id", "role", "content", "tool_calls"):
+            if message.role == "user":
+                current = turns.get(str(message.pk))
+            elif current and "jobResult" not in current and not message.tool_calls and message.content:
+                current["deliveredReply"] = message.content
+        return Response(data)
 
 
 class GenerationView(ReviewView):
@@ -118,33 +129,29 @@ class ReplayCallView(ReviewView):
         if session is None:
             return Response({"message": "没有该会话的考官访问权限"}, status=403)
         if call_id.startswith("request-") and call_id[8:].isdigit():
-            event = session.turn_requests.filter(pk=int(call_id[8:]), user_message__isnull=True).first()
+            event = session.turn_requests.filter(pk=int(call_id[8:]), user_message__isnull=True).only("status").first()
             if event is not None:
-                return Response({"id": call_id, "kind": "system", "request": event.request,
-                    "response": {"httpStatus": event.status, "body": event.response}, "issues": []})
+                return Response(call_evidence({"id": call_id, "kind": "system",
+                                               "response": {"httpStatus": event.status}}))
         if call_id.startswith("message-") and call_id[8:].isdigit():
-            message = session.messages.filter(pk=int(call_id[8:])).first()
-            if message is not None and message.role != "user":
-                return Response({"id": call_id, "kind": "legacy_message", "request": {},
-                    "response": {"content": message.content, "toolCalls": message.tool_calls,
-                                 "role": message.role},
-                    "issues": [{"code": "original_model_request_unavailable"}]})
-        item = session.invocations.filter(pk=int(call_id)).first() if call_id.isdigit() else None
+            message = session.messages.filter(pk=int(call_id[8:]), role__in=("assistant", "tool")).first()
+            if message is not None:
+                return Response(call_evidence({"id": call_id, "kind": "legacy_message",
+                                               "response": {"content": message.content, "role": message.role}}))
+        item = session.invocations.defer("request").filter(pk=int(call_id)).first() if call_id.isdigit() else None
         if item is None:
             return Response({"message": "调用记录不存在"}, status=404)
-        response = item.response
-        choices = response.get("choices") or []
-        calls = ((choices[0].get("message") or {}).get("tool_calls") or []) if choices else []
-        calls += [event for event in response.get("events", []) if event.get("type") == "tool_call"]
-        ids = [call["id"] for call in calls if call.get("id")]
-        receipts = session.invocations.filter(user_message_id=item.user_message_id, kind="tool").filter(
-            Q(request__tool_call_id__in=ids) | Q(request__action__tool_call_id__in=ids)) if ids else []
-        return Response({"id": str(item.pk), "kind": item.kind, "model": item.model,
-            "request": item.request, "response": item.response, "error": item.error,
-            "issues": item.issues, "source": item.source, "payloadHash": item.payload_hash,
-            "created": item.created.isoformat(), "finished": item.finished.isoformat() if item.finished else None,
-            "toolResults": [{"id": str(row.pk), "request": row.request,
-                             "response": row.response, "error": row.error} for row in receipts]})
+        raw = {"id": item.pk, "kind": item.kind, "response": item.response, "error": item.error}
+        if item.kind == "tool":
+            raw["request"] = item.request
+        elif item.kind in ("answer", "harness"):
+            ids = tool_ids(item.response)
+            if ids:
+                raw["toolResults"] = session.invocations.filter(
+                    user_message_id=item.user_message_id, kind="tool"
+                ).filter(Q(request__tool_call_id__in=ids) | Q(request__action__tool_call_id__in=ids)
+                         ).values("kind", "request", "response", "error")
+        return Response(call_evidence(raw))
 
 
 class ReplaySummaryView(GenerationView):
