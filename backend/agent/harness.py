@@ -27,6 +27,7 @@ from .harness_scope import (ScopeReviewError, configured_scope_provider,
 from .models import AgentHarnessJob, AgentMessage, AgentToolCall, WorkspaceFile
 from .turn_context import CONTEXT_RULES, context_message, known_fragments, operation_record, past_turn_context
 from .source_text import bounded_fragments
+from .invocation_recording import capture_job, capture_query, capture_execution
 
 
 # The gateway model is not in LiteLLM's public price map. Avoid a remote GitHub
@@ -70,6 +71,10 @@ solve 可进行所请求实现任务的阅读、编辑与验证循环，不必�
 例如下面仅示范合法命令结构，方括号必须换成真实内容，不得照抄占位符或只输出标记：
 printf '%s\\n' 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT' '状态：[完成或部分完成]；源码：[实际改动或无改动]；检查：[观察结果及版本，或未验证]；剩余：[未解决项或无]'
 缺少总结、partial状态都不能证明没有运行或没有写入；不要把计划、推算或历史操作称为本轮实测。
+这些结果核对由系统负责，无需学生在请求中提醒：收尾前逐项核对所报数字的原始输出、分母、
+目标阈值和比较方向；区分运行结束、正确性通过、性能达标，不用一处“全部通过”覆盖未达目标。
+后文说明不足不能抵消前文相反的成功结论。不同工具或评分公式的分数分别标明来源；没有依据时
+直接省略该数字，保留已经观察到的结果与尚未达到的目标。
 """ + SCOPE_EXAMPLES
 
 
@@ -342,6 +347,7 @@ def _final_text(outcome, changes, steps):
     return summary
 
 
+@capture_job
 def execute_project_job(job):
     """Run one explicit student turn and commit only authorized public edits."""
     from minisweagent.agents.default import DefaultAgent
@@ -386,6 +392,10 @@ def execute_project_job(job):
                           "extra_body": {"thinking": {"type": "disabled"}}},
             cost_tracking="ignore_errors",
         )
+        if callable(getattr(model, "_query", None)):
+            model._query = capture_query(model._query)
+        else:
+            model.query = capture_query(model.query)
         agent = DefaultAgent(
             model, environment, system_template=SYSTEM_TEMPLATE + authorization(
                 "open", job.action, job.scope, target) + CONTEXT_RULES,
@@ -468,7 +478,7 @@ def execute_project_job(job):
             del recent_commands[:-8]
             return output
 
-        environment.execute = tracked_execute
+        environment.execute = capture_execution(tracked_execute)
         scope_note = (f"只允许修改 {target}。" if job.scope == "file"
                       else "只允许修改与本轮请求有关的公开项目文件。")
         task = (context_message(recorded_context) + "\n\n学生当前请求：" + f"{job.user_message.content}\n\n本轮授权动作：{job.action}。"

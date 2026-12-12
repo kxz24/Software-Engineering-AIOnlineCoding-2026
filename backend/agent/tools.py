@@ -13,6 +13,7 @@ from django.db import transaction
 
 from .levels import can_edit_code, tools_for_level
 from .models import AgentToolCall, CodeChange, WorkspaceFile
+from .invocation_recording import capture_workspace_tool
 
 logger = logging.getLogger(__name__)
 
@@ -457,6 +458,7 @@ _EXECUTORS = {
 }
 
 
+@capture_workspace_tool
 def execute_tool(name, arguments, context, session, call_id="", allowed_tools=None):
     """执行一次工具调用，返回 (ok, result_text)，并落 AgentToolCall 记录。"""
     started = time.monotonic()

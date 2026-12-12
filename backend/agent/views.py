@@ -27,6 +27,7 @@ from .levels import LEVEL_LABELS, can_edit_code, level_for_exam, tools_for_level
 from .models import AgentHarnessJob, AgentMessage, AgentSession, CodeChange, WorkspaceFile
 from .providers import provider_info
 from .tools import ensure_workspace
+from .invocation_recording import capture_request
 
 logger = logging.getLogger(__name__)
 
@@ -281,6 +282,7 @@ class AgentMessageCreateView(APIView):
         summary="发送消息",
     )
     @login_required
+    @capture_request
     def post(self, request, session_id, *args, **kwargs):
         session = _session_for_user(session_id, request.user)
         if session is None:
@@ -358,6 +360,7 @@ class AgentMessageCreateView(APIView):
                 ensure_workspace(session, path, body, expected_revision=revision)
 
         user_message = service.add_user_message(session, text, action=turn_action)
+        request._agent_user_message_id = user_message.pk
         if use_harness:
             job = AgentHarnessJob.objects.create(
                 session=session, user_message=user_message, action=turn_action,
