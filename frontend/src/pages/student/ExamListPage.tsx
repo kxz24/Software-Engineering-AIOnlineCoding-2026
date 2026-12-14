@@ -102,7 +102,6 @@ export function ExamListPage() {
             <div className="page-head">
                 <div>
                     <div className="page-title">我的考试</div>
-                    <div className="page-sub">查看考试安排、进入考场与历史记录</div>
                 </div>
                 <div className="page-actions">
                     <span className="date-text">
@@ -216,7 +215,7 @@ export function ExamListPage() {
                             <tr key={exam.id}>
                                 <td>
                                     <div className="strong">{exam.title}</div>
-                                    <div className="sub">{exam.course || "未指定课程"}</div>
+                                    <div className="sub">{exam.className || exam.course || "未分班"}</div>
                                 </td>
                                 <td>{formatPeriod(exam.startTime, exam.endTime)}</td>
                                 <td>{exam.durationMinutes} 分钟</td>

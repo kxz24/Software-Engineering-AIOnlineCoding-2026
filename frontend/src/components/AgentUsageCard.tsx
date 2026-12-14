@@ -207,19 +207,16 @@ export function AgentUsageCard({ examId, candidates = [] }: {
         setTranscriptError(null);
     };
 
-    const totalTokens = rows.reduce((sum, row) => sum + row.inputTokens + row.outputTokens, 0);
-
     return (
         <>
             <div className="card">
                 <div className="card-head">
                     <div>
                         <div className="card-title">AI 使用</div>
-                        <div className="card-sub">token 用量、对话记录与 AI 代码修改</div>
                     </div>
                     <div className="table-tools">
                         <span className="badge blue">
-                            {rows.length} 人 · {sessions.length} 会话 · {totalTokens.toLocaleString()} tokens
+                            {rows.length} 人 · {sessions.length} 个会话
                         </span>
                         <span className="btn btn-secondary btn-sm" onClick={load}>
                             <Icon name="refresh" size={12}/>刷新
@@ -235,7 +232,7 @@ export function AgentUsageCard({ examId, candidates = [] }: {
                         </div>
                     )}
                     {!loading && !error && rows.length === 0 && (
-                        <div className="muted" style={{ fontSize: 11.5 }}>本场考试还没有 AI 使用记录</div>
+                        <div className="muted" style={{ fontSize: 11.5 }}>暂无使用记录</div>
                     )}
                     {rows.map(row => (
                         <div className="log-item" key={row.username}
@@ -246,10 +243,7 @@ export function AgentUsageCard({ examId, candidates = [] }: {
                                     <strong>{row.nickname}</strong>（{row.username}） · {row.sessions.length} 个会话
                                 </div>
                                 <div className="log-sub">
-                                    token {(row.inputTokens + row.outputTokens).toLocaleString()}
-                                    （入 {row.inputTokens.toLocaleString()} / 出 {row.outputTokens.toLocaleString()}）
-                                    · 消息 {row.messageCount} · AI 修改 {row.changeCount} 次
-                                    · 缓存命中 {row.cacheHitTokens.toLocaleString()}
+                                    消息 {row.messageCount} · 修改 {row.changeCount} 次
                                 </div>
                                 <div className="log-sub" style={{ whiteSpace: "normal", marginTop: 2 }}>
                                     {row.sessions.length === 0 && (
@@ -264,7 +258,7 @@ export function AgentUsageCard({ examId, candidates = [] }: {
                                                   setTranscript(null);
                                                   loadTranscript(session.sessionId);
                                               }}>
-                                            {session.problemTitle}（{session.inputTokens + session.outputTokens} token）
+                                            {session.problemTitle}
                                         </span>
                                     ))}
                                 </div>
@@ -294,7 +288,7 @@ export function AgentUsageCard({ examId, candidates = [] }: {
                                 </div>
                                 <div className="card-sub">
                                     {transcript
-                                        ? `${transcript.session.problemTitle} · ${transcript.session.levelLabel} · 输入 ${transcript.session.inputTokens} / 输出 ${transcript.session.outputTokens} tokens · 缓存命中 ${transcript.session.cacheHitTokens}`
+                                        ? `${transcript.session.problemTitle} · ${transcript.session.levelLabel}`
                                         : "加载中…"}
                                 </div>
                             </div>
@@ -328,7 +322,7 @@ export function AgentUsageCard({ examId, candidates = [] }: {
                                     </div>
                                 )}
                                 {transcript && transcript.messages.length === 0 && (
-                                    <div className="muted" style={{ fontSize: 11.5 }}>该会话没有消息</div>
+                                    <div className="muted" style={{ fontSize: 11.5 }}>暂无对话</div>
                                 )}
                                 {transcript && transcript.messages.map(message => {
                                     if (message.role === "user") {
@@ -343,9 +337,8 @@ export function AgentUsageCard({ examId, candidates = [] }: {
                                             <div key={message.seq} style={BubbleAiStyle}>
                                                 <div style={{ fontSize: 9.5, color: "#6d28d9", marginBottom: 3 }}>
                                                     AI · {formatTime(message.created)}
-                                                    {message.outputTokens > 0 && ` · 输出 ${message.outputTokens} tokens`}
                                                 </div>
-                                                {message.content || "（本轮仅调用工具）"}
+                                                {message.content || "—"}
                                             </div>
                                         );
                                     }
@@ -365,13 +358,13 @@ export function AgentUsageCard({ examId, candidates = [] }: {
                             </div>
                             <div style={{ overflowY: "auto", minHeight: 0 }}>
                                 <div className="card-title" style={{ fontSize: 12, marginBottom: 8 }}>
-                                    AI 代码修改
+                                    代码修改
                                     <span className="badge blue" style={{ marginLeft: 6 }}>
                                         {transcript ? transcript.changes.length : 0}
                                     </span>
                                 </div>
                                 {transcript && transcript.changes.length === 0 && (
-                                    <div className="muted" style={{ fontSize: 11 }}>本次会话没有修改代码</div>
+                                    <div className="muted" style={{ fontSize: 11 }}>暂无修改</div>
                                 )}
                                 {transcript && transcript.changes.map(change => (
                                     <div key={change.changeId}
@@ -382,9 +375,6 @@ export function AgentUsageCard({ examId, candidates = [] }: {
                                             </span>
                                             <span style={{ fontSize: 10.5, fontWeight: 600 }}>
                                                 {change.path}
-                                            </span>
-                                            <span className="muted" style={{ fontSize: 9.5 }}>
-                                                v{change.revisionBefore} → v{change.revisionAfter}
                                             </span>
                                         </div>
                                         <pre style={DiffStyle}>{change.diff || "（无差异）"}</pre>

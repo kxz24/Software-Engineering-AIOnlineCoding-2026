@@ -260,7 +260,7 @@
     display: flex; align-items: center; justify-content: center;
   }
   .wb-root .agent-name { font-size: 13px; font-weight: 700; color: #0f172a; }
-  .wb-root .agent-sub { font-size: 10px; color: #94a3b8; margin-top: 1px; }
+  .wb-root .agent-sub { font-size: 11px; color: #94a3b8; margin-top: 1px; }
   .wb-root .agent-head-actions { display: flex; align-items: center; gap: 4px; }
   .wb-root .mode-chip {
     height: 22px; padding: 0 8px; border-radius: 5px;

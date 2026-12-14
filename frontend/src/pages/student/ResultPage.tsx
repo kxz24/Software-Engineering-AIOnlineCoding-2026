@@ -247,9 +247,7 @@ export function ResultPage() {
                             </div>
                             {latest ? (
                                 <div className="card-body">
-                                    {latest.hasProject || detail?.hasProject ? (
-                                        <p>源码包已存档，成绩由公开和隐藏评分脚本自动计算。</p>
-                                    ) : <pre style={CodeBoxStyle}>{latest.code || "（空提交）"}</pre>}
+                                    {latest.hasProject || detail?.hasProject ? null : <pre style={CodeBoxStyle}>{latest.code || "（空提交）"}</pre>}
                                 </div>
                             ) : (
                                 <div className="card-body muted">
@@ -321,9 +319,6 @@ export function ResultPage() {
                             <div className="card-head">
                                 <div>
                                     <div className="card-title">用例结果</div>
-                                    <div className="card-sub">
-                                        隐藏用例仅显示汇总结果，不展示输入与预期输出
-                                    </div>
                                 </div>
                                 <span className="badge blue">共 {detail.cases.length} 个用例</span>
                             </div>

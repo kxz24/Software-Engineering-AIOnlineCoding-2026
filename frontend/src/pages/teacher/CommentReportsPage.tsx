@@ -91,9 +91,6 @@ export function CommentReportsPage() {
             <div className="page-head">
                 <div>
                     <div className="page-title">评论举报</div>
-                    <div className="page-sub">
-                        处理自由练习讨论区中的举报；删除评论会同时移除其回复。
-                    </div>
                 </div>
                 <div className="page-actions">
                     {Object.keys(StatusLabels).map(key => (

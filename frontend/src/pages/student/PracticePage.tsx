@@ -463,7 +463,6 @@ export function PracticePage() {
                                 公开样例 {problem.sampleCount} 个 · 共 {problem.testCount} 个测试用例
                             </div>
                         </div>
-                        <span className="badge blue">练习不计分</span>
                     </div>
                     <div className="card-body">
                         <div className="md-body" style={{ fontSize: 12, lineHeight: 1.7, color: "#475569" }}>
@@ -490,9 +489,6 @@ export function PracticePage() {
                                 </div>
                             </div>
                         ))}
-                        <div className="muted" style={{ fontSize: 10.5, marginTop: 6 }}>
-                            隐藏用例不会展示输入输出，提交后只反馈通过情况。
-                        </div>
                     </div>
                 </div>
 
@@ -501,9 +497,7 @@ export function PracticePage() {
                         <div className="card-head">
                             <div>
                                 <div className="card-title">你的代码</div>
-                                <div className="card-sub">{LanguageLabels[problem.language] || problem.language}</div>
                             </div>
-                            <span className="badge gray">Ctrl+S 不影响提交</span>
                         </div>
                         <div className="practice-editor" style={{ height: 380 }}>
                             <CodeEditor path={`practice-${problem.id}.${problem.language}`}
@@ -512,9 +506,6 @@ export function PracticePage() {
                                         onChange={(_path, value) => setCode(value)}/>
                         </div>
                         <div className="card-body" style={{ paddingTop: 10, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                            <span className="muted" style={{ fontSize: 10.5 }}>
-                                提交后使用判题沙箱运行全部测试用例
-                            </span>
                             <button type="button" className="btn btn-primary"
                                     disabled={submitting || !code.trim()}
                                     onClick={handleSubmit}>
@@ -587,12 +578,11 @@ export function PracticePage() {
                         <div className="card-head">
                             <div>
                                 <div className="card-title">我的提交</div>
-                                <div className="card-sub">点击记录查看当次判题结果</div>
                             </div>
                         </div>
                         <div className="card-body" style={{ paddingTop: 8 }}>
                             {submissions.length === 0 && (
-                                <div className="muted" style={{ fontSize: 11.5 }}>还没有提交记录</div>
+                                <div className="muted" style={{ fontSize: 11.5 }}>暂无提交</div>
                             )}
                             {submissions.map(item => (
                                 <div key={item.id}
@@ -633,7 +623,7 @@ export function PracticePage() {
                 <div className="card-head">
                     <div>
                         <div className="card-title">题目讨论</div>
-                        <div className="card-sub">{commentTotal} 条评论 · 可以讨论思路并附上代码</div>
+                        <div className="card-sub">{commentTotal} 条讨论</div>
                     </div>
                 </div>
                 <div className="card-body">
@@ -695,7 +685,7 @@ export function PracticePage() {
                     </div>
 
                     {topComments.length === 0 && (
-                        <div className="muted" style={{ fontSize: 11.5 }}>还没有讨论，来发第一条吧。</div>
+                        <div className="muted" style={{ fontSize: 11.5 }}>暂无讨论</div>
                     )}
                     {topComments.map(comment => (
                         <div key={comment.id}>

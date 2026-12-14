@@ -69,7 +69,7 @@ export function PracticeListPage() {
                 <div>
                     <div className="page-title">自由练习</div>
                     <div className="page-sub">
-                        自主选题练习，不计入考试成绩 · 共 {problems.length} 道题 · {commentTotal} 条讨论
+                        共 {problems.length} 道题 · {commentTotal} 条讨论
                     </div>
                 </div>
                 <div className="page-actions">
@@ -120,7 +120,6 @@ export function PracticeListPage() {
                 <div className="card-head">
                     <div>
                         <div className="card-title">开放练习的题目</div>
-                        <div className="card-sub">按更新时间倒序；点击进入可写代码、看样例和参与讨论</div>
                     </div>
                     <span className="badge blue">{problems.length} 题</span>
                 </div>
@@ -152,7 +151,7 @@ export function PracticeListPage() {
                         <tr key={problem.id}>
                             <td>
                                 <div className="strong">{problem.title}</div>
-                                <div className="sub">算法题 · 单用例限时见题目页</div>
+                                <div className="sub">{problem.classNames && problem.classNames.length > 0 ? problem.classNames.join("、") : "全体学生"}</div>
                             </td>
                             <td>
                                 <span className={DifficultyBadge[problem.difficulty] || "badge gray"}>

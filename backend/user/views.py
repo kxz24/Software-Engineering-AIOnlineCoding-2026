@@ -11,8 +11,21 @@ from utils.jwt import encrypt_password, generate_jwt, login_required, role_requi
 
 from utils.pagination import page_params
 from .controllers import (
+    add_class_members,
+    can_manage_class,
     change_password,
+    class_payload,
+    create_class,
     create_user,
+    delete_class,
+    get_class,
+    join_class,
+    list_classes,
+    regenerate_invite_code,
+    remove_class_member,
+    search_students,
+    student_classes,
+    update_class,
     get_user,
     get_user_with_pass,
     list_notifications,
@@ -866,5 +879,155 @@ class NotificationReadAllView(APIView):
         count = mark_all_notifications_read(request.user)
         return Response(
             {"message": "已全部标记为已读", "count": count, "unreadCount": 0},
+            status=status.HTTP_200_OK,
+        )
+
+
+# ---------------------------------------------------------------------------
+# 课程
+# ---------------------------------------------------------------------------
+class ClassListView(APIView):
+    """教师 / 管理员：自己的课程列表与创建；学生：已加入的课程。"""
+
+    @login_required
+    def get(self, request, *args, **kwargs):
+        if request.user.role == User.ROLE_STUDENT:
+            classes = []
+            for item in student_classes(request.user):
+                payload = class_payload(item)
+                payload.pop("inviteCode", None)
+                classes.append(payload)
+        else:
+            classes = [class_payload(item, detailed=True) for item in list_classes(request.user)]
+        return Response({"classes": classes}, status=status.HTTP_200_OK)
+
+    @role_required(User.ROLE_ADMIN, User.ROLE_TEACHER)
+    def post(self, request, *args, **kwargs):
+        content = request.data or {}
+        course_class, ok = create_class(request.user, content.get("name"))
+        if not ok:
+            return Response({"message": course_class}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            class_payload(course_class, detailed=True), status=status.HTTP_201_CREATED
+        )
+
+
+class ClassDetailView(APIView):
+    @login_required
+    def get(self, request, class_id, *args, **kwargs):
+        course_class = get_class(class_id)
+        if course_class is None:
+            return Response({"message": "课程不存在"}, status=status.HTTP_404_NOT_FOUND)
+        if request.user.role == User.ROLE_STUDENT:
+            if not course_class.members.filter(id=request.user.id).exists():
+                return Response({"message": "未加入该课程"}, status=status.HTTP_403_FORBIDDEN)
+            payload = class_payload(course_class)
+            payload.pop("inviteCode", None)
+            return Response(payload, status=status.HTTP_200_OK)
+        if not can_manage_class(request.user, course_class):
+            return Response({"message": "无权管理该课程"}, status=status.HTTP_403_FORBIDDEN)
+        return Response(class_payload(course_class, detailed=True), status=status.HTTP_200_OK)
+
+    @role_required(User.ROLE_ADMIN, User.ROLE_TEACHER)
+    def patch(self, request, class_id, *args, **kwargs):
+        course_class = get_class(class_id)
+        if course_class is None:
+            return Response({"message": "课程不存在"}, status=status.HTTP_404_NOT_FOUND)
+        if not can_manage_class(request.user, course_class):
+            return Response({"message": "无权管理该课程"}, status=status.HTTP_403_FORBIDDEN)
+        course_class, ok = update_class(request.user, course_class, (request.data or {}).get("name"))
+        if not ok:
+            return Response({"message": course_class}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(class_payload(course_class, detailed=True), status=status.HTTP_200_OK)
+
+    @role_required(User.ROLE_ADMIN, User.ROLE_TEACHER)
+    def delete(self, request, class_id, *args, **kwargs):
+        course_class = get_class(class_id)
+        if course_class is None:
+            return Response({"message": "课程不存在"}, status=status.HTTP_404_NOT_FOUND)
+        if not can_manage_class(request.user, course_class):
+            return Response({"message": "无权管理该课程"}, status=status.HTTP_403_FORBIDDEN)
+        message, ok = delete_class(request.user, course_class)
+        if not ok:
+            return Response({"message": message}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"message": "已删除"}, status=status.HTTP_200_OK)
+
+
+class ClassMembersView(APIView):
+    @role_required(User.ROLE_ADMIN, User.ROLE_TEACHER)
+    def post(self, request, class_id, *args, **kwargs):
+        course_class = get_class(class_id)
+        if course_class is None:
+            return Response({"message": "课程不存在"}, status=status.HTTP_404_NOT_FOUND)
+        if not can_manage_class(request.user, course_class):
+            return Response({"message": "无权管理该课程"}, status=status.HTTP_403_FORBIDDEN)
+        raw = (request.data or {}).get("usernames")
+        if not isinstance(raw, list) or any(not isinstance(name, str) for name in raw):
+            return Response({"message": "usernames 需为字符串数组"},
+                            status=status.HTTP_400_BAD_REQUEST)
+        result, ok = add_class_members(request.user, course_class, raw)
+        if not ok:
+            return Response({"message": result}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {"message": "已添加", **result, "class": class_payload(course_class, detailed=True)},
+            status=status.HTTP_200_OK,
+        )
+
+    @role_required(User.ROLE_ADMIN, User.ROLE_TEACHER)
+    def delete(self, request, class_id, student_id=None, *args, **kwargs):
+        if student_id is None:
+            return Response({"message": "请指定学生"}, status=status.HTTP_400_BAD_REQUEST)
+        course_class = get_class(class_id)
+        if course_class is None:
+            return Response({"message": "课程不存在"}, status=status.HTTP_404_NOT_FOUND)
+        if not can_manage_class(request.user, course_class):
+            return Response({"message": "无权管理该课程"}, status=status.HTTP_403_FORBIDDEN)
+        message, ok = remove_class_member(request.user, course_class, student_id)
+        if not ok:
+            return Response({"message": message}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {"message": "已移除", "class": class_payload(course_class, detailed=True)},
+            status=status.HTTP_200_OK,
+        )
+
+
+class ClassInviteCodeView(APIView):
+    @role_required(User.ROLE_ADMIN, User.ROLE_TEACHER)
+    def post(self, request, class_id, *args, **kwargs):
+        course_class = get_class(class_id)
+        if course_class is None:
+            return Response({"message": "课程不存在"}, status=status.HTTP_404_NOT_FOUND)
+        if not can_manage_class(request.user, course_class):
+            return Response({"message": "无权管理该课程"}, status=status.HTTP_403_FORBIDDEN)
+        course_class, _ = regenerate_invite_code(request.user, course_class)
+        return Response(class_payload(course_class, detailed=True), status=status.HTTP_200_OK)
+
+
+class ClassJoinView(APIView):
+    @role_required(User.ROLE_STUDENT)
+    def post(self, request, *args, **kwargs):
+        result, ok = join_class(request.user, (request.data or {}).get("code"))
+        if not ok:
+            return Response({"message": result}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {
+                "message": "已加入课程" if result["created"] else "已在该课程中",
+                "class": class_payload(result["courseClass"]),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class ClassStudentSearchView(APIView):
+    @role_required(User.ROLE_ADMIN, User.ROLE_TEACHER)
+    def get(self, request, *args, **kwargs):
+        students = search_students(request.query_params.get("keyword") or None)
+        return Response(
+            {
+                "students": [
+                    {"id": item.id, "username": item.username, "nickname": item.nickname}
+                    for item in students
+                ]
+            },
             status=status.HTTP_200_OK,
         )

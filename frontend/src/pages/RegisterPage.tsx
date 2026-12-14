@@ -85,9 +85,6 @@ export function RegisterPage() {
         <div className="login-page">
             <div className="login-top">
                 <Brand/>
-                <div className="login-top-right">
-                    <span>帮助中心</span><span>·</span><span>隐私说明</span>
-                </div>
             </div>
 
             <div className="login-wrap">
@@ -165,7 +162,7 @@ export function RegisterPage() {
                 </form>
             </div>
 
-            <div className="login-bottom">清华大学软件学院 · 软件工程课程项目 · 原型 V0.1</div>
+            <div className="login-bottom">清华大学软件学院 · 软件工程课程项目</div>
         </div>
     );
 }

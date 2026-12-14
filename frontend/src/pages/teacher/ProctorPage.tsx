@@ -166,7 +166,6 @@ function ProctorPicker() {
             <div className="page-head">
                 <div>
                     <div className="page-title">监考中心</div>
-                    <div className="page-sub">选择一场考试查看考情与提交动态</div>
                 </div>
                 <div className="page-actions">
                     <Link className="btn btn-secondary" to={Routes.examManage}>
@@ -396,11 +395,6 @@ function ProctorDashboard({ examId }: { examId: number }) {
                             <div className="card-head">
                                 <div>
                                     <div className="card-title">考生提交状态</div>
-                                    <div className="card-sub">
-                                        {exam.openToAll
-                                            ? "本场面向全体学生，下表为已有提交的考生"
-                                            : "按提交时间倒序；未提交的考生排在后面"}
-                                    </div>
                                 </div>
                                 <div className="table-tools">
                                     <input className="input" placeholder="搜索考生"
@@ -455,7 +449,6 @@ function ProctorDashboard({ examId }: { examId: number }) {
                             </table>
                             <div className="table-footer">
                                 <span>共 {rows.length} 人 · 最近更新 {updatedClock}</span>
-                                <span className="muted">每 15 秒自动刷新</span>
                             </div>
                         </div>
 
@@ -502,16 +495,6 @@ function ProctorDashboard({ examId }: { examId: number }) {
                                             </div>
                                         </div>
                                     ))}
-                                </div>
-                            </div>
-
-                            <div className="card tip-card">
-                                <div className="tip-icon"><Icon name="shield-check" size={15}/></div>
-                                <div>
-                                    <div className="tip-title">异常告警随监考探针接入</div>
-                                    <div className="tip-desc">
-                                        粘贴检测、窗口切换、断线补时等监考能力依赖考场探针，将在后续迭代提供。
-                                    </div>
                                 </div>
                             </div>
                         </div>

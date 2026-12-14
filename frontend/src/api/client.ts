@@ -402,6 +402,7 @@ export interface ProblemSummary {
     memoryLimitMb: number;
     outputLimitKb: number;
     practiceEnabled: boolean;
+    practiceClasses?: { id: number; name: string }[];
     sampleCount: number;
     hiddenCount: number;
     hasProjectBundle?: boolean;
@@ -592,6 +593,8 @@ export interface ExamSummary {
     problemCount: number;
     candidateCount: number;
     openToAll: boolean;
+    classId: number | null;
+    className: string;
     submissionCount: number;
     updated: string;
 }
@@ -629,6 +632,7 @@ export interface ExamPayload {
     durationMinutes: number;
     submitLimit: number;
     aiMode: string;
+    classId?: number | null;
 }
 
 /** 考试列表（教师 / 管理员） */

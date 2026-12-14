@@ -46,6 +46,9 @@ export function TeacherLayout({ breadcrumb, children }: Props) {
                     <NavLink to={Routes.examManage} className="side-link" activeClassName="active">
                         <Icon name="file-text" size={16}/>考试管理
                     </NavLink>
+                    <NavLink to={Routes.manageClasses} className="side-link" activeClassName="active">
+                        <Icon name="users" size={16}/>课程管理
+                    </NavLink>
                     <NavLink to={Routes.problemBank} className="side-link" activeClassName="active">
                         <Icon name="book-open" size={16}/>题库管理
                     </NavLink>

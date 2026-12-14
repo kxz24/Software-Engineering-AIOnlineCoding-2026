@@ -180,7 +180,7 @@ function renderAgentMessage(message: AgentChatMessage): React.ReactNode {
         return (
             <div className="msg-agent" key={message.seq}>
                 <div className="agent-meta">
-                    <span className="name">Coding Agent</span>
+                    <span className="name">AI 助教</span>
                     <span className="time">{formatClock(new Date(message.created))}</span>
                 </div>
                 {message.content && (
@@ -354,7 +354,6 @@ export function WorkbenchPage() {
     const [agentLoading, setAgentLoading] = useState(false);
     const [agentStreaming, setAgentStreaming] = useState(false);
     const [agentStream, setAgentStream] = useState<{ text: string; tools: AgentToolView[] } | null>(null);
-    const [agentUsage, setAgentUsage] = useState<{ input: number; output: number } | null>(null);
     // 回复因达到输出上限被截断时提示考生可以「继续」
     const [agentTruncated, setAgentTruncated] = useState(false);
     // path -> 服务端工作区版本号；发送消息时带上，后端据此决定是否用编辑器内容覆盖
@@ -590,7 +589,6 @@ export function WorkbenchPage() {
                     }
                     break;
                 case "usage":
-                    setAgentUsage({ input: event.inputTokens, output: event.outputTokens });
                     setAgentCaps(current => {
                         if (!current) {
                             return current;
@@ -805,9 +803,6 @@ export function WorkbenchPage() {
                             <div style={{ color: "#b91c1c", fontSize: 12.5, marginBottom: 10 }}>
                                 <Icon name="alert-triangle" size={14}/> {error || "考试不存在"}
                             </div>
-                            <div style={{ fontSize: 11.5, color: "#64748b", marginBottom: 12 }}>
-                                可能原因：不在考生名单 / 考试未发布 / 后端未启动
-                            </div>
                             <Link className="btn btn-secondary" to={Routes.examList}>返回我的考试</Link>
                         </div>
                     </div>
@@ -860,9 +855,9 @@ export function WorkbenchPage() {
                             <Icon name="clock" size={14}/>
                             {finished ? "考试已结束" : `剩余 ${formatCountdown(seconds)}`}
                         </div>
-                        {!projectProblem && <div className="save-status">
+                        {!projectProblem && (edited || savedClock) && <div className="save-status">
                             <span className="dot" style={edited ? { background: "#f59e0b" } : undefined}/>
-                            {edited ? "有未保存修改" : (savedClock ? `已自动保存 ${savedClock}` : "自动保存已开启")}
+                            {edited ? "有未保存修改" : `已保存 ${savedClock}`}
                         </div>}
                         <button className="btn-submit" type="button"
                                 onClick={handleSubmit}
@@ -894,13 +889,10 @@ export function WorkbenchPage() {
                             </>
                         )}
                         <span className="meta-chip">{detail.submitLimit} 次提交 / 题</span>
-                        <span className="meta-chip green"><span className="status-dot"/>提交后自动判题</span>
                     </div>
                     <div className="metabar-right">
-                        <span>{projectProblem ? "网页编辑与判题" : "本地草稿自动保存"}</span>
-                        <span className="divider-dot">·</span>
                         <span className="link" onClick={() => history.push(Routes.examPrecheck(examId))}>
-                            查看考试须知
+                            考试须知
                         </span>
                     </div>
                 </div>
@@ -1029,13 +1021,6 @@ export function WorkbenchPage() {
                                     <div className="problem-desc">
                                         <MarkdownText text={problem.description || "（本题没有题面描述）"}/>
                                     </div>
-                                    <div className="ai-note">
-                                        <Icon name="sparkles" size={13}/>
-                                        <span>
-                                            <strong>AI 使用策略：{AiModeLabels[detail.aiMode] || detail.aiMode}模式</strong>
-                                            {" · AI 对话会留痕，可用于学习过程分析"}
-                                        </span>
-                                    </div>
                                 </div>
                             )}
 
@@ -1061,10 +1046,6 @@ export function WorkbenchPage() {
                                             </div>
                                         </div>
                                     ))}
-                                    <p className="rule-line">
-                                        <span className="label">提示：</span>
-                                        隐藏测试不会下发到浏览器，仅在独立判题容器中运行。
-                                    </p>
                                 </div>
                             )}
 
@@ -1072,7 +1053,7 @@ export function WorkbenchPage() {
                                 <div className="problem-body">
                                     <p className="rule-line">
                                         <span className="label">已用次数：</span>
-                                        {used} / {detail.submitLimit}（每次提交自动判题，同一题取最高分）
+                                        {used} / {detail.submitLimit}
                                     </p>
                                     {mySubmissions.length === 0 && (
                                         <p className="rule-line"><span className="label">暂无提交</span></p>
@@ -1154,11 +1135,11 @@ export function WorkbenchPage() {
                                     <Icon name="sparkles" size={15}/>
                                 </div>
                                 <div>
-                                    <div className="agent-name">Coding Agent</div>
+                                    <div className="agent-name">AI 助教</div>
                                     <div className="agent-sub">
                                         {agentCaps
-                                            ? `${agentCaps.levelLabel} · ${agentCaps.model}${agentCaps.mock ? " · 本地模拟" : ""}`
-                                            : agentDisabledReason || (agentLoading ? "正在加载…" : "未接入")}
+                                            ? agentCaps.levelLabel
+                                            : agentDisabledReason || (agentLoading ? "加载中" : "未接入")}
                                     </div>
                                 </div>
                             </div>
@@ -1169,10 +1150,6 @@ export function WorkbenchPage() {
                                         {agentCaps.canEditCode ? "可改代码" : "按需答疑"}
                                     </span>
                                 )}
-                                <span className="mode-chip">
-                                    <Icon name="lock" size={10} strokeWidth={2}/>
-                                    {AiModeLabels[detail.aiMode] || detail.aiMode}
-                                </span>
                             </div>
                         </div>
 
@@ -1184,19 +1161,8 @@ export function WorkbenchPage() {
                                       onClick={() => setAgentTab("changes")}>
                                     修改{agentChanges.length > 0 ? ` ${agentChanges.length}` : ""}
                                 </span>
-                                <span className="agent-tab-hint">
-                                    {agentCaps.canEditCode ? "AI 可以直接修改工作区" : "AI 按提问范围回答，不修改工作区"}
-                                </span>
                             </div>
                         )}
-
-                        <div className="context-bar">
-                            <span className="ctx-label">上下文</span>
-                            <span className="ctx-chip">
-                                <Icon name="file" size={10}/>
-                                {currentPath || "—"}
-                            </span>
-                        </div>
 
                         {agentTab === "chat" ? (
                             <div className="chat" ref={chatRef}>
@@ -1219,7 +1185,7 @@ export function WorkbenchPage() {
                                 {agentStream && (
                                     <div className="msg-agent">
                                         <div className="agent-meta">
-                                            <span className="name">Coding Agent</span>
+                                            <span className="name">AI 助教</span>
                                             <span className="time">回答处理中…</span>
                                         </div>
                                         {agentStream.text && (
@@ -1238,25 +1204,20 @@ export function WorkbenchPage() {
                                         ))}
                                         {!agentStream.text && agentStream.tools.length === 0 && (
                                             <div className="agent-card">
-                                                <div className="agent-text muted">正在生成并审核回复…</div>
+                                                <div className="agent-text muted">正在生成回复…</div>
                                             </div>
                                         )}
                                     </div>
                                 )}
                                 {!agentLoading && !agentDisabledReason && !agentError && agentCaps
                                     && agentMessages.length === 0 && !agentStream && (
-                                        <div className="agent-notice">
-                                            可以问我题目思路、帮你看代码或分析 bug。
-                                            {agentCaps.canEditCode
-                                                ? "当前级别允许我直接修改工作区。"
-                                                : "我会针对你的具体问题回答，不提供整题代码，也不会改动工作区。"}
-                                        </div>
+                                        <div className="agent-notice">暂无对话</div>
                                     )}
                             </div>
                         ) : (
                             <div className="chat">
                                 {agentChanges.length === 0 && (
-                                    <div className="agent-notice">还没有 AI 代码修改记录。</div>
+                                    <div className="agent-notice">暂无修改记录</div>
                                 )}
                                 {agentChanges.map(change => (
                                     <div className="agent-change" key={change.changeId}>
@@ -1265,9 +1226,6 @@ export function WorkbenchPage() {
                                                 {change.status === "applied" ? "已应用" : "已撤销"}
                                             </span>
                                             <span className="agent-change-path">{change.path}</span>
-                                            <span className="muted" style={{ fontSize: 10 }}>
-                                                v{change.revisionBefore} → v{change.revisionAfter}
-                                            </span>
                                         </div>
                                         <pre className="agent-diff">{change.diff || "（无差异）"}</pre>
                                         {change.status === "applied" && (
@@ -1330,13 +1288,6 @@ export function WorkbenchPage() {
                                                     : `工程任务已进行 ${agentProgress} 步`
                                                 : "Enter 发送 · Shift+Enter 换行"}
                                         </span>
-                                        {agentCaps && (
-                                            <span className="input-hint">
-                                                {agentUsage
-                                                    ? `本次 ${agentUsage.input + agentUsage.output}`
-                                                    : `累计 ${agentCaps.quota.used}`} tokens
-                                            </span>
-                                        )}
                                     </div>
                                     {agentStreaming ? (
                                         <button className="send-btn" type="button"
@@ -1353,25 +1304,10 @@ export function WorkbenchPage() {
                                     )}
                                 </div>
                             </div>
-                            <div className="agent-foot">
-                                <Icon name="lock" size={10} strokeWidth={2}/>
-                                对话会留痕，可供学习过程分析
-                            </div>
                         </div>
                     </aside>}
                 />
 
-                {/* 底部状态栏 */}
-                <footer className="statusbar">
-                    <div className="status-left">
-                        <span className="status-item"><span className="status-dot"/>本地作答模式</span>
-                        <span className="status-item">提交后自动判题</span>
-                    </div>
-                    <div className="status-right">
-                        <span className="status-item">{savedClock ? `草稿 ${savedClock}` : "自动保存已开启"}</span>
-                        <span className="status-item">判题在后台独立容器中执行</span>
-                    </div>
-                </footer>
             </div>
         </div>
     );

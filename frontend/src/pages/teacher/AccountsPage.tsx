@@ -221,7 +221,7 @@ export function AccountsPage() {
                 <div>
                     <div className="page-title">账号管理</div>
                     <div className="page-sub">
-                        共 {users.length} 个账号 · 管理员可创建教师 / 管理员账号、批量导入学生名单并查看审计日志
+                        共 {users.length} 个账号
                     </div>
                 </div>
                 <div className="page-actions">
@@ -393,7 +393,6 @@ export function AccountsPage() {
                 <div className="card-head">
                     <div>
                         <div className="card-title">全部账号</div>
-                        <div className="card-sub">按创建时间倒序</div>
                     </div>
                     <div className="table-tools">
                         <span className="badge blue">{users.length} 人</span>
@@ -443,7 +442,6 @@ export function AccountsPage() {
                 </table>
                 <div className="table-footer">
                     <span>共 {users.length} 个账号</span>
-                    <span className="muted">所有账号操作都会写入审计日志</span>
                 </div>
             </div>
 
@@ -516,7 +514,6 @@ export function AccountsPage() {
                 <div className="card-head">
                     <div>
                         <div className="card-title">审计日志</div>
-                        <div className="card-sub">最近 100 条登录与账号 / 题库操作记录</div>
                     </div>
                     <div className="table-tools">
                         <span className="icon-btn plain" title="刷新" onClick={loadLogs}>

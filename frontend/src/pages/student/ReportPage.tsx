@@ -140,7 +140,6 @@ export function ReportPage() {
                             <div className="card-head">
                                 <div>
                                     <div className="card-title">提交时间线</div>
-                                    <div className="card-sub">按时间倒序</div>
                                 </div>
                                 <span className="badge gray">共 {submissions.length} 次提交</span>
                             </div>
@@ -215,16 +214,6 @@ export function ReportPage() {
                                     </div>
                                     <div className="score-rule last">
                                         <span>AI 模式</span><strong>{AiModeLabels[exam.aiMode] || exam.aiMode}</strong>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="card tip-card">
-                                <div className="tip-icon"><Icon name="sparkles" size={15}/></div>
-                                <div>
-                                    <div className="tip-title">过程评分与申诉随后续迭代开放</div>
-                                    <div className="tip-desc">
-                                        代码判分已接入；AI 协作过程评分与成绩申诉依赖过程数据服务。
                                     </div>
                                 </div>
                             </div>

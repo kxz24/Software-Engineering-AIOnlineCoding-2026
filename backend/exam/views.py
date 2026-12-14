@@ -18,7 +18,7 @@ from exam.project_workspace import (
 from judge.languages import LANGUAGES
 from judge.project import MAX_ARCHIVE_BYTES, read_project
 from problem.models import Problem
-from user.models import User
+from user.models import CourseClass, User
 from utils.jwt import login_required, role_required
 
 from . import controllers
@@ -37,7 +37,7 @@ def _parse_time(value):
     return parsed
 
 
-def _validate_fields(content, partial=False):
+def _validate_fields(content, partial=False, user=None):
     """校验考试字段，返回 (fields, error)。partial=True 用于 PATCH。"""
     fields = {}
 
@@ -88,6 +88,23 @@ def _validate_fields(content, partial=False):
         if value not in ai_choices:
             return None, f"AI 策略仅支持 {'/'.join(ai_choices)}"
         fields["ai_mode"] = value
+
+    if has("classId"):
+        value = content.get("classId")
+        if value in (None, ""):
+            fields["course_class"] = None
+        else:
+            try:
+                class_id = int(value)
+            except (TypeError, ValueError):
+                return None, "classId 必须是整数"
+            course_class = CourseClass.objects.filter(id=class_id).first()
+            if course_class is None:
+                return None, "课程不存在"
+            if user is not None and user.role != User.ROLE_ADMIN \
+                    and course_class.owner_id != user.id:
+                return None, "只能选择自己创建的课程"
+            fields["course_class"] = course_class
 
     if fields.get("start_time") and fields.get("end_time") \
             and fields["end_time"] <= fields["start_time"]:
@@ -173,6 +190,7 @@ class ExamListView(APIView):
                     "durationMinutes": {"type": "integer", "description": "时长（分钟）"},
                     "submitLimit": {"type": "integer", "description": "每题提交次数上限"},
                     "aiMode": {"type": "string", "description": "limited / open / closed"},
+                    "classId": {"type": "integer", "description": "课程 id"},
                 },
                 "required": ["title"],
             }
@@ -182,7 +200,7 @@ class ExamListView(APIView):
     )
     @role_required(User.ROLE_ADMIN, User.ROLE_TEACHER)
     def post(self, request, *args, **kwargs):
-        fields, error = _validate_fields(request.data or {}, partial=False)
+        fields, error = _validate_fields(request.data or {}, partial=False, user=request.user)
         if error:
             return Response({"message": error}, status=status.HTTP_400_BAD_REQUEST)
         exam, ok = controllers.create_exam(request.user, fields)
@@ -208,7 +226,7 @@ class ExamDetailView(APIView):
         if frozen:
             return frozen
 
-        fields, error = _validate_fields(request.data or {}, partial=True)
+        fields, error = _validate_fields(request.data or {}, partial=True, user=request.user)
         if error:
             return Response({"message": error}, status=status.HTTP_400_BAD_REQUEST)
         exam, ok = controllers.update_exam(request.user, exam, fields)
@@ -256,6 +274,9 @@ class ExamCandidatesView(APIView):
         frozen = _frozen_error(exam)
         if frozen:
             return frozen
+        if exam.course_class_id is not None:
+            return Response({"message": "本场考试按课程获取考生，不能单独修改名单"},
+                            status=status.HTTP_400_BAD_REQUEST)
         raw = (request.data or {}).get("candidates")
         if not isinstance(raw, list) or any(not isinstance(name, str) for name in raw):
             return Response({"message": "candidates 需为字符串数组"}, status=status.HTTP_400_BAD_REQUEST)

@@ -106,7 +106,7 @@ export function TerminalPanel({ examId, problem, code, prepareSource, finished }
             <button type="button" className="btn btn-secondary btn-sm" disabled={!busy}
                     onClick={() => { generation.current++; active.current?.(); active.current = null; setState("idle"); }}>关闭终端</button>
         </div>
-        <p className="terminal-note">自行输入命令编译、运行与测试；Ctrl+C 中断，Ctrl+D 结束输入。会话最长 20 分钟，关闭页面后自动回收。</p>
+        <p className="terminal-note">Ctrl+C 中断，Ctrl+D 结束输入。</p>
         {busy && <p className="terminal-note">终端使用启动时的代码快照。编辑器修改后请重新载入；终端内的临时改动不写回编辑器。</p>}
         {command && <p className="terminal-note">运行命令：<code>{command}</code></p>}
         {error && <p className="terminal-error" role="alert">{error}</p>}

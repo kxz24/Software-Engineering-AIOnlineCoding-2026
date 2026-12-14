@@ -3,6 +3,7 @@ import { TeacherLayout } from "../../layouts/TeacherLayout";
 import { Icon } from "../../components/Icon";
 import { Pagination } from "../../components/Pagination";
 import { toast } from "../../components/Toast";
+import { CourseClass, fetchClasses } from "../../api/classes";
 import {
     ApiError,
     createProblem,
@@ -91,6 +92,7 @@ interface ProblemForm {
     memoryLimitMb: number;
     outputLimitKb: number;
     practiceEnabled: boolean;
+    practiceClasses: number[];
     samples: SampleForm[];
 }
 
@@ -108,6 +110,7 @@ const EmptyForm: ProblemForm = {
     memoryLimitMb: 256,
     outputLimitKb: 1024,
     practiceEnabled: true,
+    practiceClasses: [],
     samples: [],
 };
 
@@ -162,6 +165,7 @@ export function ProblemBankPage() {
     const sampleInputRef = useRef<HTMLInputElement>(null);
     const [uploading, setUploading] = useState(false);
     const [showHelp, setShowHelp] = useState(false);
+    const [classes, setClasses] = useState<CourseClass[]>([]);
 
     const loadProblems = (search: string) => {
         setLoading(true);
@@ -179,6 +183,9 @@ export function ProblemBankPage() {
 
     useEffect(() => {
         loadProblems("");
+        fetchClasses()
+            .then(result => setClasses(result.classes))
+            .catch(() => setClasses([]));
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
@@ -225,6 +232,7 @@ export function ProblemBankPage() {
                     memoryLimitMb: detail.memoryLimitMb,
                     outputLimitKb: detail.outputLimitKb,
                     practiceEnabled: detail.practiceEnabled !== false,
+                    practiceClasses: (detail.practiceClasses || []).map(item => item.id),
                     samples: detail.samples.map(sample => ({
                         name: sample.name,
                         input: sample.input,
@@ -264,6 +272,14 @@ export function ProblemBankPage() {
             setFormError("每个测试用例都需要名称。");
             return;
         }
+        if (form.type === "algorithm" && form.practiceEnabled && classes.length === 0) {
+            setFormError("请先在课程管理中创建课程。");
+            return;
+        }
+        if (form.type === "algorithm" && form.practiceEnabled && form.practiceClasses.length === 0) {
+            setFormError("请选择开放练习的课程。");
+            return;
+        }
         setSaving(true);
         setFormError(null);
         const payload = {
@@ -279,6 +295,7 @@ export function ProblemBankPage() {
             memoryLimitMb: Number(form.memoryLimitMb),
             outputLimitKb: Number(form.outputLimitKb),
             practiceEnabled: form.practiceEnabled,
+            practiceClasses: form.practiceClasses,
             samples: form.type === "algorithm" ? form.samples : [],
         };
         try {
@@ -407,7 +424,7 @@ export function ProblemBankPage() {
                 <div>
                     <div className="page-title">题库管理</div>
                     <div className="page-sub">
-                        共 {problems.length} 道题 · 多文件工程题通过 ZIP 导入并自动试跑教师参考提交
+                        共 {problems.length} 道题
                     </div>
                 </div>
                 <div className="page-actions">
@@ -488,7 +505,6 @@ export function ProblemBankPage() {
                     <div className="card-head">
                         <div>
                             <div className="card-title">{form.id == null ? "新建题目" : `编辑题目 #${form.id}`}</div>
-                            <div className="card-sub">题面、初始代码与测试样例；隐藏测试不会下发给考生</div>
                         </div>
                         <div className="table-tools">
                             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setForm(null)}>
@@ -508,14 +524,6 @@ export function ProblemBankPage() {
                                        value={form.title}
                                        placeholder="如：修复订单排序并补充测试"
                                        onChange={event => setForm({ ...form, title: event.target.value })}/>
-                            </div>
-                            <div className="field">
-                                <div className="label">依赖镜像（预留，暂不生效）</div>
-                                <input className="input"
-                                       style={SmallInputStyle}
-                                       value={form.image}
-                                       placeholder="如 python:3.11-slim"
-                                       onChange={event => setForm({ ...form, image: event.target.value })}/>
                             </div>
                             <div className="field">
                                 <div className="label">题型</div>
@@ -565,6 +573,33 @@ export function ProblemBankPage() {
                                     开放给学生自主练习
                                 </label>
                             </div>
+                            {form.type === "algorithm" && form.practiceEnabled && (
+                                <div className="field" style={{ gridColumn: "1 / -1" }}>
+                                    <div className="label">练习课程</div>
+                                    {classes.length === 0 ? (
+                                        <div className="muted" style={{ fontSize: 12 }}>
+                                            暂无课程，题目将对全体学生开放
+                                        </div>
+                                    ) : (
+                                        <div style={{ display: "flex", gap: 14, flexWrap: "wrap", paddingTop: 4 }}>
+                                            {classes.map(item => (
+                                                <label key={item.id} className="muted"
+                                                       style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 12 }}>
+                                                    <input type="checkbox"
+                                                           checked={form.practiceClasses.includes(item.id)}
+                                                           onChange={event => setForm({
+                                                               ...form,
+                                                               practiceClasses: event.target.checked
+                                                                   ? [...form.practiceClasses, item.id]
+                                                                   : form.practiceClasses.filter(id => id !== item.id),
+                                                           })}/>
+                                                    {item.name}
+                                                </label>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
                             <div className="field">
                                 <div className="label">单用例时限（毫秒）</div>
                                 <input className="input"
@@ -596,18 +631,6 @@ export function ProblemBankPage() {
                                        onChange={event => setForm({ ...form, outputLimitKb: Number(event.target.value) })}/>
                             </div>
                         </div>
-                        {form.type === "algorithm" ? (
-                            <div className="card-sub" style={{ marginTop: 8 }}>
-                                算法题：填写题面并添加测试用例即可创建；语言、时限、内存有默认值。
-                                建议至少添加一条隐藏用例用于判分。
-                            </div>
-                        ) : (
-                            <div className="card-sub" style={{ marginTop: 8 }}>
-                                {form.hasProjectBundle ? "学生提交题包中的全部公开文件，平台按题包评分。" :
-                                    "学生提交源码包，平台按公开和隐藏脚本自动计分。"}
-                            </div>
-                        )}
-
                         <div className="field" style={{ marginTop: 12 }}>
                             <div className="label">题面（Markdown）</div>
                             <textarea className="input"
@@ -666,7 +689,7 @@ export function ProblemBankPage() {
                         </div>
 
                         {form.samples.length === 0 && (
-                            <div className="card-sub" style={{ padding: "8px 0" }}>还没有测试用例</div>
+                            <div className="card-sub" style={{ padding: "8px 0" }}>暂无用例</div>
                         )}
                         {visibleSamples.map((sample, offset) => {
                             const index = sampleStart + offset;
@@ -766,7 +789,6 @@ export function ProblemBankPage() {
                 <div className="card-head">
                     <div>
                         <div className="card-title">全部题目</div>
-                        <div className="card-sub">按更新时间倒序</div>
                     </div>
                     <div className="table-tools">
                         <span className="badge blue">{problems.length} 题</span>
@@ -857,7 +879,6 @@ export function ProblemBankPage() {
                 </table>
                 <div className="table-footer">
                     <span>共 {problems.length} 道题</span>
-                    <span className="muted">隐藏测试不在学生浏览器展示，仅在隔离判题容器中使用</span>
                 </div>
             </div>
 

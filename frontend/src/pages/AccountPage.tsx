@@ -208,7 +208,6 @@ export function AccountPage() {
                             <div className="card-head">
                                 <div>
                                     <div className="card-title">基本资料</div>
-                                    <div className="card-sub">姓名会显示在考试、监考与讨论区</div>
                                 </div>
                             </div>
                             <div className="card-body">
@@ -248,7 +247,6 @@ export function AccountPage() {
                             <div className="card-head">
                                 <div>
                                     <div className="card-title">修改密码</div>
-                                    <div className="card-sub">修改后其他已登录页面不会自动退出</div>
                                 </div>
                             </div>
                             <div className="card-body">
@@ -289,7 +287,6 @@ export function AccountPage() {
                         <div className="card-head">
                             <div>
                                 <div className="card-title">我的操作记录</div>
-                                <div className="card-sub">最近 20 条账号相关操作</div>
                             </div>
                             <span className="badge blue">{profile.audits.length} 条</span>
                         </div>

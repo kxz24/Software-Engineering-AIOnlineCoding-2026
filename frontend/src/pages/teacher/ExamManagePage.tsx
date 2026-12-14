@@ -118,7 +118,6 @@ export function ExamManagePage() {
             <div className="page-head">
                 <div>
                     <div className="page-title">考试管理</div>
-                    <div className="page-sub">创建、组卷、发布与归档课程考试</div>
                 </div>
                 <div className="page-actions">
                     <Link className="btn btn-secondary" to={Routes.problemBank}>
@@ -155,11 +154,6 @@ export function ExamManagePage() {
                                 {item.label}
                             </span>
                         ))}
-                    </div>
-                    <div className="table-tools">
-                        <span className="muted" style={{ fontSize: 11 }}>
-                            代码评测接入前，提交记录只收卷存档
-                        </span>
                     </div>
                 </div>
 
@@ -200,7 +194,7 @@ export function ExamManagePage() {
                                     <td>
                                         <div className="strong">{exam.title}</div>
                                         <div className="sub">
-                                            {exam.course || "未指定课程"} · {exam.problemCount} 道题
+                                            {exam.className || "未分班"} · {exam.problemCount} 道题
                                         </div>
                                     </td>
                                     <td><span className={"badge " + meta.badge}>{meta.label}</span></td>

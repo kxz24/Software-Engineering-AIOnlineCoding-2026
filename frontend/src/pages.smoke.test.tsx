@@ -15,6 +15,7 @@ import { ReportPage } from "./pages/student/ReportPage";
 import { ReportsPage } from "./pages/student/ReportsPage";
 import { PracticeListPage } from "./pages/student/PracticeListPage";
 import { PracticePage } from "./pages/student/PracticePage";
+import { StudentClassesPage } from "./pages/student/StudentClassesPage";
 import { AccountPage } from "./pages/AccountPage";
 import { ExamManagePage } from "./pages/teacher/ExamManagePage";
 import { ExamCreatePage } from "./pages/teacher/ExamCreatePage";
@@ -22,6 +23,7 @@ import { ProblemConfigPage } from "./pages/teacher/ProblemConfigPage";
 import { ProctorPage } from "./pages/teacher/ProctorPage";
 import { ProblemBankPage } from "./pages/teacher/ProblemBankPage";
 import { AccountsPage } from "./pages/teacher/AccountsPage";
+import { ClassManagePage } from "./pages/teacher/ClassManagePage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 
 const Pages: { name: string; path: string; component: React.ComponentType<any> }[] = [
@@ -35,12 +37,14 @@ const Pages: { name: string; path: string; component: React.ComponentType<any> }
     { name: "reports", path: "/reports", component: ReportsPage },
     { name: "practice-list", path: "/practice", component: PracticeListPage },
     { name: "practice", path: "/practice/:problemId", component: PracticePage },
+    { name: "student-classes", path: "/classes", component: StudentClassesPage },
     { name: "account", path: "/account", component: AccountPage },
     { name: "manage", path: "/manage", component: ExamManagePage },
     { name: "create", path: "/manage/new", component: ExamCreatePage },
     { name: "problems", path: "/manage/:examId/problems", component: ProblemConfigPage },
     { name: "proctor", path: "/manage/:examId/proctor", component: ProctorPage },
     { name: "proctor-home", path: "/manage/proctor", component: ProctorPage },
+    { name: "manage-classes", path: "/manage/classes", component: ClassManagePage },
     { name: "problem-bank", path: "/manage/problems", component: ProblemBankPage },
     { name: "accounts", path: "/manage/accounts", component: AccountsPage },
     { name: "not-found", path: "/whatever", component: NotFoundPage },

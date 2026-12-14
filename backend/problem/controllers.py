@@ -45,6 +45,10 @@ def problem_summary(problem):
         "memoryLimitMb": problem.memory_limit_mb,
         "outputLimitKb": problem.output_limit_kb,
         "practiceEnabled": problem.practice_enabled,
+        "practiceClasses": [
+            {"id": item.id, "name": item.name}
+            for item in problem.practice_classes.all()
+        ],
         "sampleCount": problem.samples.filter(is_sample=True).count(),
         "hiddenCount": problem.samples.filter(is_sample=False).count(),
         "hasProjectBundle": hasattr(problem, "project_bundle"),

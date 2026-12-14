@@ -3,7 +3,7 @@ from django.db import models
 from judge.constants import STATUS_CHOICES as SUBMISSION_STATUS_CHOICES
 from judge.constants import VERDICT_CHOICES
 from problem.models import Problem
-from user.models import User
+from user.models import CourseClass, User
 
 
 class Exam(models.Model):
@@ -45,6 +45,10 @@ class Exam(models.Model):
     status = models.CharField(max_length=16, choices=STATUS_CHOICES, default=STATUS_DRAFT)
     candidates = models.ManyToManyField(User, through="ExamCandidate", related_name="exams")
     problems = models.ManyToManyField(Problem, through="ExamProblem", related_name="exams")
+    course_class = models.ForeignKey(
+        CourseClass, null=True, blank=True, on_delete=models.PROTECT,
+        related_name="exams", verbose_name="课程",
+    )
     created_by = models.ForeignKey(
         User, null=True, blank=True, on_delete=models.SET_NULL, related_name="created_exams"
     )

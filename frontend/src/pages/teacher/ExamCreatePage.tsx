@@ -5,7 +5,8 @@ import { Icon, IconName } from "../../components/Icon";
 import { toast } from "../../components/Toast";
 import { Routes } from "../../api/urls";
 import { toInputValue } from "../../api/format";
-import { ApiError, createExam, ExamDetail, fetchExam, setExamCandidates, updateExam } from "../../api/client";
+import { ApiError, createExam, ExamDetail, fetchExam, updateExam } from "../../api/client";
+import { CourseClass, fetchClasses } from "../../api/classes";
 
 /** 表单状态：时间与数字先用字符串承载，提交时再交给后端校验 */
 interface ExamForm {
@@ -17,24 +18,22 @@ interface ExamForm {
     submitLimit: string;
     notice: string;
     description: string;
-    candidates: string;
+    classId: number | null;
     aiMode: string;
 }
 
 const InitialForm: ExamForm = {
     title: "",
-    course: "软件工程（2026 秋）",
+    course: "",
     startTime: "",
     endTime: "",
     duration: "120",
     submitLimit: "2",
     notice: "开考 15 分钟后禁止入场；考试期间禁止外部网络。",
     description: "",
-    candidates: "",
+    classId: null,
     aiMode: "limited",
 };
-
-const Courses = ["软件工程（2026 秋）", "数据结构（2026 秋）", "算法设计（2026 秋）"];
 
 const SmallInputStyle: React.CSSProperties = { height: 30, padding: "0 8px", fontSize: 11.5 };
 
@@ -73,9 +72,16 @@ export function ExamCreatePage() {
 
     const [form, setForm] = useState<ExamForm>(InitialForm);
     const [detail, setDetail] = useState<ExamDetail | null>(null);
+    const [classes, setClasses] = useState<CourseClass[]>([]);
     const [loading, setLoading] = useState(editing);
     const [error, setError] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
+
+    useEffect(() => {
+        fetchClasses()
+            .then(result => setClasses(result.classes))
+            .catch(() => setClasses([]));
+    }, []);
 
     useEffect(() => {
         if (!editing) {
@@ -86,14 +92,14 @@ export function ExamCreatePage() {
                 setDetail(result);
                 setForm({
                     title: result.title,
-                    course: result.course || Courses[0],
+                    course: result.course || "",
                     startTime: toInputValue(result.startTime),
                     endTime: toInputValue(result.endTime),
                     duration: String(result.durationMinutes),
                     submitLimit: String(result.submitLimit),
                     notice: result.notice,
                     description: result.description,
-                    candidates: result.candidates.join("\n"),
+                    classId: result.classId ?? null,
                     aiMode: result.aiMode,
                 });
                 setLoading(false);
@@ -112,10 +118,14 @@ export function ExamCreatePage() {
             toast("请填写考试名称", "warning");
             return null;
         }
+        if (!form.classId) {
+            toast("请选择课程", "warning");
+            return null;
+        }
         setSaving(true);
         const payload = {
             title: form.title.trim(),
-            course: form.course.trim(),
+            course: (classes.find(item => item.id === form.classId)?.name || form.course).trim(),
             startTime: form.startTime,
             endTime: form.endTime,
             durationMinutes: Number(form.duration) || 120,
@@ -123,21 +133,14 @@ export function ExamCreatePage() {
             notice: form.notice,
             description: form.description,
             aiMode: form.aiMode,
+            classId: form.classId,
         };
         try {
             let result: ExamDetail;
             if (editing) {
                 result = await updateExam(Number(examId), payload);
-                const candidates = form.candidates.split(/[\n,，]/).map(s => s.trim()).filter(Boolean);
-                if (candidates.join("\n") !== detail?.candidates.join("\n")) {
-                    result = await setExamCandidates(result.id, candidates);
-                }
             } else {
                 result = await createExam(payload);
-                const candidates = form.candidates.split(/[\n,，]/).map(s => s.trim()).filter(Boolean);
-                if (candidates.length > 0) {
-                    result = await setExamCandidates(result.id, candidates);
-                }
             }
             setSaving(false);
             return result;
@@ -164,6 +167,11 @@ export function ExamCreatePage() {
     };
 
     /** 发布前检查：时间 / 题目 / 名单（SRS 3.3.2-4，发布接口也会兜底校验） */
+    const selectedClass = classes.find(item => item.id === form.classId) || null;
+    const classCount = selectedClass
+        ? selectedClass.memberCount
+        : (detail && detail.classId === form.classId ? detail.candidateCount : 0);
+
     const checks = [
         {
             ok: !!form.startTime && !!form.endTime,
@@ -174,10 +182,10 @@ export function ExamCreatePage() {
             text: detail ? `题目 ${detail.problemCount} 道（保存后可在下一步组卷）` : "保存后进行组卷",
         },
         {
-            ok: editing ? (detail?.candidates.length || 0) > 0 || (detail?.openToAll ?? true) : true,
-            text: editing && detail
-                ? (detail.openToAll ? "名单为空 = 全体学生可参加" : `名单 ${detail.candidateCount} 人`)
-                : "名单为空 = 全体学生可参加",
+            ok: form.classId != null && classCount > 0,
+            text: form.classId == null
+                ? "待选择课程"
+                : (classCount > 0 ? `课程 ${classCount} 人` : "课程暂无学生"),
         },
         { ok: true, text: `AI 策略：${AiOptions.find(o => o.key === form.aiMode)?.title}` },
     ];
@@ -196,7 +204,6 @@ export function ExamCreatePage() {
             <div className="page-head">
                 <div>
                     <div className="page-title">{editing ? `编辑：${detail?.title || ""}` : "创建考试"}</div>
-                    <div className="page-sub">配置考试时间、规则、AI 策略与考生名单</div>
                 </div>
                 <div className="page-actions">
                     <button type="button" className="btn btn-ghost" onClick={() => history.push(Routes.examManage)}>
@@ -228,7 +235,6 @@ export function ExamCreatePage() {
                                 <span className="section-num">1</span>
                                 <div>
                                     <div className="section-title">基本信息</div>
-                                    <div className="section-sub">考试名称、课程与时间安排</div>
                                 </div>
                             </div>
                             <div className="form-grid two">
@@ -238,16 +244,6 @@ export function ExamCreatePage() {
                                            value={form.title}
                                            placeholder="如：软件工程 · 期中机考"
                                            onChange={e => update({ title: e.target.value })}/>
-                                </div>
-                                <div className="field">
-                                    <div className="label">课程</div>
-                                    <select className="select" style={SmallInputStyle}
-                                            value={form.course}
-                                            onChange={e => update({ course: e.target.value })}>
-                                        {Courses.map(course => (
-                                            <option key={course} value={course}>{course}</option>
-                                        ))}
-                                    </select>
                                 </div>
                             </div>
                             <div className="form-grid two">
@@ -280,21 +276,33 @@ export function ExamCreatePage() {
                             </div>
                         </div>
 
-                        {/* 2 考生名单 */}
+                        {/* 2 课程 */}
                         <div className="form-section">
                             <div className="section-head">
                                 <span className="section-num">2</span>
                                 <div>
-                                    <div className="section-title">考生名单</div>
-                                    <div className="section-sub">每行一个学号；留空表示全体学生可参加</div>
+                                    <div className="section-title">课程</div>
                                 </div>
                             </div>
                             <div className="field">
-                                <textarea className="input" style={AreaStyle}
-                                          value={form.candidates}
-                                          placeholder={"2023012345\n2023012346"}
-                                          onChange={e => update({ candidates: e.target.value })}/>
+                                <select className="select" style={SmallInputStyle}
+                                        value={form.classId ?? ""}
+                                        onChange={e => update({
+                                            classId: e.target.value ? Number(e.target.value) : null,
+                                        })}>
+                                    <option value="">请选择课程</option>
+                                    {classes.map(item => (
+                                        <option key={item.id} value={item.id}>
+                                            {item.name}（{item.memberCount} 人）
+                                        </option>
+                                    ))}
+                                </select>
                             </div>
+                            {classes.length === 0 && (
+                                <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>
+                                    还没有课程，<span className="link" onClick={() => history.push(Routes.manageClasses)}>先去创建课程</span>
+                                </div>
+                            )}
                         </div>
 
                         {/* 3 考试说明 */}
@@ -303,7 +311,6 @@ export function ExamCreatePage() {
                                 <span className="section-num">3</span>
                                 <div>
                                     <div className="section-title">考试说明与须知</div>
-                                    <div className="section-sub">考试须知会展示在进入考场前的自检页</div>
                                 </div>
                             </div>
                             <div className="field">
@@ -327,7 +334,6 @@ export function ExamCreatePage() {
                                 <span className="section-num">4</span>
                                 <div>
                                     <div className="section-title">AI 使用策略</div>
-                                    <div className="section-sub">决定考生可以使用 Coding Agent 的范围</div>
                                 </div>
                             </div>
                             <div className="radio-row">
@@ -374,17 +380,6 @@ export function ExamCreatePage() {
                                     {check.text}
                                 </div>
                             ))}
-                        </div>
-                    </div>
-
-                    <div className="card tip-card">
-                        <div className="tip-icon"><Icon name="sparkles" size={15}/></div>
-                        <div>
-                            <div className="tip-title">发布后可撤回</div>
-                            <div className="tip-desc">
-                                考试开始前仍可撤回并修改配置；开始后配置冻结。
-                                在「考试管理」列表操作发布 / 撤回 / 归档。
-                            </div>
                         </div>
                     </div>
                 </div>

@@ -149,7 +149,7 @@ export function PrecheckPage() {
             <div className="page-head">
                 <div>
                     <div className="page-title">进入考场</div>
-                    <div className="page-sub">{exam ? `${exam.title} · 请完成考试须知阅读与环境自检` : "请完成考试须知阅读与环境自检"}</div>
+                    <div className="page-sub">{exam ? exam.title : "加载中…"}</div>
                 </div>
                 <div className="page-actions">
                     <Link className="btn btn-ghost" to={Routes.examList}>

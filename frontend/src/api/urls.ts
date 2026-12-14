@@ -22,6 +22,13 @@ export const Urls = {
     usersImport: "/api/v1/users/import", // POST 批量导入
     userDetail: (userId: number) => `/api/v1/users/${userId}`, // GET / PATCH
     audit: "/api/v1/audit", // GET 管理员
+    classes: "/api/v1/classes", // GET 列表 / POST 创建
+    classJoin: "/api/v1/classes/join", // POST 学生加入
+    classStudents: "/api/v1/classes/students", // GET 教师搜索学生
+    classDetail: (classId: number) => `/api/v1/classes/${classId}`,
+    classMembers: (classId: number) => `/api/v1/classes/${classId}/members`,
+    classMember: (classId: number, studentId: number) => `/api/v1/classes/${classId}/members/${studentId}`,
+    classInviteCode: (classId: number) => `/api/v1/classes/${classId}/invite-code`,
 
     problems: "/api/v1/problems", // GET 教师列表 / POST 创建
     projectImport: "/api/v1/problems/import-project", // POST ZIP
@@ -72,6 +79,10 @@ export const Routes = {
     reports: "/reports",
     /** 个人中心（学生 / 教师 / 管理员） */
     account: "/account",
+    /** 课程（学生） */
+    classes: "/classes",
+    /** 课程管理（教师 / 管理员） */
+    manageClasses: "/manage/classes",
     /** 学生端自由练习 */
     practice: "/practice",
     practiceProblem: (problemId: string | number) => `/practice/${problemId}`,

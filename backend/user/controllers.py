@@ -1,4 +1,5 @@
 import secrets
+import string
 from datetime import timedelta
 
 from django.conf import settings
@@ -8,7 +9,7 @@ from django.db.models import Q
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 
-from .models import AuditLog, Notification, PasswordResetCode, User
+from .models import AuditLog, ClassMember, CourseClass, Notification, PasswordResetCode, User
 
 RESET_CODE_TTL_MINUTES = 10
 RESET_CODE_MAX_ATTEMPTS = 5
@@ -418,3 +419,162 @@ def reset_password(username, code, new_password):
     user.save(update_fields=["password", "updated"])
     record_audit(user, "account.password_reset", "通过邮箱验证码重置密码")
     return "密码已重置，请使用新密码登录", True
+
+
+# ---------------------------------------------------------------------------
+# 课程
+# ---------------------------------------------------------------------------
+_INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def generate_invite_code():
+    for _ in range(30):
+        code = "".join(secrets.choice(_INVITE_ALPHABET) for _ in range(8))
+        if not CourseClass.objects.filter(invite_code=code).exists():
+            return code
+    raise RuntimeError("无法生成唯一邀请码")
+
+
+def can_manage_class(user, course_class):
+    return user.role == User.ROLE_ADMIN or course_class.owner_id == user.id
+
+
+def list_classes(user):
+    query = CourseClass.objects.select_related("owner")
+    if user.role != User.ROLE_ADMIN:
+        query = query.filter(owner=user)
+    return query.order_by("-updated", "-id")
+
+
+def get_class(class_id):
+    return CourseClass.objects.select_related("owner").filter(id=class_id).first()
+
+
+def class_payload(course_class, detailed=False):
+    members = course_class.memberships.select_related("student")
+    payload = {
+        "id": course_class.id,
+        "name": course_class.name,
+        "inviteCode": course_class.invite_code,
+        "owner": course_class.owner.nickname,
+        "ownerUsername": course_class.owner.username,
+        "memberCount": members.count(),
+        "created": course_class.created.isoformat() if course_class.created else None,
+        "updated": course_class.updated.isoformat() if course_class.updated else None,
+    }
+    if detailed:
+        payload["members"] = [
+            {
+                "id": item.student_id,
+                "username": item.student.username,
+                "nickname": item.student.nickname,
+                "joinedAt": item.joined_at.isoformat() if item.joined_at else None,
+            }
+            for item in members
+        ]
+    return payload
+
+
+def create_class(user, name):
+    name = str(name or "").strip()
+    if not name or len(name) > 80:
+        return "课程名称不能为空且不超过 80 个字符", False
+    course_class = CourseClass.objects.create(
+        name=name, owner=user, invite_code=generate_invite_code()
+    )
+    record_audit(user, "class.create", f"{course_class.id} {course_class.name}")
+    return course_class, True
+
+
+def update_class(user, course_class, name):
+    name = str(name or "").strip()
+    if not name or len(name) > 80:
+        return "课程名称不能为空且不超过 80 个字符", False
+    course_class.name = name
+    course_class.save(update_fields=["name", "updated"])
+    record_audit(user, "class.update", f"{course_class.id} {course_class.name}")
+    return course_class, True
+
+
+def delete_class(user, course_class):
+    if course_class.exams.exists():
+        return "课程已有考试，不能删除", False
+    from problem.models import Problem
+    if Problem.objects.filter(practice_classes=course_class).exists():
+        return "课程已有关联练习题目，不能删除", False
+    title = course_class.name
+    course_class.delete()
+    record_audit(user, "class.delete", title)
+    return True, True
+
+
+def add_class_members(user, course_class, usernames):
+    usernames = [str(name or "").strip() for name in usernames if str(name or "").strip()]
+    if not usernames:
+        return "请填写学生账号", False
+    users = {
+        item.username: item
+        for item in User.objects.filter(username__in=usernames, role=User.ROLE_STUDENT)
+    }
+    missing = [name for name in usernames if name not in users]
+    if missing:
+        return f"以下账号不存在或不是学生：{', '.join(missing[:10])}", False
+    added = 0
+    for username in usernames:
+        _, created = ClassMember.objects.get_or_create(
+            course_class=course_class, student=users[username]
+        )
+        added += 1 if created else 0
+    record_audit(user, "class.members", f"{course_class.id} 新增 {added} 人")
+    return {"added": added, "memberCount": course_class.members.count()}, True
+
+
+def remove_class_member(user, course_class, student_id):
+    membership = ClassMember.objects.filter(
+        course_class=course_class, student_id=student_id
+    ).first()
+    if membership is None:
+        return "该学生不在课程中", False
+    membership.delete()
+    record_audit(user, "class.member_remove", f"{course_class.id} 移除 {student_id}")
+    return True, True
+
+
+def join_class(student, code):
+    code = str(code or "").strip().upper()
+    if not code:
+        return "请填写邀请码", False
+    course_class = CourseClass.objects.select_related("owner").filter(
+        invite_code=code
+    ).first()
+    if course_class is None:
+        return "邀请码无效", False
+    _, created = ClassMember.objects.get_or_create(
+        course_class=course_class, student=student
+    )
+    return {"courseClass": course_class, "created": created}, True
+
+
+def regenerate_invite_code(user, course_class):
+    course_class.invite_code = generate_invite_code()
+    course_class.save(update_fields=["invite_code", "updated"])
+    record_audit(user, "class.code", f"{course_class.id} 重新生成邀请码")
+    return course_class, True
+
+
+def student_classes(student):
+    return (
+        CourseClass.objects.filter(members=student)
+        .select_related("owner")
+        .order_by("-updated", "-id")
+    )
+
+
+def search_students(keyword=None, limit=20):
+    from django.db.models import Q
+    query = User.objects.filter(role=User.ROLE_STUDENT)
+    if keyword:
+        query = query.filter(
+            Q(username__icontains=keyword) | Q(nickname__icontains=keyword)
+        )
+    return query.order_by("username")[: max(1, min(limit, 50))]

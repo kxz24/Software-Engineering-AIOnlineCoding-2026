@@ -76,6 +76,10 @@ class Problem(models.Model):
     output_limit_kb = models.PositiveIntegerField(default=1024, verbose_name="输出上限（KB）")
     # 是否开放给学生在「自由练习」中作答（部分题目开放，不要求全部）
     practice_enabled = models.BooleanField(default=True, verbose_name="开放自由练习")
+    practice_classes = models.ManyToManyField(
+        "user.CourseClass", blank=True, related_name="practice_problems",
+        verbose_name="练习课程",
+    )
     created_by = models.ForeignKey(
         User,
         null=True,

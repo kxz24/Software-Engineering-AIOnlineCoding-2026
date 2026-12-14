@@ -15,6 +15,7 @@ import { ResultPage } from "./pages/student/ResultPage";
 import { ReportPage } from "./pages/student/ReportPage";
 import { ReportsPage } from "./pages/student/ReportsPage";
 import { PracticeListPage } from "./pages/student/PracticeListPage";
+import { StudentClassesPage } from "./pages/student/StudentClassesPage";
 import { PracticePage } from "./pages/student/PracticePage";
 import { AccountPage } from "./pages/AccountPage";
 import { ExamManagePage } from "./pages/teacher/ExamManagePage";
@@ -24,6 +25,7 @@ import { ProctorPage } from "./pages/teacher/ProctorPage";
 import { ProblemBankPage } from "./pages/teacher/ProblemBankPage";
 import { AccountsPage } from "./pages/teacher/AccountsPage";
 import { CommentReportsPage } from "./pages/teacher/CommentReportsPage";
+import { ClassManagePage } from "./pages/teacher/ClassManagePage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { ToastHost } from "./components/Toast";
 
@@ -128,6 +130,8 @@ export function App() {
                    render={() => <RequireRole roles={["student"]}><ReportsPage/></RequireRole>}/>
             <Route exact path={Routes.account}
                    render={() => <RequireRole roles={["student", "teacher", "admin"]}><AccountPage/></RequireRole>}/>
+            <Route exact path={Routes.classes}
+                   render={() => <RequireRole roles={["student"]}><StudentClassesPage/></RequireRole>}/>
             <Route exact path={Routes.practice}
                    render={() => <RequireRole roles={["student"]}><PracticeListPage/></RequireRole>}/>
             <Route exact path="/practice/:problemId"
@@ -153,6 +157,8 @@ export function App() {
                    render={() => <RequireRole roles={["teacher", "admin"]}><ProctorPage/></RequireRole>}/>
             <Route exact path={Routes.proctorHome}
                    render={() => <RequireRole roles={["teacher", "admin"]}><ProctorPage/></RequireRole>}/>
+            <Route exact path={Routes.manageClasses}
+                   render={() => <RequireRole roles={["teacher", "admin"]}><ClassManagePage/></RequireRole>}/>
             <Route exact path={Routes.problemBank}
                    render={() => <RequireRole roles={["teacher", "admin"]}><ProblemBankPage/></RequireRole>}/>
             <Route exact path={Routes.commentReports}

@@ -40,7 +40,6 @@ export function ReportsPage() {
             <div className="page-head">
                 <div>
                     <div className="page-title">成绩报告</div>
-                    <div className="page-sub">按考试查看提交情况与最高分；过程评分随后续迭代开放</div>
                 </div>
                 <div className="page-actions">
                     <Link className="btn btn-secondary" to={Routes.examList}>

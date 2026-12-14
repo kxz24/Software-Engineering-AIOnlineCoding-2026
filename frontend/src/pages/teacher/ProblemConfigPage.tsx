@@ -258,7 +258,6 @@ export function ProblemConfigPage() {
                     <div className="card-head">
                         <div>
                             <div className="card-title">试卷</div>
-                            <div className="card-sub">顺序即题序；分值用于判分与成绩统计</div>
                         </div>
                         <div className="table-tools">
                             <span className="badge blue">总分 {totalScore}</span>
@@ -364,16 +363,6 @@ export function ProblemConfigPage() {
                         </div>
                         <div className="table-footer">
                             <Link className="link" to={Routes.problemBank}>管理题库 →</Link>
-                        </div>
-                    </div>
-
-                    <div className="card tip-card amber">
-                        <div className="tip-icon amber"><Icon name="alert-triangle" size={14}/></div>
-                        <div>
-                            <div className="tip-title amber">隐藏测试不可泄露</div>
-                            <div className="tip-desc amber">
-                                学生端只会拿到题面、初始代码与样例测试；隐藏测试仅在判题时使用。
-                            </div>
                         </div>
                     </div>
                 </div>

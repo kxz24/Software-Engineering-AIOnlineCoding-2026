@@ -11,12 +11,6 @@ import { Role, roleHome, Roles } from "../roles";
 /** 原型里的三个身份标签；真实角色仍以账号在后端记录的角色为准 */
 const IdentityTabs: Role[] = ["student", "teacher", "admin"];
 
-const IdentityHints: Record<Role, string> = {
-    student: "登录后进入我的考试",
-    teacher: "登录后进入考试管理工作台",
-    admin: "登录后进入考试管理工作台",
-};
-
 interface LocationState {
     from?: string;
 }
@@ -145,14 +139,11 @@ export function LoginPage() {
                     <div className="login-note">
                         没有账号？<span className="link" onClick={() => history.push(Routes.register)}>立即注册</span>
                     </div>
-                    <div className="login-note">
-                        当前身份：{Roles[identity].label} · {IdentityHints[identity]}
-                    </div>
                     <div className="login-foot">登录即表示同意《考试诚信与数据使用说明》</div>
                 </form>
             </div>
 
-            <div className="login-bottom">清华大学软件学院 · 软件工程课程项目 · 原型 V0.1</div>
+            <div className="login-bottom">清华大学软件学院 · 软件工程课程项目</div>
         </div>
     );
 }

@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from problem.models import Problem
 from user.controllers import record_audit
-from user.models import User
+from user.models import CourseClass, User
 
 from .models import Exam, ExamCandidate, ExamProblem, ProjectSubmission, Submission
 
@@ -49,15 +49,23 @@ def _student_status(exam, now=None):
     return "finished"
 
 
+def class_member_count(course_class):
+    return course_class.memberships.count() if course_class else 0
+
+
 def open_to_all(exam):
-    """名单为空表示全体学生可参加"""
-    return not exam.exam_candidates.exists()
+    """未绑定课程且名单为空时，表示全体学生可参加（兼容旧考试）。"""
+    return exam.course_class_id is None and not exam.exam_candidates.exists()
 
 
 def is_candidate(exam, user):
-    """user 是否为本场考试的考生（名单成员，或名单为空时的任意学生）"""
+    """绑定课程时以课程成员为准；旧考试继续使用考生名单。"""
+    if user.role != User.ROLE_STUDENT:
+        return False
+    if exam.course_class_id is not None:
+        return exam.course_class.members.filter(id=user.id).exists()
     if open_to_all(exam):
-        return user.role == User.ROLE_STUDENT
+        return True
     return exam.exam_candidates.filter(student=user).exists()
 
 
@@ -116,7 +124,9 @@ def set_exam_problems(user, exam, items):
 
 
 def set_candidates(user, exam, usernames):
-    """整体替换考生名单；传空列表表示全体学生。"""
+    """整体替换考生名单；绑定课程的考试不能单独修改名单。"""
+    if exam.course_class_id is not None:
+        return "该考试按课程获取考生，不能单独修改名单", False
     students = User.objects.filter(username__in=usernames, role=User.ROLE_STUDENT)
     found = {s.username for s in students}
     missing = [name for name in usernames if name not in found]
@@ -147,7 +157,10 @@ def publish_exam(user, exam):
         bundle = getattr(item.problem, "project_bundle", None)
         if bundle is not None and bundle.preparation_status != "ready":
             return f"工程题「{item.problem.title}」的环境尚未自检通过", False
-    if not open_to_all(exam) and not exam.exam_candidates.exists():
+    if exam.course_class_id is not None:
+        if not exam.course_class.memberships.exists():
+            return "课程暂无学生，不能发布", False
+    elif not open_to_all(exam) and not exam.exam_candidates.exists():
         return "考生名单为空", False
 
     exam.status = Exam.STATUS_PUBLISHED
@@ -199,10 +212,13 @@ def exam_summary(exam, now=None):
     """管理端列表条目"""
     now = now or timezone.now()
     student_status = _student_status(exam, now)
-    candidate_count = (
-        User.objects.filter(role=User.ROLE_STUDENT).count()
-        if open_to_all(exam) else exam.exam_candidates.count()
-    )
+    if exam.course_class_id is not None:
+        candidate_count = class_member_count(exam.course_class)
+    else:
+        candidate_count = (
+            User.objects.filter(role=User.ROLE_STUDENT).count()
+            if open_to_all(exam) else exam.exam_candidates.count()
+        )
     return {
         "id": exam.id,
         "title": exam.title,
@@ -217,6 +233,8 @@ def exam_summary(exam, now=None):
         "problemCount": exam.exam_problems.count(),
         "candidateCount": candidate_count,
         "openToAll": open_to_all(exam),
+        "classId": exam.course_class_id,
+        "className": exam.course_class.name if exam.course_class_id else "",
         "submissionCount": exam.submissions.count(),
         "updated": _iso(exam.updated),
     }
@@ -243,8 +261,10 @@ def exam_detail(exam):
             }
             for item in exam.exam_problems.select_related("problem")
         ],
-        "candidates": list(
-            exam.exam_candidates.values_list("student__username", flat=True)
+        "candidates": (
+            list(exam.course_class.members.values_list("username", flat=True))
+            if exam.course_class_id
+            else list(exam.exam_candidates.values_list("student__username", flat=True))
         ),
     })
     return detail
