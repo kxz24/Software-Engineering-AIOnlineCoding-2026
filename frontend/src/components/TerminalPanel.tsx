@@ -27,10 +27,16 @@ export function TerminalPanel({ examId, problem, code, prepareSource, finished }
     };
     const base = `/api/v1/my/exams/${examId}/problems/${problem.problemId}/terminal`;
 
+    const stop = React.useCallback(() => {
+        generation.current++;
+        active.current?.();
+        active.current = null;
+    }, []);
+
     useEffect(() => {
         setState("idle"); setError(""); setCommand("");
-        return () => { generation.current++; active.current?.(); active.current = null; };
-    }, [base, finished]);
+        return stop;
+    }, [base, finished, stop]);
 
     const start = async () => {
         const current = ++generation.current;
@@ -39,6 +45,7 @@ export function TerminalPanel({ examId, problem, code, prepareSource, finished }
         let close: (() => void) | null = null;
         try {
             await pendingClose.current;
+            if (generation.current !== current) return;
             const source = prepareSource ? await prepareSource() : code;
             if (!source) throw new Error("请先编写代码或上传工程包");
             if (generation.current !== current) return;
@@ -48,19 +55,49 @@ export function TerminalPanel({ examId, problem, code, prepareSource, finished }
                 await terminalRequest(url, "DELETE"); return;
             }
             setState("queued");
-            const terminal = new Terminal({ cursorBlink: true, fontSize: 13, screenReaderMode: true,
-                theme: { background: "#0f172a", foreground: "#e2e8f0" } });
-            const fit = new FitAddon(); terminal.loadAddon(fit);
-            terminal.open(host.current!); fit.fit(); terminal.focus();
             let stopped = false, timer: number | undefined, cursor = "0-0";
             let input = Promise.resolve();
-            const fitTimer = window.setInterval(() => fit.fit(), 500);
-            close = () => {
+            let dispose = () => {};
+            let stopResize = () => {};
+            const disconnect = () => {
                 if (stopped) return;
-                stopped = true; window.clearTimeout(timer); window.clearInterval(fitTimer); terminal.dispose();
+                stopped = true;
+                window.clearTimeout(timer);
+                stopResize();
                 pendingClose.current = terminalRequest(url, "DELETE").catch(() => {});
             };
+            close = () => {
+                disconnect();
+                dispose();
+                dispose = () => {};
+            };
             active.current = close;
+            const terminal = new Terminal({ cursorBlink: true, fontSize: 13, screenReaderMode: true,
+                theme: { background: "#0f172a", foreground: "#e2e8f0" } });
+            dispose = () => terminal.dispose();
+            const fit = new FitAddon();
+            terminal.loadAddon(fit);
+            terminal.open(host.current!);
+            fit.fit();
+            terminal.focus();
+            const resize = () => {
+                if (!stopped && host.current?.clientWidth) fit.fit();
+            };
+            // TypeScript 3.9 的 DOM 类型尚未包含 ResizeObserver。
+            const { ResizeObserver } = window as Window & {
+                ResizeObserver?: new (callback: () => void) => {
+                    observe(target: Element): void;
+                    disconnect(): void;
+                };
+            };
+            if (ResizeObserver) {
+                const observer = new ResizeObserver(resize);
+                observer.observe(host.current!);
+                stopResize = () => observer.disconnect();
+            } else {
+                window.addEventListener("resize", resize);
+                stopResize = () => window.removeEventListener("resize", resize);
+            }
             const fail = (e: Error) => {
                 if (stopped) return;
                 setError(e.message); setState("closed"); close!();
@@ -82,7 +119,9 @@ export function TerminalPanel({ examId, problem, code, prepareSource, finished }
                     if (next.output) terminal.write(Uint8Array.from(atob(next.output), c => c.charCodeAt(0)));
                     cursor = next.cursor; setState(next.status);
                     if (next.status === "closed") {
-                        terminal.write("\r\n[会话已结束]\r\n"); return;
+                        terminal.write("\r\n[会话已结束]\r\n");
+                        disconnect();
+                        return;
                     }
                     if (next.status === "expired" ||
                         ((next.status === "queued" || next.status === "starting") && Date.now() - started > 45000)) {
@@ -104,10 +143,9 @@ export function TerminalPanel({ examId, problem, code, prepareSource, finished }
             <button type="button" className="btn btn-secondary btn-sm" disabled={finished || !code || starting}
                     onClick={() => void start()}>{busy ? "重新载入代码" : "启动终端"}</button>
             <button type="button" className="btn btn-secondary btn-sm" disabled={!busy}
-                    onClick={() => { generation.current++; active.current?.(); active.current = null; setState("idle"); }}>关闭终端</button>
+                    onClick={() => { stop(); setCommand(""); setState("idle"); }}>关闭终端</button>
         </div>
-        <p className="terminal-note">Ctrl+C 中断，Ctrl+D 结束输入。</p>
-        {busy && <p className="terminal-note">终端使用启动时的代码快照。编辑器修改后请重新载入；终端内的临时改动不写回编辑器。</p>}
+        {busy && <p className="terminal-note">修改代码后需重新载入，终端改动不会保存。</p>}
         {command && <p className="terminal-note">运行命令：<code>{command}</code></p>}
         {error && <p className="terminal-error" role="alert">{error}</p>}
         <div className="terminal-screen" ref={host}/>

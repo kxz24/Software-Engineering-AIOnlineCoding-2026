@@ -133,14 +133,15 @@ export function MarkdownText({ text }: MarkdownTextProps) {
                 items.push(match[1]);
                 index += 1;
             }
+            const listKey = key;
             const ListTag = orderedList ? "ol" : "ul";
             nodes.push(
                 React.createElement(
                     ListTag,
                     { key: `list-${key}`, style: { margin: "2px 0 10px", paddingLeft: 20 } },
                     items.map((item, itemIndex) => (
-                        <li key={`li-${key}-${itemIndex}`} style={{ marginBottom: 3 }}>
-                            {renderInline(item, `li-${key}-${itemIndex}`)}
+                        <li key={`li-${listKey}-${itemIndex}`} style={{ marginBottom: 3 }}>
+                            {renderInline(item, `li-${listKey}-${itemIndex}`)}
                         </li>
                     ))
                 )

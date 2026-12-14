@@ -898,7 +898,11 @@ class ClassListView(APIView):
                 payload.pop("inviteCode", None)
                 classes.append(payload)
         else:
-            classes = [class_payload(item, detailed=True) for item in list_classes(request.user)]
+            detailed = request.query_params.get("summary") != "1"
+            classes = [
+                class_payload(item, detailed=detailed)
+                for item in list_classes(request.user, detailed=detailed)
+            ]
         return Response({"classes": classes}, status=status.HTTP_200_OK)
 
     @role_required(User.ROLE_ADMIN, User.ROLE_TEACHER)

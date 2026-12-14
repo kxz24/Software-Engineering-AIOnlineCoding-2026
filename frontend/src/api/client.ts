@@ -265,7 +265,7 @@ export const NetworkErrorMessage =
  * 管理端请求入口：自动带 Authorization 头与 JSON 序列化，
  * 非 2xx 一律抛 ApiError（async 函数保证不会同步抛出，页面 catch 即可）。
  */
-async function request<T>(
+export async function request<T>(
     url: string,
     options: {
         method?: string;

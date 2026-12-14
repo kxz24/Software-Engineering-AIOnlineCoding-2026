@@ -183,7 +183,7 @@ export function ProblemBankPage() {
 
     useEffect(() => {
         loadProblems("");
-        fetchClasses()
+        fetchClasses(true)
             .then(result => setClasses(result.classes))
             .catch(() => setClasses([]));
         // eslint-disable-next-line react-hooks/exhaustive-deps

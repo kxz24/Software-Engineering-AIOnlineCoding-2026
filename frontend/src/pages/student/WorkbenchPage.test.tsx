@@ -58,6 +58,12 @@ describe("题包工程题差量提交", () => {
                         <Route path="/exams/:examId" component={WorkbenchPage}/>
                     </MemoryRouter>, host);
             });
+            const save = host.querySelector<HTMLButtonElement>('[title="立即把当前代码写入本地草稿"]')!;
+            act(() => { Simulate.click(save); });
+            const stored = JSON.parse(localStorage.getItem("workbench-draft-7-1")!);
+            expect(stored.contents).toEqual(Object.fromEntries(
+                Object.entries(expected).map(([name, value]) => [`p3/${name}`, value])
+            ));
             const button = Array.from(host.querySelectorAll("button"))
                 .find(item => item.textContent!.includes("提交答卷"))!;
             expect(button).toBeDefined();

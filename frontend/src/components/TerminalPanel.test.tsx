@@ -40,9 +40,20 @@ describe("交互终端", () => {
         expect(container.textContent).toContain("未连接");
     });
 
+    it("自然结束后关闭远端会话，保留输出直到卸载", async () => {
+        (terminalRequest as jest.Mock).mockImplementation(async (url, method) =>
+            method === "GET" ? { status: "closed" } : { sessionId: "session-1" });
+        act(() => { render(); });
+        await act(async () => { container.querySelector<HTMLButtonElement>("button")!.click(); });
+        expect(terminalRequest).toHaveBeenCalledWith(expect.stringContaining("/session-1"), "DELETE");
+        expect(mockDispose).not.toHaveBeenCalled();
+        act(() => { render({ ...problem, problemId: 2 }); });
+        expect(mockDispose).toHaveBeenCalledTimes(1);
+    });
+
     it("显示启动错误并允许重新启动", async () => {
         (terminalRequest as jest.Mock).mockRejectedValueOnce(new Error("终端服务暂时不可用"));
-        act(() => render());
+        act(() => { render(); });
         await act(async () => { container.querySelector<HTMLButtonElement>("button")!.click(); });
         expect(container.querySelector('[role="alert"]')!.textContent).toBe("终端服务暂时不可用");
         expect(container.querySelector<HTMLButtonElement>("button")!.disabled).toBe(false);

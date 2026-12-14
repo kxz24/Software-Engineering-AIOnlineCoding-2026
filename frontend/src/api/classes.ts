@@ -1,4 +1,4 @@
-import { ApiError, getToken } from "./client";
+import { request } from "./client";
 import { Urls } from "./urls";
 
 export interface ClassMemberInfo {
@@ -26,32 +26,8 @@ export interface StudentSearchResult {
     nickname: string;
 }
 
-async function request<T>(url: string, options: {
-    method?: string;
-    body?: unknown;
-} = {}): Promise<T> {
-    let response: Response;
-    try {
-        response = await fetch(url, {
-            method: options.method || "GET",
-            headers: {
-                "Content-Type": "application/json",
-                "Authorization": getToken() || "",
-            },
-            body: options.body === undefined ? undefined : JSON.stringify(options.body),
-        });
-    } catch (e) {
-        throw new ApiError("无法连接后端服务。", 0);
-    }
-    const json = await response.json().catch(() => ({}));
-    if (!response.ok) {
-        throw new ApiError((json as { message?: string }).message || "请求失败。", response.status);
-    }
-    return json as T;
-}
-
-export function fetchClasses(): Promise<{ classes: CourseClass[] }> {
-    return request(Urls.classes);
+export function fetchClasses(summary = false, signal?: AbortSignal): Promise<{ classes: CourseClass[] }> {
+    return request(Urls.classes, { query: { summary: summary ? "1" : undefined }, signal });
 }
 
 export function createClass(name: string): Promise<CourseClass> {

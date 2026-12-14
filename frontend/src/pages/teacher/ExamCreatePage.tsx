@@ -78,7 +78,7 @@ export function ExamCreatePage() {
     const [saving, setSaving] = useState(false);
 
     useEffect(() => {
-        fetchClasses()
+        fetchClasses(true)
             .then(result => setClasses(result.classes))
             .catch(() => setClasses([]));
     }, []);

@@ -4,12 +4,12 @@ import logging
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Exists, Max, OuterRef
+from django.db.models import Count, Exists, Max, OuterRef, Q
 from django.utils import timezone
 
 from problem.models import Problem
 from user.controllers import record_audit
-from user.models import CourseClass, User
+from user.models import ClassMember, CourseClass, User
 
 from .models import Exam, ExamCandidate, ExamProblem, ProjectSubmission, Submission
 
@@ -208,17 +208,75 @@ def delete_exam(user, exam):
 # 序列化
 # ---------------------------------------------------------------------------
 
-def exam_summary(exam, now=None):
-    """管理端列表条目"""
-    now = now or timezone.now()
-    student_status = _student_status(exam, now)
-    if exam.course_class_id is not None:
-        candidate_count = class_member_count(exam.course_class)
+def _exam_counts(query):
+    # 分别聚合，避免同时连接考生、题目和提交记录造成行数相乘。
+    return dict(query.order_by().values("exam_id").annotate(total=Count("pk"))
+                .values_list("exam_id", "total"))
+
+
+def exam_summaries(query, student=None):
+    exams = list(query.select_related("course_class"))
+    if not exams:
+        return []
+    ids = [exam.pk for exam in exams]
+    class_ids = {exam.course_class_id for exam in exams if exam.course_class_id}
+    sizes = dict(ClassMember.objects.filter(course_class_id__in=class_ids).order_by()
+                 .values("course_class_id").annotate(total=Count("pk"))
+                 .values_list("course_class_id", "total"))
+    candidates = _exam_counts(ExamCandidate.objects.filter(exam_id__in=ids))
+    submissions = Submission.objects.filter(exam_id__in=ids)
+    totals = _exam_counts(submissions)
+    problems = ExamProblem.objects.filter(exam_id__in=ids)
+    if student is None:
+        problem_counts = _exam_counts(problems)
     else:
-        candidate_count = (
-            User.objects.filter(role=User.ROLE_STUDENT).count()
-            if open_to_all(exam) else exam.exam_candidates.count()
-        )
+        mine = submissions.filter(student=student)
+        attempts = _exam_counts(mine)
+        best = {(exam_id, problem_id): score for exam_id, problem_id, score in
+                mine.filter(status=Submission.STATUS_JUDGED).order_by()
+                .values("exam_id", "problem_id").annotate(best=Max("score"))
+                .values_list("exam_id", "problem_id", "best")}
+        items = {pk: [] for pk in ids}
+        for pk, problem_id, score in problems.values_list("exam_id", "problem_id", "score"):
+            items[pk].append((problem_id, score))
+
+    now = timezone.now()
+    all_students = None
+    result = []
+    for exam in exams:
+        pk = exam.pk
+        is_open = exam.course_class_id is None and pk not in candidates
+        if is_open:
+            if all_students is None:
+                all_students = User.objects.filter(role=User.ROLE_STUDENT).count()
+            count = all_students
+        elif exam.course_class_id:
+            count = sizes.get(exam.course_class_id, 0)
+        else:
+            count = candidates[pk]
+        problem_count = problem_counts.get(pk, 0) if student is None else len(items[pk])
+        row = _summary_fields(exam, now, count, is_open, problem_count, totals.get(pk, 0))
+        if student is not None:
+            row["mySubmissions"] = attempts.get(pk, 0)
+            row["myBestScore"] = sum(best.get((pk, pid), 0) for pid, _ in items[pk])
+            row["maxScore"] = sum(score for _, score in items[pk])
+        result.append(row)
+    return result
+
+
+def exam_summary(exam, now=None):
+    is_open = open_to_all(exam)
+    if exam.course_class_id:
+        count = class_member_count(exam.course_class)
+    elif is_open:
+        count = User.objects.filter(role=User.ROLE_STUDENT).count()
+    else:
+        count = exam.exam_candidates.count()
+    return _summary_fields(exam, now, count, is_open, exam.exam_problems.count(), exam.submissions.count())
+
+
+def _summary_fields(exam, now, candidate_count, is_open, problem_count, submission_count):
+    student_status = _student_status(exam, now)
     return {
         "id": exam.id,
         "title": exam.title,
@@ -230,12 +288,12 @@ def exam_summary(exam, now=None):
         "durationMinutes": exam.duration_minutes,
         "submitLimit": exam.submit_limit,
         "aiMode": exam.ai_mode,
-        "problemCount": exam.exam_problems.count(),
+        "problemCount": problem_count,
         "candidateCount": candidate_count,
-        "openToAll": open_to_all(exam),
+        "openToAll": is_open,
         "classId": exam.course_class_id,
         "className": exam.course_class.name if exam.course_class_id else "",
-        "submissionCount": exam.submissions.count(),
+        "submissionCount": submission_count,
         "updated": _iso(exam.updated),
     }
 
@@ -256,10 +314,16 @@ def exam_detail(exam):
                 "type": item.problem.type,
                 "language": item.problem.language,
                 "difficulty": item.problem.difficulty,
-                "sampleCount": item.problem.samples.filter(is_sample=True).count(),
-                "hiddenCount": item.problem.samples.filter(is_sample=False).count(),
+                "sampleCount": item.sample_count,
+                "hiddenCount": item.hidden_count,
             }
-            for item in exam.exam_problems.select_related("problem")
+            for item in exam.exam_problems.select_related("problem").only(
+                "order", "score", "problem__title", "problem__type",
+                "problem__language", "problem__difficulty",
+            ).annotate(
+                sample_count=Count("problem__samples", filter=Q(problem__samples__is_sample=True)),
+                hidden_count=Count("problem__samples", filter=Q(problem__samples__is_sample=False)),
+            ).order_by("order", "id")
         ],
         "candidates": (
             list(exam.course_class.members.values_list("username", flat=True))
@@ -309,20 +373,16 @@ def _problem_for_student(item, best_score=0):
 # ---------------------------------------------------------------------------
 
 def student_exams(student):
-    """学生可见的考试：已发布（含归档）且本人在名单内（或名单为空）。"""
-    exams = Exam.objects.exclude(status=Exam.STATUS_DRAFT)
-    visible = [exam for exam in exams if is_candidate(exam, student)]
-    result = []
-    for exam in visible:
-        summary = exam_summary(exam)
-        summary["mySubmissions"] = exam.submissions.filter(student=student).count()
-        best = _best_scores(exam, student)
-        summary["myBestScore"] = sum(
-            best.get(item.problem_id, 0) for item in exam.exam_problems.all()
-        )
-        summary["maxScore"] = sum(item.score for item in exam.exam_problems.all())
-        result.append(summary)
-    return result
+    """课程考试以成员为准，未绑定课程的考试按名单或全员开放。"""
+    if student.role != User.ROLE_STUDENT:
+        return []
+    candidates = ExamCandidate.objects.filter(exam_id=OuterRef("pk"))
+    enrolled = ClassMember.objects.filter(course_class_id=OuterRef("course_class_id"), student=student)
+    exams = Exam.objects.exclude(status=Exam.STATUS_DRAFT).filter(
+        Exists(enrolled) | (Q(course_class__isnull=True) &
+                            (~Exists(candidates) | Exists(candidates.filter(student=student))))
+    )
+    return exam_summaries(exams, student=student)
 
 
 def student_exam_detail(student, exam):

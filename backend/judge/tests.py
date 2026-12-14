@@ -159,6 +159,54 @@ class JudgeTaskTests(TestCase):
             ],
         )
 
+    def test_late_worker_cannot_overwrite_rejudged_submission(self):
+        def finish_new_attempt(*args, **kwargs):
+            Submission.objects.filter(pk=self.submission.pk).update(
+                status=Submission.STATUS_PENDING, judge_started_at=None
+            )
+            with mock.patch("judge.tasks.run_sandbox", return_value=self._result(
+                    VERDICT_ACCEPTED, VERDICT_ACCEPTED)):
+                judge_submission(self.submission.pk)
+            return self._result("wrong_answer", "wrong_answer")
+
+        with mock.patch("judge.tasks.run_sandbox", side_effect=finish_new_attempt):
+            result = judge_submission(self.submission.pk)
+        self.assertTrue(result["skipped"])
+        self.submission.refresh_from_db()
+        self.assertEqual(self.submission.score, 100)
+        self.assertEqual(self.submission.cases.filter(verdict=VERDICT_ACCEPTED).count(), 2)
+
+    def test_requeue_resets_only_interrupted_attempts(self):
+        from django.core.management import call_command
+
+        self.submission.status = Submission.STATUS_JUDGING
+        self.submission.judge_started_at = timezone.now() - timedelta(hours=1)
+        self.submission.save()
+        with mock.patch("judge.tasks.judge_submission.delay") as enqueue:
+            call_command("judge_requeue", dry_run=True, stdout=io.StringIO())
+            enqueue.assert_not_called()
+            self.submission.refresh_from_db()
+            self.assertEqual(self.submission.status, Submission.STATUS_JUDGING)
+            call_command("judge_requeue", stdout=io.StringIO())
+            enqueue.assert_called_once_with(self.submission.pk)
+        self.submission.refresh_from_db()
+        self.assertEqual(self.submission.status, Submission.STATUS_PENDING)
+        self.assertIsNone(self.submission.judge_started_at)
+
+    def test_failed_worker_cannot_cancel_replacement(self):
+        replacement = timezone.now() + timedelta(seconds=1)
+
+        def fail_after_reclaim(*args, **kwargs):
+            Submission.objects.filter(pk=self.submission.pk).update(judge_started_at=replacement)
+            raise RuntimeError("旧任务异常")
+
+        with mock.patch("judge.tasks.run_sandbox", side_effect=fail_after_reclaim):
+            result = judge_submission(self.submission.pk)
+        self.assertTrue(result["skipped"])
+        self.submission.refresh_from_db()
+        self.assertEqual(self.submission.status, Submission.STATUS_JUDGING)
+        self.assertEqual(self.submission.judge_started_at, replacement)
+
     def test_task_writes_accepted_result(self):
         with mock.patch("judge.tasks.run_sandbox", return_value=self._result(
                 VERDICT_ACCEPTED, VERDICT_ACCEPTED)):

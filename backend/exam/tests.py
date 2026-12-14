@@ -371,6 +371,32 @@ class ExamManageTestCase(ExamBaseTestCase):
 
 
 class StudentExamTestCase(ExamBaseTestCase):
+    def test_batched_exam_summaries(self):
+        from user.models import CourseClass
+        from . import controllers
+
+        course = CourseClass.objects.create(owner=self.teacher, name="课程", invite_code="TEST01")
+        course.members.add(self.student)
+        exams = [Exam.objects.create(title=str(i), status=Exam.STATUS_PUBLISHED,
+                                     course_class=course if i == 0 else None) for i in range(4)]
+        exams[1].candidates.add(self.student)
+        exams[2].candidates.add(self.other_student)
+        for exam in exams:
+            ExamProblem.objects.create(exam=exam, problem=self.problem1, score=80)
+            for score in (20, 60):
+                Submission.objects.create(exam=exam, student=self.student, problem=self.problem1,
+                                          status=Submission.STATUS_JUDGED, score=score)
+        with self.assertNumQueries(6):
+            rows = controllers.exam_summaries(controllers.list_exams())
+        self.assertEqual(rows, [controllers.exam_summary(e) for e in controllers.list_exams()])
+        with self.assertNumQueries(8):
+            rows = controllers.student_exams(self.student)
+        self.assertEqual({r["title"] for r in rows}, {"0", "1", "3"})
+        for row in rows:
+            self.assertEqual((row["myBestScore"], row["maxScore"], row["mySubmissions"]), (60, 80, 2))
+        course.members.clear()
+        self.assertEqual({r["title"] for r in controllers.student_exams(self.student)}, {"1", "3"})
+
     def test_project_submission_accepts_sparse_or_empty_file_overlay(self):
         import json
 

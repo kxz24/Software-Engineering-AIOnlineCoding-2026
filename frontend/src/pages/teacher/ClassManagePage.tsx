@@ -1,16 +1,16 @@
-import React, { useEffect, useState } from "react";
+import React, { useRef, useState } from "react";
 import { useHistory } from "react-router-dom";
 import { TeacherLayout } from "../../layouts/TeacherLayout";
 import { Icon } from "../../components/Icon";
 import { toast } from "../../components/Toast";
 import { Routes } from "../../api/urls";
+import { useClasses } from "../useClasses";
 import { ApiError } from "../../api/client";
 import {
     CourseClass,
     StudentSearchResult,
     addClassMembers,
     createClass,
-    fetchClasses,
     regenerateClassCode,
     removeClassMember,
     searchStudents,
@@ -23,47 +23,35 @@ const inputStyle: React.CSSProperties = { height: 32, fontSize: 12 };
  */
 export function ClassManagePage() {
     const history = useHistory();
-    const [classes, setClasses] = useState<CourseClass[]>([]);
+    const { classes, setClasses, loading, error, load } = useClasses();
     const [selectedId, setSelectedId] = useState<number | null>(null);
     const [newName, setNewName] = useState("");
     const [keyword, setKeyword] = useState("");
     const [results, setResults] = useState<StudentSearchResult[]>([]);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
 
-    const load = () => {
-        setLoading(true);
-        setError(null);
-        fetchClasses()
-            .then(result => {
-                setClasses(result.classes);
-                setSelectedId(current => current ?? (result.classes[0]?.id ?? null));
-                setLoading(false);
-            })
-            .catch((e: ApiError) => {
-                setError(e.message);
-                setLoading(false);
-            });
-    };
-
-    useEffect(load, []);
-
-    const selected = classes.find(item => item.id === selectedId) || null;
+    const selected = classes.find(item => item.id === selectedId) || classes[0];
 
     const replaceClass = (next: CourseClass) => {
         setClasses(current => current.map(item => item.id === next.id ? next : item));
-        setSelectedId(next.id);
+    };
+
+    const searchId = useRef(0);
+    const resetSearch = (value = "") => {
+        searchId.current += 1;
+        setKeyword(value);
+        setResults([]);
     };
 
     const handleCreate = () => {
-        if (!newName.trim() || busy) {
+        if (!newName.trim() || busy || loading || error) {
             return;
         }
         setBusy(true);
         createClass(newName.trim())
             .then(result => {
                 setClasses(current => [result, ...current]);
+                resetSearch();
                 setSelectedId(result.id);
                 setNewName("");
                 toast("课程已创建", "success");
@@ -77,9 +65,18 @@ export function ClassManagePage() {
             setResults([]);
             return;
         }
+        const id = ++searchId.current;
         searchStudents(keyword.trim())
-            .then(result => setResults(result.students))
-            .catch((e: ApiError) => toast(e.message, "warning"));
+            .then(result => {
+                if (id === searchId.current) {
+                    setResults(result.students);
+                }
+            })
+            .catch((e: ApiError) => {
+                if (id === searchId.current) {
+                    toast(e.message, "warning");
+                }
+            });
     };
 
     const handleAdd = (student: StudentSearchResult) => {
@@ -91,7 +88,7 @@ export function ClassManagePage() {
             .then(result => {
                 replaceClass(result.class);
                 setResults(current => current.filter(item => item.id !== student.id));
-                toast("已加入课程", "success");
+                toast(result.added ? "已加入课程" : "学生已在课程中", "success");
             })
             .catch((e: ApiError) => toast(e.message, "warning"))
             .finally(() => setBusy(false));
@@ -147,7 +144,7 @@ export function ClassManagePage() {
                 </div>
                 <div className="page-actions">
                     <input className="input" style={{ ...inputStyle, width: 190 }}
-                           placeholder="课程名称"
+                           placeholder="课程名称" disabled={busy}
                            value={newName}
                            onChange={event => setNewName(event.target.value)}
                            onKeyDown={event => {
@@ -155,7 +152,7 @@ export function ClassManagePage() {
                                    handleCreate();
                                }
                            }}/>
-                    <button type="button" className="btn btn-primary" disabled={busy} onClick={handleCreate}>
+                    <button type="button" className="btn btn-primary" disabled={busy || loading || !!error || !newName.trim()} onClick={handleCreate}>
                         <Icon name="plus" size={13}/>新建课程
                     </button>
                 </div>
@@ -174,13 +171,13 @@ export function ClassManagePage() {
                 <div className="card"><div className="card-body muted">加载中…</div></div>
             )}
 
-            {!loading && classes.length === 0 && (
+            {!loading && !error && classes.length === 0 && (
                 <div className="card">
-                    <div className="card-body muted">还没有课程，先创建一个。</div>
+                    <div className="card-body muted">暂无课程</div>
                 </div>
             )}
 
-            {!loading && classes.length > 0 && (
+            {!loading && !error && classes.length > 0 && (
                 <div className="form-grid two">
                     <div className="card">
                         <div className="card-head">
@@ -190,8 +187,13 @@ export function ClassManagePage() {
                         <div className="card-body" style={{ paddingTop: 8 }}>
                             {classes.map(item => (
                                 <div key={item.id}
-                                     className={"submission-history-item" + (selectedId === item.id ? " active" : "")}
-                                     onClick={() => setSelectedId(item.id)}>
+                                     className={"submission-history-item" + (selected?.id === item.id ? " active" : "")}
+                                     onClick={() => {
+                                         if (item.id !== selected?.id) {
+                                             resetSearch();
+                                             setSelectedId(item.id);
+                                         }
+                                     }}>
                                     <span className="strong">{item.name}</span>
                                     <span className="muted" style={{ marginLeft: "auto", fontSize: 11 }}>
                                         {item.memberCount} 人
@@ -224,13 +226,13 @@ export function ClassManagePage() {
                                     <input className="input" style={{ ...inputStyle, flex: 1 }}
                                            placeholder="按学号或姓名搜索学生"
                                            value={keyword}
-                                           onChange={event => setKeyword(event.target.value)}
+                                           onChange={event => resetSearch(event.target.value)}
                                            onKeyDown={event => {
                                                if (event.key === "Enter") {
                                                    handleSearch();
                                                }
                                            }}/>
-                                    <button type="button" className="btn btn-secondary" onClick={handleSearch}>
+                                    <button type="button" className="btn btn-secondary" disabled={!keyword.trim()} onClick={handleSearch}>
                                         <Icon name="search" size={13}/>搜索
                                     </button>
                                 </div>

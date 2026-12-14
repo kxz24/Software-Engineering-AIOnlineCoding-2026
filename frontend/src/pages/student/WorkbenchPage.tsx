@@ -98,7 +98,7 @@ function loadDraft(key: string): DraftPayload | null {
             return null;
         }
         const data = JSON.parse(raw);
-        if (data && data.version === 2 && typeof data.contents === "object") {
+        if (data && data.version === 2 && data.contents && typeof data.contents === "object") {
             return data as DraftPayload;
         }
     } catch (e) {
@@ -202,6 +202,28 @@ function renderAgentMessage(message: AgentChatMessage): React.ReactNode {
     return null;
 }
 
+function ExamCountdown({ endTime, onFinish }: {
+    endTime: string | null | undefined;
+    onFinish: (end: string | null | undefined) => void;
+}) {
+    const [seconds, setSeconds] = useState(() => secondsUntil(endTime));
+    useEffect(() => {
+        const tick = () => {
+            const left = secondsUntil(endTime);
+            if (left <= 0) {
+                window.clearInterval(timer);
+                onFinish(endTime);
+            } else {
+                setSeconds(left);
+            }
+        };
+        const timer = window.setInterval(tick, 1000);
+        tick();
+        return () => window.clearInterval(timer);
+    }, [endTime, onFinish]);
+    return <>剩余 {formatCountdown(seconds)}</>;
+}
+
 /**
  * 04 做题工作台：满屏工作区（题目 / 编辑器 / 终端 / Coding Agent）。
  *
@@ -211,6 +233,12 @@ function renderAgentMessage(message: AgentChatMessage): React.ReactNode {
  * SSE 流式展示回复、工具调用与代码修改。
  */
 export function WorkbenchPage() {
+    const { examId } = useParams<{ examId: string }>();
+    const userId = useSelector((s: Store) => s.user?.id);
+    return <ExamWorkspace key={`${userId}-${examId}`} />;
+}
+
+function ExamWorkspace() {
     const { examId } = useParams<{ examId: string }>();
     const history = useHistory();
     const user = useSelector((s: Store) => s.user);
@@ -237,16 +265,7 @@ export function WorkbenchPage() {
 
     useEffect(load, [examId]);
 
-    // 倒计时按秒真实递减
-    const [seconds, setSeconds] = useState(0);
-    useEffect(() => {
-        if (!detail) {
-            return;
-        }
-        setSeconds(secondsUntil(detail.endTime));
-        const timer = window.setInterval(() => setSeconds(secondsUntil(detail.endTime)), 1000);
-        return () => window.clearInterval(timer);
-    }, [detail]);
+    const [expiredAt, setExpiredAt] = useState<string | null | undefined>();
 
     const problems = detail?.problems || [];
     const [currentProblemId, setCurrentProblemId] = useState<number | null>(null);
@@ -281,6 +300,14 @@ export function WorkbenchPage() {
     const [editorEpoch, setEditorEpoch] = useState(0);
     const [savedClock, setSavedClock] = useState<string | null>(null);
 
+    const starterFiles = useMemo(() => {
+        const files: Record<string, string> = {};
+        detail?.problems.forEach(item => filesForProblem(item).forEach(file => {
+            files[file.path] = file.content;
+        }));
+        return files;
+    }, [detail]);
+
     // 题目加载后初始化每道题的代码内容（本地草稿优先，其次初始代码）
     useEffect(() => {
         if (!detail) {
@@ -288,12 +315,10 @@ export function WorkbenchPage() {
         }
         setContents(current => {
             const next = { ...current };
-            detail.problems.forEach(item => {
-                filesForProblem(item).forEach(file => {
-                    if (next[file.path] == null) {
-                        next[file.path] = savedDraft?.contents[file.path] ?? file.content;
-                    }
-                });
+            Object.keys(starterFiles).forEach(path => {
+                if (next[path] == null) {
+                    next[path] = savedDraft?.contents[path] ?? starterFiles[path];
+                }
             });
             return next;
         });
@@ -313,15 +338,24 @@ export function WorkbenchPage() {
             (LanguageExtensions[problem.language] ? problem.language : languageForPath(currentPath))) : "plaintext");
 
     /** 把当前工作区写入本地草稿（自动保存与手动保存共用） */
+    const [saveFailed, setSaveFailed] = useState(false);
     const writeDraft = () => {
         try {
-            const payload: DraftPayload = { version: 2, contents, languages };
+            // 初始材料随试卷下发，只缓存改动，包括清空文件的操作。
+            const changes: Record<string, string> = {};
+            Object.keys(contents).forEach(path => {
+                if (contents[path] !== starterFiles[path]) changes[path] = contents[path];
+            });
+            const payload: DraftPayload = { version: 2, contents: changes, languages };
             localStorage.setItem(draftKey, JSON.stringify(payload));
         } catch (e) {
-            // 存储失败（隐私模式 / 空间不足）不影响继续作答
+            setSaveFailed(true);
+            return false;
         }
+        setSaveFailed(false);
         setEdited(false);
         setSavedClock(formatClock(new Date()));
+        return true;
     };
 
     // 自动保存：工作区状态变化后延迟 800ms 写入本地草稿（debounce 掉连续击键）
@@ -336,8 +370,8 @@ export function WorkbenchPage() {
 
     /** 手动保存草稿 */
     const handleSaveDraft = () => {
-        writeDraft();
-        toast("草稿已保存", "success");
+        if (writeDraft()) toast("草稿已保存", "success");
+        else toast("草稿保存失败，请备份代码", "warning");
     };
 
     const [problemTab, setProblemTab] = useState<ProblemTabKey>("statement");
@@ -386,14 +420,14 @@ export function WorkbenchPage() {
     const projectProblem = problem?.type === "engineering" && !problem.publicFiles;
     const projectConfigured = problem?.judgeProfile === "script";
     const remaining = detail ? Math.max(0, detail.submitLimit - used) : 0;
-    const finished = !!detail && (detail.status === "finished" || seconds <= 0);
+    const finished = !!detail && (detail.status === "finished" || !detail.endTime || expiredAt === detail.endTime || secondsUntil(detail.endTime) <= 0);
     const currentCode = (currentPath && contents[currentPath]) || "";
-    const terminalCode = problem && problem.publicFiles ? {
+    const terminalCode = useMemo(() => problem && problem.publicFiles ? {
         files: Object.fromEntries(Object.keys(problem.publicFiles).map(name => [
             name,
             contents[`p${problem.problemId}/${name}`] ?? problem.publicFiles![name],
         ])),
-    } : currentCode;
+    } : currentCode, [problem, contents, currentCode]);
 
     /** 编辑代码：写入内容、打上未保存标记 */
     const handleCodeChange = (path: string, value: string) => {
@@ -853,11 +887,11 @@ export function WorkbenchPage() {
                         </div>
                         <div className="chip chip-timer">
                             <Icon name="clock" size={14}/>
-                            {finished ? "考试已结束" : `剩余 ${formatCountdown(seconds)}`}
+                            {finished ? "考试已结束" : <ExamCountdown endTime={detail.endTime} onFinish={setExpiredAt}/>}
                         </div>
-                        {!projectProblem && (edited || savedClock) && <div className="save-status">
+                        {!projectProblem && (saveFailed || edited || savedClock) && <div className="save-status">
                             <span className="dot" style={edited ? { background: "#f59e0b" } : undefined}/>
-                            {edited ? "有未保存修改" : `已保存 ${savedClock}`}
+                            {saveFailed ? "草稿保存失败" : edited ? "有未保存修改" : `已保存 ${savedClock}`}
                         </div>}
                         <button className="btn-submit" type="button"
                                 onClick={handleSubmit}

@@ -600,6 +600,25 @@ class ClassAPITests(TestCase):
     def auth(self, token=None):
         self.client.credentials(HTTP_AUTHORIZATION=token or self.teacher_token)
 
+    def test_class_lists_have_bounded_queries_and_correct_counts(self):
+        from .controllers import class_payload, list_classes, student_classes
+
+        for i in range(3):
+            course = CourseClass.objects.create(owner=self.teacher, name=f"课程{i}", invite_code=f"TEST{i}")
+            course.members.add(self.student, self.other)
+        with self.assertNumQueries(2):
+            rows = [class_payload(c, detailed=True) for c in list_classes(self.teacher)]
+        self.assertEqual([len(row["members"]) for row in rows], [2, 2, 2])
+        with self.assertNumQueries(1):
+            rows = [class_payload(c) for c in student_classes(self.student)]
+        self.assertEqual([row["memberCount"] for row in rows], [2, 2, 2])
+        with self.assertNumQueries(1):
+            rows = [class_payload(c) for c in list_classes(self.teacher, detailed=False)]
+        self.auth()
+        self.assertEqual(self.client.get("/api/v1/classes?summary=1").json()["classes"], rows)
+        self.assertNotIn("members", rows[0])
+        self.assertEqual(rows[0]["memberCount"], 2)
+
     def test_teacher_create_class_and_student_join(self):
         self.auth()
         created = self.client.post(

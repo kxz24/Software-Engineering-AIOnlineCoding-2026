@@ -9,6 +9,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from exam.models import ExamProblem, ProjectSubmission, Submission, SubmissionCase
+from judge.attempt import finish_attempt, StaleAttempt
 from judge.constants import (
     STATUS_FAILED,
     STATUS_JUDGED,
@@ -61,7 +62,8 @@ def _truncate(value, limit):
 def _mark_failed(submission, message):
     """系统级失败：清空旧结果并标记为需人工复核。"""
     with transaction.atomic():
-        Submission.objects.filter(id=submission.id).update(
+        finish_attempt(
+            submission,
             status=STATUS_FAILED,
             verdict=VERDICT_SYSTEM_ERROR,
             score=0,
@@ -159,7 +161,8 @@ def _judge(submission):
     judged_at = timezone.now()
 
     with transaction.atomic():
-        Submission.objects.filter(id=submission.id).update(
+        finish_attempt(
+            submission,
             status=status,
             verdict=summary["verdict"],
             score=summary["score"],
@@ -237,7 +240,8 @@ def _judge_project(submission):
     passed = sum(1 for item in items if item.get("score") == item.get("maxScore"))
     visible = [item for item in items if item.get("visible")]
     with transaction.atomic():
-        Submission.objects.filter(id=submission.id).update(
+        finish_attempt(
+            submission,
             status=STATUS_JUDGED, verdict=verdict, score=score,
             passed_count=passed, total_count=len(items),
             sample_passed=sum(1 for item in visible if item.get("score") == item.get("maxScore")),
@@ -269,25 +273,32 @@ def judge_submission(self, submission_id):
 
     先以「pending → judging」原子领取任务，重复投递会直接跳过（幂等）。
     """
+    started = timezone.now()
     claimed = Submission.objects.filter(
         id=submission_id, status=STATUS_PENDING
-    ).update(status=STATUS_JUDGING, judge_started_at=timezone.now())
+    ).update(status=STATUS_JUDGING, judge_started_at=started)
     if not claimed:
         return {"submissionId": submission_id, "skipped": True}
 
     try:
         submission = Submission.objects.select_related(
             "exam", "problem", "student"
-        ).get(id=submission_id)
+        ).get(id=submission_id, status=STATUS_JUDGING, judge_started_at=started)
     except Submission.DoesNotExist:
         return {"submissionId": submission_id, "skipped": True}
 
     try:
-        _judge(submission)
-    except Exception as exc:  # noqa: BLE001 - 判题失败要落状态，不能让任务静默
-        logger.exception("判题失败 submission=%s", submission_id)
-        _mark_failed(submission, "工程评分脚本运行失败，请联系教师核对配置"
-                     if submission.problem.type == Problem.TYPE_ENGINEERING else str(exc))
+        try:
+            _judge(submission)
+        except StaleAttempt:
+            raise
+        except Exception as exc:
+            logger.exception("判题失败 submission=%s", submission_id)
+            message = ("工程评分脚本运行失败，请联系教师核对配置"
+                       if submission.problem.type == Problem.TYPE_ENGINEERING else str(exc))
+            _mark_failed(submission, message)
+    except StaleAttempt:
+        return {"submissionId": submission_id, "skipped": True}
 
     return {"submissionId": submission_id}
 

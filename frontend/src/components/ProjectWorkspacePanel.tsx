@@ -162,7 +162,7 @@ export const ProjectWorkspacePanel = forwardRef<ProjectWorkspaceActions, Props>(
     const create = (event: React.FormEvent) => {
         event.preventDefault();
         const path = fileName.trim();
-        if (!path || path.length > 128 || /[\\:\x00-\x1f]/.test(path)
+        if (!path || path.length > 128 || /[\\:]/.test(path) || Array.from(path).some(ch => ch.charCodeAt(0) < 32)
             || path.split("/").some(part => part === "" || part === "." || part === "..")
             || paths.some(item => item.toLowerCase() === path.toLowerCase()
                 || item.startsWith(path + "/") || path.startsWith(item + "/"))) {

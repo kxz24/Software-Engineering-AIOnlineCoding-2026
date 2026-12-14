@@ -5,7 +5,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
 from django.core.mail import send_mail
-from django.db.models import Q
+from django.db.models import Count, Prefetch, Q
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 
@@ -439,10 +439,17 @@ def can_manage_class(user, course_class):
     return user.role == User.ROLE_ADMIN or course_class.owner_id == user.id
 
 
-def list_classes(user):
+def list_classes(user, detailed=True):
     query = CourseClass.objects.select_related("owner")
     if user.role != User.ROLE_ADMIN:
         query = query.filter(owner=user)
+    if detailed:
+        members = ClassMember.objects.select_related("student").only(
+            "course_class_id", "joined_at", "student__username", "student__nickname"
+        )
+        query = query.prefetch_related(Prefetch("memberships", members, to_attr="roster"))
+    else:
+        query = query.annotate(member_count=Count("memberships"))
     return query.order_by("-updated", "-id")
 
 
@@ -451,14 +458,22 @@ def get_class(class_id):
 
 
 def class_payload(course_class, detailed=False):
-    members = course_class.memberships.select_related("student")
+    if detailed:
+        members = getattr(course_class, "roster", None)
+        if members is None:
+            members = list(course_class.memberships.select_related("student"))
+        count = len(members)
+    elif hasattr(course_class, "member_count"):
+        count = course_class.member_count
+    else:
+        count = course_class.memberships.count()
     payload = {
         "id": course_class.id,
         "name": course_class.name,
         "inviteCode": course_class.invite_code,
         "owner": course_class.owner.nickname,
         "ownerUsername": course_class.owner.username,
-        "memberCount": members.count(),
+        "memberCount": count,
         "created": course_class.created.isoformat() if course_class.created else None,
         "updated": course_class.updated.isoformat() if course_class.updated else None,
     }
@@ -564,14 +579,15 @@ def regenerate_invite_code(user, course_class):
 
 def student_classes(student):
     return (
-        CourseClass.objects.filter(members=student)
+        # 用子查询限制可见课程，避免只统计当前学生。
+        CourseClass.objects.filter(pk__in=student.class_memberships.values("course_class_id"))
+        .annotate(member_count=Count("memberships"))
         .select_related("owner")
         .order_by("-updated", "-id")
     )
 
 
 def search_students(keyword=None, limit=20):
-    from django.db.models import Q
     query = User.objects.filter(role=User.ROLE_STUDENT)
     if keyword:
         query = query.filter(

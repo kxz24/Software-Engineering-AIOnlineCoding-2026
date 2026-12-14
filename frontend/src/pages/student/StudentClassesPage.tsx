@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { StudentLayout } from "../../layouts/StudentLayout";
 import { Icon } from "../../components/Icon";
 import { toast } from "../../components/Toast";
+import { useClasses } from "../useClasses";
 import { ApiError } from "../../api/client";
-import { CourseClass, fetchClasses, joinClass } from "../../api/classes";
+import { joinClass } from "../../api/classes";
 
 const inputStyle: React.CSSProperties = { height: 32, fontSize: 12 };
 
@@ -11,30 +12,12 @@ const inputStyle: React.CSSProperties = { height: 32, fontSize: 12 };
  * 学生课程：查看已加入的课程，凭邀请码加入新课程。
  */
 export function StudentClassesPage() {
-    const [classes, setClasses] = useState<CourseClass[]>([]);
+    const { classes, setClasses, loading, error, load } = useClasses();
     const [code, setCode] = useState("");
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
     const [joining, setJoining] = useState(false);
 
-    const load = () => {
-        setLoading(true);
-        setError(null);
-        fetchClasses()
-            .then(result => {
-                setClasses(result.classes);
-                setLoading(false);
-            })
-            .catch((e: ApiError) => {
-                setError(e.message);
-                setLoading(false);
-            });
-    };
-
-    useEffect(load, []);
-
     const handleJoin = () => {
-        if (!code.trim() || joining) {
+        if (!code.trim() || joining || loading || error) {
             return;
         }
         setJoining(true);
@@ -42,7 +25,9 @@ export function StudentClassesPage() {
             .then(result => {
                 setCode("");
                 toast(result.message, "success");
-                load();
+                const joined = result.class;
+                setClasses(current => [joined, ...current.filter(item => item.id !== joined.id)]
+                    .sort((a, b) => (b.updated || "").localeCompare(a.updated || "") || b.id - a.id));
             })
             .catch((e: ApiError) => toast(e.message, "warning"))
             .finally(() => setJoining(false));
@@ -56,7 +41,7 @@ export function StudentClassesPage() {
                 </div>
                 <div className="page-actions">
                     <input className="input" style={{ ...inputStyle, width: 190 }}
-                           placeholder="输入邀请码"
+                           placeholder="邀请码" disabled={joining}
                            value={code}
                            onChange={event => setCode(event.target.value.toUpperCase())}
                            onKeyDown={event => {
@@ -64,7 +49,7 @@ export function StudentClassesPage() {
                                    handleJoin();
                                }
                            }}/>
-                    <button type="button" className="btn btn-primary" disabled={joining} onClick={handleJoin}>
+                    <button type="button" className="btn btn-primary" disabled={joining || loading || !!error || !code.trim()} onClick={handleJoin}>
                         <Icon name="plus" size={13}/>加入课程
                     </button>
                 </div>
@@ -83,18 +68,14 @@ export function StudentClassesPage() {
                 <div className="card"><div className="card-body muted">加载中…</div></div>
             )}
 
-            {!loading && classes.length === 0 && (
+            {!loading && !error && classes.length === 0 && (
                 <div className="card">
-                    <div className="card-body muted">还没有加入课程。请向教师获取邀请码。</div>
+                    <div className="card-body muted">暂无课程</div>
                 </div>
             )}
 
-            {!loading && classes.length > 0 && (
+            {!loading && !error && classes.length > 0 && (
                 <div className="card">
-                    <div className="card-head">
-                        <div className="card-title">已加入的课程</div>
-                        <span className="badge gray">{classes.length}</span>
-                    </div>
                     <table className="table">
                         <thead>
                         <tr>

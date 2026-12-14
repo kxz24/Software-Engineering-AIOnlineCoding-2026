@@ -2,7 +2,8 @@
 from django.db import transaction
 from django.utils import timezone
 
-from exam.models import ExamProblem, Submission, SubmissionCase
+from exam.models import ExamProblem, SubmissionCase
+from judge.attempt import finish_attempt
 from judge.constants import STATUS_JUDGED
 from judge.ftp_sandbox import run_script_sandbox
 from judge.project import read_project
@@ -52,7 +53,7 @@ def judge_project(submission, project):
         needs_review=False,
     )
     with transaction.atomic():
-        Submission.objects.filter(pk=submission.pk).update(**summary)
+        finish_attempt(submission, **summary)
         submission.cases.all().delete()
         SubmissionCase.objects.bulk_create([
             SubmissionCase(submission=submission, case_index=index, **case)

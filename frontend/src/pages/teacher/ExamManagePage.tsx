@@ -253,8 +253,7 @@ export function ExamManagePage() {
                         </tbody>
                 </table>
                 <div className="table-footer">
-                    <span>共 {exams.length} 场考试 · 当前显示 {visible.length} 场</span>
-                    <span className="muted">发布前请完成组卷；开始后配置冻结</span>
+                    <span>共 {exams.length} 场考试{visible.length !== exams.length && ` · 显示 ${visible.length} 场`}</span>
                 </div>
             </div>
         </TeacherLayout>

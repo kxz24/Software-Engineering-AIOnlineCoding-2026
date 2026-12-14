@@ -39,22 +39,26 @@ class Command(BaseCommand):
         pending = list(
             Submission.objects.filter(
                 status=STATUS_PENDING, created__lt=pending_cutoff
-            ).order_by("id")[: options["limit"]]
+            ).only("id").order_by("id")[: options["limit"]]
         )
         stale = list(
             Submission.objects.filter(
                 status=STATUS_JUDGING, judge_started_at__lt=judging_cutoff
-            ).order_by("id")[: options["limit"]]
+            ).only("id", "judge_started_at").order_by("id")[: options["limit"]]
         )
 
+        recovered = []
         for submission in stale:
             if not options["dry_run"]:
-                Submission.objects.filter(
-                    id=submission.id, status=STATUS_JUDGING
+                updated = Submission.objects.filter(
+                    id=submission.id, status=STATUS_JUDGING, judge_started_at=submission.judge_started_at
                 ).update(status=STATUS_PENDING, judge_started_at=None)
+                if not updated:
+                    continue
+            recovered.append(submission)
             self.stdout.write(f"重置中断的 judging 提交 #{submission.id}")
 
-        for submission in pending + stale:
+        for submission in pending + recovered:
             if options["dry_run"]:
                 self.stdout.write(f"[dry-run] 入队 #{submission.id}")
                 continue
@@ -65,5 +69,5 @@ class Command(BaseCommand):
                 self.stderr.write(f"入队失败 #{submission.id}: {exc}")
 
         self.stdout.write(self.style.SUCCESS(
-            f"处理完成：pending={len(pending)} stale_judging={len(stale)}"
+            f"处理完成：pending={len(pending)} stale_judging={len(recovered)}"
         ))

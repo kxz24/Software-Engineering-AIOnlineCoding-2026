@@ -149,6 +149,11 @@ class Submission(models.Model):
 
     class Meta:
         ordering = ["-id"]
+        indexes = [
+            models.Index(fields=["exam", "student", "problem"], name="submission_exam_student_q"),
+            models.Index(fields=["status", "created"], name="submission_pending_age"),
+            models.Index(fields=["status", "judge_started_at"], name="submission_judging_age"),
+        ]
         verbose_name = "提交记录"
         verbose_name_plural = "提交记录"
 
