@@ -91,6 +91,8 @@ export const Routes = {
     examCreate: "/manage/new",
     examEdit: (examId: string | number) => `/manage/${examId}/edit`,
     problemConfig: (examId: string | number) => `/manage/${examId}/problems`,
+    examReviews: (examId: number, sessionId?: number) =>
+        `/manage/${examId}/reviews${sessionId ? "/" + sessionId : ""}`,
     /** 监考中心首页：选择要监考的考试 */
     proctorHome: "/manage/proctor",
     proctor: (examId: string | number) => `/manage/${examId}/proctor`,

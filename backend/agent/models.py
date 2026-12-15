@@ -86,6 +86,17 @@ class AgentMessage(models.Model):
     seq = models.PositiveIntegerField()
     role = models.CharField(max_length=10, choices=ROLE_CHOICES)
     content = models.TextField(blank=True, default="")
+    # 同一时钟刻度内，区分发送前同步到工作区的保存和发送后的修改。
+    last_edit_id = models.PositiveBigIntegerField(null=True, editable=False)
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and self.role == self.ROLE_USER and self.last_edit_id is None:
+            session = self.session
+            self.last_edit_id = UserWorkspaceEdit.objects.filter(
+                exam_id=session.exam_id, student_id=session.student_id, problem_id=session.problem_id
+            ).order_by("-pk").values_list("pk", flat=True).first() or 0
+        super().save(*args, **kwargs)
+
     # 学生本轮实际授予的能力；仅 user 消息使用。
     requested_action = models.CharField(max_length=8, blank=True, default="answer")
     # assistant 消息里的 tool_calls 原样保留（OpenAI 兼容格式）
@@ -160,6 +171,91 @@ class AgentToolCall(models.Model):
 
     def __str__(self):
         return f"{self.session_id}:{self.name}"
+
+
+class AgentInvocation(models.Model):
+    """完整调用载荷按需读取；列表与概述不携带长上下文。"""
+
+    session = models.ForeignKey(AgentSession, on_delete=models.CASCADE, related_name="invocations")
+    user_message = models.ForeignKey(AgentMessage, on_delete=models.CASCADE, related_name="invocations")
+    job = models.ForeignKey(AgentHarnessJob, null=True, blank=True, on_delete=models.SET_NULL)
+    kind = models.CharField(max_length=24)
+    model = models.CharField(max_length=80, blank=True, default="")
+    request = models.JSONField(default=dict)
+    response = models.JSONField(default=dict)
+    error = models.TextField(blank=True, default="")
+    issues = models.JSONField(default=list)
+    preview = models.JSONField(default=dict)
+    payload_hash = models.CharField(max_length=64, blank=True, default="")
+    source = models.CharField(max_length=240, blank=True, default="live")
+    created = models.DateTimeField(auto_now_add=True)
+    finished = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["id"]
+        indexes = [models.Index(fields=["session", "user_message", "id"])]
+
+
+class AgentTurnRequest(models.Model):
+    """保存被系统拒绝的原始请求，不把拒绝事件伪装成聊天或模型调用。"""
+
+    session = models.ForeignKey(AgentSession, on_delete=models.CASCADE, related_name="turn_requests")
+    user_message = models.ForeignKey(AgentMessage, null=True, blank=True, on_delete=models.SET_NULL)
+    request = models.JSONField(default=dict)
+    response = models.JSONField(default=dict)
+    status = models.PositiveSmallIntegerField(default=0)
+    created = models.DateTimeField(auto_now_add=True)
+    finished = models.DateTimeField(null=True, blank=True)
+
+
+class ReviewJob(models.Model):
+    """一次概述或评价生成任务。每个会话串行执行，避免概述更新使生成中的评语过期。"""
+
+    session = models.ForeignKey(AgentSession, on_delete=models.CASCADE, related_name="review_jobs")
+    teacher = models.ForeignKey("user.User", on_delete=models.CASCADE)
+    kind = models.CharField(max_length=16)
+    model = models.CharField(max_length=80)
+    status = models.CharField(max_length=16, default="queued")
+    error = models.CharField(max_length=200, blank=True)
+    created = models.DateTimeField(auto_now_add=True)
+
+
+class AgentReplaySummary(models.Model):
+    session = models.ForeignKey(AgentSession, on_delete=models.CASCADE, related_name="replay_summaries")
+    input_hash = models.CharField(max_length=64)
+    prompt_version = models.CharField(max_length=32)
+    model = models.CharField(max_length=80)
+    content = models.JSONField(default=dict)
+    attempts = models.JSONField(default=list)
+    created = models.DateTimeField(auto_now_add=True)
+
+
+class AgentAssessment(models.Model):
+    session = models.ForeignKey(AgentSession, on_delete=models.CASCADE, related_name="assessments")
+    input_hash = models.CharField(max_length=64)
+    prompt_version = models.CharField(max_length=32)
+    model = models.CharField(max_length=80)
+    content = models.JSONField(default=dict)
+    attempts = models.JSONField(default=list)
+    created = models.DateTimeField(auto_now_add=True)
+
+
+class UserWorkspaceEdit(models.Model):
+    """前端保存的版本差异；与 AI 的 CodeChange 分开记录。"""
+
+    exam = models.ForeignKey("exam.Exam", on_delete=models.CASCADE)
+    student = models.ForeignKey("user.User", on_delete=models.CASCADE)
+    problem = models.ForeignKey("problem.Problem", on_delete=models.CASCADE)
+    path = models.CharField(max_length=128)
+    before_text = models.TextField(blank=True, default="")
+    after_text = models.TextField(blank=True, default="")
+    revision_before = models.PositiveIntegerField()
+    revision_after = models.PositiveIntegerField()
+    created = models.DateTimeField(auto_now_add=True)
+
+
+    class Meta:
+        indexes = [models.Index(fields=["exam", "student", "problem", "id"], name="edit_session_order")]
 
 
 class WorkspaceFile(models.Model):

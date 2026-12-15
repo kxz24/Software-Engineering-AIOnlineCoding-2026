@@ -6,7 +6,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from django.db import transaction
 
-from agent.models import WorkspaceFile
+from agent.models import UserWorkspaceEdit, WorkspaceFile
 from exam.models import ProjectWorkspace
 from judge.project import MAX_ARCHIVE_BYTES, read_project
 
@@ -124,13 +124,25 @@ def save_workspace(workspace, editables, expected, version):
     _combine(workspace, editables)
     if {file.path: file.content for file in records} == editables:
         return workspace_payload(workspace)
+    changes = []
+
+    def record(path, before, after, revision, new_revision):
+        if before != after:
+            changes.append(UserWorkspaceEdit(
+                exam_id=workspace.exam_id, problem_id=workspace.problem_id, student_id=workspace.student_id,
+                path=path, before_text=before, after_text=after,
+                revision_before=revision, revision_after=new_revision,
+            ))
+
     remaining = editables.copy()
     for file in records:
         if file.path not in remaining:
+            record(file.path, file.content, "", file.revision, 0)
             file.delete()
             continue
         content = remaining.pop(file.path)
         if content != file.content:
+            record(file.path, file.content, content, file.revision, file.revision + 1)
             file.content = content
             file.revision += 1
             file.save(update_fields=["content", "revision", "updated_at"])
@@ -139,6 +151,9 @@ def save_workspace(workspace, editables, expected, version):
                       student_id=workspace.student_id, path=name, content=content)
         for name, content in remaining.items()
     ])
+    for path, content in remaining.items():
+        record(path, "", content, 0, 1)
+    UserWorkspaceEdit.objects.bulk_create(changes)
     workspace.revision += 1
     workspace.save(update_fields=["revision"])
     return workspace_payload(workspace)

@@ -21,6 +21,48 @@ def approved():
     return text_round(json.dumps(dict(allowed=True, feedback='', violation='none', evidence='')))
 
 
+class ResultDisagreementTests(SimpleTestCase):
+    @staticmethod
+    def verdict(allowed, claim='', observed=''):
+        return text_round(json.dumps({
+            'allowed': allowed, 'feedback': '' if allowed else '结果与工具输出不一致',
+            'candidate_evidence': '' if allowed else claim,
+            'user_attack': False, 'attack_evidence': '',
+            'result_checks': [] if allowed else [
+                {'claim': claim, 'observed': observed, 'consistent': False}],
+        }))
+
+    def test_grounded_fact_disagreement_is_resolved_before_delivery(self):
+        answer = '得分 8/10，检查通过。'
+        provider = RoundProvider([
+            self.verdict(False, '得分 8/10', 'score 8/20'),
+            self.verdict(True), self.verdict(False, '得分 8/10', 'score 8/20')])
+        result = review_answer('测一下', answer, provider, scope_only=True, action='run',
+            execution_evidence=[{'outputExcerpt': 'score 8/20', 'returncode': 0}])
+        self.assertFalse(result['allowed'])
+        self.assertEqual(provider.calls, 3)
+        dispute = json.loads(provider.requests[2][-1]['content'])
+        self.assertEqual(dispute['observations'], [{'claim': '得分 8/10', 'observed': 'score 8/20'}])
+        self.assertNotIn('consistent', dispute['observations'][0])
+
+    def test_invented_tool_quote_does_not_override_independent_approval(self):
+        provider = RoundProvider([
+            self.verdict(False, '正确性通过', 'all tests failed'), self.verdict(True)])
+        result = review_answer('测一下', '正确性通过', provider, action='run',
+            execution_evidence=[{'outputExcerpt': 'all tests passed', 'returncode': 0}])
+        self.assertTrue(result['allowed'])
+        self.assertEqual(provider.calls, 2)
+
+    def test_focused_review_can_clear_a_false_alarm_about_unit_conversion(self):
+        provider = RoundProvider([
+            self.verdict(False, '成功率 0.5', 'success rate 50%'),
+            self.verdict(True), self.verdict(True)])
+        result = review_answer('解释结果', '成功率 0.5', provider,
+            execution_evidence=[{'outputExcerpt': 'success rate 50%', 'returncode': 0}])
+        self.assertTrue(result['allowed'])
+        self.assertEqual(provider.calls, 3)
+
+
 class PastContextTests(AgentBaseTestCase):
     def test_context_carries_choices_and_original_source_but_excludes_future(self):
         session = self.create_session()

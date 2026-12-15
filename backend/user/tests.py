@@ -803,3 +803,15 @@ class ClassExamVisibilityTests(TestCase):
             {"title": "越权考试", "classId": self.course_class.id}, format="json",
         )
         self.assertEqual(response.status_code, 400)
+
+
+class CreateAdminTests(TestCase):
+    def test_initial_admin_cannot_replace_existing_user(self):
+        from django.core.management import call_command, CommandError
+        from unittest.mock import patch
+
+        with patch("user.management.commands.create_admin.getpass", side_effect=["secret6", "secret6"]):
+            call_command("create_admin", "teacheradmin")
+            with self.assertRaises(CommandError):
+                call_command("create_admin", "teacheradmin")
+        self.assertEqual(User.objects.get(username="teacheradmin").role, User.ROLE_ADMIN)

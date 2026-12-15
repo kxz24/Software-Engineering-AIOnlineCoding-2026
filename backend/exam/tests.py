@@ -143,6 +143,16 @@ class ExamManageTestCase(ExamBaseTestCase):
         self.assertEqual(detail["notice"], "开考 15 分钟后禁止入场")
         self.assertEqual(detail["createdBy"], "teacher1")
 
+    def test_review_link_is_limited_to_exam_creator(self):
+        self.auth()
+        own = self.create_exam()
+        other = User.objects.create(username="second-teacher", role=User.ROLE_TEACHER)
+        foreign = Exam.objects.create(title="另一场考试", created_by=other)
+        rows = self.client.get("/api/v1/exams").json()["exams"]
+        by_id = {row["id"]: row["canReview"] for row in rows}
+        self.assertTrue(by_id[own["id"]])
+        self.assertFalse(by_id[foreign.pk])
+
     def test_create_validation(self):
         """缺名称 / 时间格式 / 结束早于开始均 400"""
         self.auth()

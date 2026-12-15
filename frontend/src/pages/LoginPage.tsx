@@ -26,6 +26,7 @@ export function LoginPage() {
     const [remember, setRemember] = useState(!!localStorage.getItem("rememberedUsername"));
     const [error, setError] = useState<string | null>(null);
     const [submitting, setSubmitting] = useState(false);
+    const usernameLabel = identity === "admin" ? "管理员账号" : "学号 / 工号";
 
     const handleSubmit = async (event: FormEvent) => {
         event.preventDefault();
@@ -33,7 +34,7 @@ export function LoginPage() {
             return;
         }
         if (!username.trim() || !password) {
-            setError("请输入学号 / 工号与密码。");
+            setError(`请输入${usernameLabel}与密码。`);
             return;
         }
         setSubmitting(true);
@@ -44,7 +45,7 @@ export function LoginPage() {
         setSubmitting(false);
 
         if (result === null) {
-            setError("无法连接后端服务，请确认已启动后端（默认 127.0.0.1:8000）。");
+            setError("暂时无法连接登录服务，请稍后重试。");
             return;
         }
 
@@ -93,16 +94,16 @@ export function LoginPage() {
                     </div>
 
                     <div className="field">
-                        <div className="label">学号 / 工号</div>
-                        <input className="input"
+                        <label className="label" htmlFor="login-username">{usernameLabel}</label>
+                        <input className="input" id="login-username"
                                value={username}
                                autoComplete="username"
-                               placeholder="2023012345"
+                               placeholder={identity === "admin" ? "请输入管理员账号" : "2023012345"}
                                onChange={e => setUsername(e.target.value)}/>
                     </div>
                     <div className="field">
-                        <div className="label">密码</div>
-                        <input className="input"
+                        <label className="label" htmlFor="login-password">密码</label>
+                        <input className="input" id="login-password"
                                type="password"
                                value={password}
                                autoComplete="current-password"

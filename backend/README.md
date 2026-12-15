@@ -28,10 +28,14 @@ AI 助教需要模型配置：`cp .env.example .env` 后填写 `DEEPSEEK_API_KEY
 
 接口前缀 `/api/v1`，开发时前端由 CRA 的 proxy 转发到本服务。
 
-**创建第一个管理员**：注册接口不开放 admin 角色，第一个管理员用 shell 建：
+**考生结算与回放** 由创建考试的教师在考试管理页进入。升级时先执行上述数据库迁移，随后重启后端与 agent-worker。
+回放会保存学生请求、代码改动和模型调用记录，部署时应限制数据库与备份的访问权限。
+生成概述和评价需要消费 `agent` 队列的 Celery worker，且 `DEEPSEEK_BASE_URL` 和 `DEEPSEEK_API_KEY` 对应的服务须支持所选模型。
+
+**创建第一个管理员**：在后端目录运行以下命令，按提示输入并确认初始密码。
 
 ```bash
-python manage.py shell -c "from user.models import User; from utils.jwt import encrypt_password; User.objects.create(username='admin1', password=encrypt_password('secret6'), nickname='admin', role='admin')"
+python manage.py create_admin admin1
 ```
 
 之后可在 `/manage/accounts`（管理员登录前端）创建教师、管理员账号，

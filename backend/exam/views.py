@@ -172,7 +172,7 @@ class ExamListView(APIView):
     def get(self, request, *args, **kwargs):
         exams = controllers.list_exams(status=request.query_params.get("status") or None)
         return Response(
-            {"exams": controllers.exam_summaries(exams)},
+            {"exams": controllers.exam_summaries(exams, reviewer=request.user)},
             status=status.HTTP_200_OK,
         )
 

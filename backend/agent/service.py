@@ -26,6 +26,7 @@ from .policy import (asks_for_check_targets_only, existing_code_explanation, ext
                      scoped_violation, sanitize_scoped_text, single_file_status_request,
                      trim_unrequested_list_tail, unverified_file_status_claim)
 from .providers import ProviderError, get_provider, provider_info
+from .invocation_recording import capture_chat
 from .turn_context import CONTEXT_RULES, context_message, known_fragments, operation_record, past_turn_context
 from .source_text import bounded_fragments, read_fragments
 from .answer_delivery import (evaluate_answer_candidate, reviewer_context,
@@ -439,6 +440,7 @@ def _review_open_scope(session, question, content, context, provider, reviewer,
     }, attack_evidence
 
 
+@capture_chat
 def generate_events(session, provider=None, reviewer=None, turn_action="answer", user_message=None):
     """
     生成一次 AI 回复的事件流（同步生成器）。

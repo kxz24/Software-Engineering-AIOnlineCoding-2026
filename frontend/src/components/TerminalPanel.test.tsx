@@ -51,6 +51,22 @@ describe("交互终端", () => {
         expect(mockDispose).toHaveBeenCalledTimes(1);
     });
 
+    it("关闭启动中的终端后先回收旧会话，再创建新会话", async () => {
+        let finishOpening: (result: object) => void = () => {};
+        const request = terminalRequest as jest.Mock;
+        request.mockImplementationOnce(() => new Promise(resolve => { finishOpening = resolve; }));
+        act(() => { render(); });
+        await act(async () => { container.querySelector<HTMLButtonElement>("button")!.click(); });
+
+        act(() => { container.querySelectorAll("button")[1].click(); });
+        await act(async () => { container.querySelector<HTMLButtonElement>("button")!.click(); });
+        expect(request.mock.calls).toHaveLength(1);
+
+        await act(async () => { finishOpening({ sessionId: "first-session", command: "python3 main.py" }); });
+        expect(request.mock.calls[1]).toEqual([expect.stringContaining("/first-session"), "DELETE"]);
+        expect(request.mock.calls[2]).toEqual(["/api/v1/my/exams/1/problems/1/terminal", "POST", "print(input())"]);
+    });
+
     it("显示启动错误并允许重新启动", async () => {
         (terminalRequest as jest.Mock).mockRejectedValueOnce(new Error("终端服务暂时不可用"));
         act(() => { render(); });

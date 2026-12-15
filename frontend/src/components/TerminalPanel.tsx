@@ -49,11 +49,16 @@ export function TerminalPanel({ examId, problem, code, prepareSource, finished }
             const source = prepareSource ? await prepareSource() : code;
             if (!source) throw new Error("请先编写代码或上传工程包");
             if (generation.current !== current) return;
-            const result = await terminalRequest(base, "POST", source);
+            // 等待切题前尚未返回的会话完成清理，避免抢占同一终端名额。
+            const opening = terminalRequest(base, "POST", source).then(async result => {
+                if (generation.current === current) return result;
+                await terminalRequest(base + "/" + result.sessionId, "DELETE");
+                return null;
+            });
+            pendingClose.current = opening.catch(() => {});
+            const result = await opening;
+            if (!result) return;
             const url = base + "/" + result.sessionId;
-            if (generation.current !== current) {
-                await terminalRequest(url, "DELETE"); return;
-            }
             setState("queued");
             let stopped = false, timer: number | undefined, cursor = "0-0";
             let input = Promise.resolve();

@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { Routes } from "../api/urls";
 import { Icon } from "./Icon";
 import { ApiError } from "../api/client";
 import {
@@ -104,7 +106,8 @@ function formatTime(iso: string | null): string {
     return isNaN(date.getTime()) ? "—" : date.toLocaleString();
 }
 
-export function AgentUsageCard({ examId, candidates = [] }: {
+export function AgentUsageCard({ examId, candidates = [], canReview }: {
+    canReview?: boolean;
     examId: number;
     /** 名单内的考生账号；用于把未使用 AI 的同学也列出来（0 token） */
     candidates?: string[];
@@ -320,6 +323,11 @@ export function AgentUsageCard({ examId, candidates = [] }: {
                                     <div className="muted" style={{ fontSize: 11.5, color: "#b91c1c" }}>
                                         {transcriptError}
                                     </div>
+                                )}
+                                {canReview && activeSessionId && (
+                                    <Link className="btn btn-secondary" to={Routes.examReviews(examId, activeSessionId)}>
+                                        查看考生结算
+                                    </Link>
                                 )}
                                 {transcript && transcript.messages.length === 0 && (
                                     <div className="muted" style={{ fontSize: 11.5 }}>暂无对话</div>

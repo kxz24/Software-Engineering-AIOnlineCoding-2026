@@ -27,6 +27,8 @@ from .levels import LEVEL_LABELS, can_edit_code, level_for_exam, tools_for_level
 from .models import AgentHarnessJob, AgentMessage, AgentSession, CodeChange, WorkspaceFile
 from .providers import provider_info
 from .tools import ensure_workspace
+from .invocation_recording import capture_request
+from .review_evidence import tool_arguments
 
 logger = logging.getLogger(__name__)
 
@@ -235,7 +237,7 @@ class AgentMessageListView(APIView):
         if session is None:
             return Response({"message": "会话不存在"}, status=status.HTTP_404_NOT_FOUND)
         after = request.query_params.get("afterSeq")
-        queryset = session.messages.all()
+        queryset = session.messages.filter(role__in=("user", "assistant", "tool"))
         try:
             after = int(after) if after not in (None, "") else 0
         except (TypeError, ValueError):
@@ -281,6 +283,7 @@ class AgentMessageCreateView(APIView):
         summary="发送消息",
     )
     @login_required
+    @capture_request
     def post(self, request, session_id, *args, **kwargs):
         session = _session_for_user(session_id, request.user)
         if session is None:
@@ -358,6 +361,7 @@ class AgentMessageCreateView(APIView):
                 ensure_workspace(session, path, body, expected_revision=revision)
 
         user_message = service.add_user_message(session, text, action=turn_action)
+        request._agent_user_message_id = user_message.pk
         if use_harness:
             job = AgentHarnessJob.objects.create(
                 session=session, user_message=user_message, action=turn_action,
@@ -454,6 +458,7 @@ class AgentWorkspaceView(APIView):
                         status=status.HTTP_200_OK)
 
     @login_required
+    @transaction.atomic
     def put(self, request, *args, **kwargs):
         content = request.data or {}
         exam = _load_exam(content.get("examId"))
@@ -472,6 +477,7 @@ class AgentWorkspaceView(APIView):
             exam=exam, student=request.user, problem=problem, path=path,
             defaults={"content": "", "revision": 1},
         )
+        file = WorkspaceFile.objects.select_for_update().get(pk=file.pk)
         expected = content.get("expectedRevision")
         if expected is not None:
             try:
@@ -484,9 +490,15 @@ class AgentWorkspaceView(APIView):
                     {"message": f"文件已被修改（当前版本 {file.revision}），请刷新后重试"},
                     status=status.HTTP_409_CONFLICT,
                 )
+        before_text, before_revision = file.content, file.revision
         file.content = str(content.get("content") or "")
         file.revision += 1
         file.save(update_fields=["content", "revision", "updated_at"])
+        if file.content != before_text:
+            from .models import UserWorkspaceEdit
+            UserWorkspaceEdit.objects.create(exam=exam, student=request.user, problem=problem,
+                path=path, before_text=before_text, after_text=file.content,
+                revision_before=before_revision, revision_after=file.revision)
         return Response(_file_payload(file), status=status.HTTP_200_OK)
 
 
@@ -594,13 +606,13 @@ class AgentSessionTranscriptView(APIView):
             {
                 "callId": item.call_id,
                 "name": item.name,
-                "arguments": item.arguments,
+                "arguments": tool_arguments(item.arguments),
                 "ok": item.ok,
                 "resultExcerpt": item.result_excerpt,
                 "durationMs": item.duration_ms,
                 "created": _iso(item.created),
             }
-            for item in session.tool_calls.all()[:500]
+            for item in session.tool_calls.filter(name__in=tools_for_level(AgentSession.LEVEL_EDIT))[:500]
         ]
         return Response({
             "session": {
@@ -623,7 +635,13 @@ class AgentSessionTranscriptView(APIView):
                 "lastActiveAt": _iso(session.last_active_at),
                 "endedAt": _iso(session.ended_at),
             },
-            "messages": [_message_payload(item) for item in session.messages.all()],
+            "messages": [
+                {"seq": item.seq, "role": item.role, "content": item.content,
+                 "inputTokens": item.input_tokens, "outputTokens": item.output_tokens,
+                 "created": _iso(item.created)}
+                for item in session.messages.filter(role__in=("user", "assistant"))
+                if not item.tool_calls
+            ],
             "toolCalls": tool_calls,
             "changes": [_change_payload(item) for item in session.code_changes.all()],
         }, status=status.HTTP_200_OK)

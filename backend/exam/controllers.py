@@ -214,7 +214,7 @@ def _exam_counts(query):
                 .values_list("exam_id", "total"))
 
 
-def exam_summaries(query, student=None):
+def exam_summaries(query, student=None, reviewer=None):
     exams = list(query.select_related("course_class"))
     if not exams:
         return []
@@ -256,6 +256,8 @@ def exam_summaries(query, student=None):
             count = candidates[pk]
         problem_count = problem_counts.get(pk, 0) if student is None else len(items[pk])
         row = _summary_fields(exam, now, count, is_open, problem_count, totals.get(pk, 0))
+        if reviewer is not None:
+            row["canReview"] = reviewer.role == User.ROLE_TEACHER and exam.created_by_id == reviewer.pk
         if student is not None:
             row["mySubmissions"] = attempts.get(pk, 0)
             row["myBestScore"] = sum(best.get((pk, pid), 0) for pid, _ in items[pk])

@@ -28,6 +28,7 @@ import { CommentReportsPage } from "./pages/teacher/CommentReportsPage";
 import { ClassManagePage } from "./pages/teacher/ClassManagePage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { ToastHost } from "./components/Toast";
+import { ExamReviewPage } from "./pages/teacher/ExamReviewPage";
 
 /**
  * 登录 + 角色校验：未登录跳登录页，角色不在允许列表内则回到该角色首页
@@ -166,6 +167,8 @@ export function App() {
             <Route exact path={Routes.accounts}
                    render={() => <RequireRole roles={["admin"]}><AccountsPage/></RequireRole>}/>
 
+            <Route exact path="/manage/:examId/reviews/:sessionId?"
+                   render={() => <RequireRole roles={["teacher"]}><ExamReviewPage/></RequireRole>}/>
             <Route component={NotFoundPage as React.ComponentType<RouteProps>}/>
         </Switch>
         </>
