@@ -1,5 +1,6 @@
 """考试业务的底层操作：创建 / 组卷 / 名单 / 发布 / 提交。"""
 
+import hashlib
 import logging
 from uuid import uuid4
 
@@ -97,6 +98,15 @@ def finish_exam(student, exam):
         return "考试已结束", 400, False
     completion, created = ExamCompletion.objects.get_or_create(exam=exam, student=student)
     if created:
+        from agent.models import AgentHarnessJob
+        AgentHarnessJob.objects.filter(
+            session__exam=exam,
+            session__student=student,
+            status__in=(AgentHarnessJob.STATUS_QUEUED, AgentHarnessJob.STATUS_RUNNING),
+        ).update(
+            status=AgentHarnessJob.STATUS_CANCELLED,
+            result="考试已结束，任务已停止。",
+        )
         record_audit(student, "exam.finish", f"{exam.id} {exam.title}")
     return completion, 200, True
 
@@ -591,7 +601,7 @@ def save_exam_draft(student, exam, problem_id, code, language, version):
     if error:
         return error, 400, False
     code = str(code or "")
-    if len(code) > 200_000:
+    if len(code.encode("utf-8")) > 200_000:
         return "代码过长（上限 200 KB）", 400, False
     try:
         version = int(version)
@@ -622,10 +632,13 @@ def save_exam_draft(student, exam, problem_id, code, language, version):
 
 
 def submission_count(exam, problem_id, student):
-    """某学生某题已用的提交次数"""
-    return Submission.objects.filter(
-        exam=exam, problem_id=problem_id, student=student
-    ).count()
+    """有效提交次数；判题系统异常不计入，避免服务器故障消耗学生机会。"""
+    return (
+        Submission.objects.filter(exam=exam, problem_id=problem_id, student=student)
+        .exclude(status=Submission.STATUS_FAILED)
+        .exclude(verdict=Submission.VERDICT_SYSTEM_ERROR)
+        .count()
+    )
 
 
 def create_submission(student, exam, problem_id, code, language, archive=None, request_id=None):
@@ -641,6 +654,16 @@ def create_submission(student, exam, problem_id, code, language, archive=None, r
         return "requestId 过长", 400, False
     if not request_id:
         request_id = uuid4().hex
+    digest = hashlib.sha256()
+    if archive is not None:
+        digest.update(b"archive\0")
+        digest.update(bytes(archive))
+    else:
+        digest.update(b"code\0")
+        digest.update(code.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(str(language or "").encode("utf-8"))
+    request_hash = digest.hexdigest()
     with transaction.atomic():
         # 锁住考试行，避免并发提交同时通过「次数上限」检查
         locked_exam = Exam.objects.select_for_update().get(pk=exam.pk)
@@ -652,6 +675,8 @@ def create_submission(student, exam, problem_id, code, language, archive=None, r
             request_id=request_id,
         ).first()
         if existing is not None:
+            if existing.request_hash and existing.request_hash != request_hash:
+                return "同一请求编号对应的提交内容不一致，请重新确认提交", 409, False
             return existing, 200, True
         if ExamCompletion.objects.filter(exam=locked_exam, student=student).exists():
             return "考试已结束，不能再提交", 400, False
@@ -693,7 +718,7 @@ def create_submission(student, exam, problem_id, code, language, archive=None, r
         submission = Submission.objects.create(
             exam=locked_exam, problem=item.problem, student=student,
             code=code, language=language or item.problem.language,
-            request_id=request_id,
+            request_id=request_id, request_hash=request_hash,
         )
         if archive is not None:
             ProjectSubmission.objects.create(

@@ -621,6 +621,32 @@ class SessionAndMessageTests(AgentBaseTestCase):
         self.assertEqual(first["sessionId"], second["sessionId"])
         self.assertEqual(AgentSession.objects.count(), 1)
 
+    def test_finished_exam_blocks_ai_services(self):
+        from exam.models import ExamCompletion
+        ExamCompletion.objects.create(exam=self.exam, student=self.student)
+        self.auth()
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/agent/sessions",
+                {"examId": self.exam.id, "problemId": self.problem.id}, format="json",
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.get(
+                "/api/v1/agent/capabilities",
+                {"examId": self.exam.id, "problemId": self.problem.id},
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.get(
+                "/api/v1/agent/workspace",
+                {"examId": self.exam.id, "problemId": self.problem.id},
+            ).status_code,
+            403,
+        )
+
     def test_closed_exam_cannot_create_session(self):
         exam = self.create_exam(Exam.AI_CLOSED)
         self.auth()

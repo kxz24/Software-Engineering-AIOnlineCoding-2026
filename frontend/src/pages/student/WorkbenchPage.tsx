@@ -133,6 +133,14 @@ interface DraftPayload {
     savedAt?: number;
 }
 
+interface DraftConflict {
+    problemId: number;
+    localCode: string;
+    serverCode: string;
+    serverLanguage: string;
+    serverVersion: number;
+}
+
 /** 读取并校验本地草稿，损坏或旧版本时当作没有 */
 function loadDraft(key: string): DraftPayload | null {
     try {
@@ -346,9 +354,11 @@ function ExamWorkspace() {
     const [editorEpoch, setEditorEpoch] = useState(0);
     const [savedClock, setSavedClock] = useState<string | null>(null);
     const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
-    const [serverDraftState, setServerDraftState] = useState<"idle" | "syncing" | "saved" | "offline" | "error">("idle");
+    const [serverDraftState, setServerDraftState] = useState<"idle" | "syncing" | "saved" | "offline" | "error" | "conflict">("idle");
     const [serverDraftReady, setServerDraftReady] = useState(false);
+    const [draftConflict, setDraftConflict] = useState<DraftConflict | null>(null);
     const serverDraftVersions = useRef<Record<number, number>>({});
+    const editSeqRef = useRef(0);
     const [finishOpen, setFinishOpen] = useState(false);
     const [finishing, setFinishing] = useState(false);
 
@@ -398,7 +408,9 @@ function ExamWorkspace() {
         }
         let cancelled = false;
         setServerDraftReady(false);
+        setDraftConflict(null);
         serverDraftVersions.current = {};
+        const editSeqAtStart = editSeqRef.current;
         fetchExamDrafts(detail.id)
             .then(result => {
                 if (cancelled) {
@@ -411,12 +423,16 @@ function ExamWorkspace() {
                 const localSavedAt = savedDraft?.savedAt || 0;
                 const mergedContents: Record<string, string> = {};
                 const mergedLanguages: Record<string, string> = {};
+                const editedDuringFetch = editSeqRef.current !== editSeqAtStart;
                 result.drafts.forEach(draft => {
                     const item = detail.problems.find(p => p.problemId === draft.problemId);
                     if (!item || item.type !== "algorithm") {
                         return;
                     }
                     serverDraftVersions.current[item.problemId] = draft.version;
+                    if (editedDuringFetch) {
+                        return;
+                    }
                     const path = filesForProblem(item)[0].path;
                     const serverTime = Date.parse(draft.updated) || 0;
                     if (localSavedAt > 0 && localSavedAt > serverTime) {
@@ -550,33 +566,39 @@ function ExamWorkspace() {
             setServerDraftState("offline");
             return;
         }
+        if (draftConflict) {
+            return;
+        }
         const path = filesForProblem(problem)[0].path;
         const code = contents[path];
         if (code == null) {
             return;
         }
         const problemId = problem.problemId;
+        const version = serverDraftVersions.current[problemId] || 0;
+        if (version === 0 && code === starterFiles[path]) {
+            return;
+        }
         const language = currentLanguage;
         const examId = detail.id;
         const timer = window.setTimeout(() => {
             setServerDraftState("syncing");
-            const save = (version: number) => saveExamDraft(examId, problemId, {
-                code, language, version,
-            });
-            save(serverDraftVersions.current[problemId] || 0)
-                .catch((error: ApiError) => {
-                    if (error.status === 409 && error.data && error.data.draft) {
-                        serverDraftVersions.current[problemId] = error.data.draft.version;
-                        return save(error.data.draft.version);
-                    }
-                    throw error;
-                })
+            saveExamDraft(examId, problemId, { code, language, version })
                 .then(result => {
                     serverDraftVersions.current[problemId] = result.draft.version;
                     setServerDraftState("saved");
                 })
                 .catch((error: ApiError) => {
-                    if (error.status === 0 || error.status >= 500) {
+                    if (error.status === 409 && error.data && error.data.draft) {
+                        setDraftConflict({
+                            problemId,
+                            localCode: code,
+                            serverCode: error.data.draft.code,
+                            serverLanguage: error.data.draft.language,
+                            serverVersion: error.data.draft.version,
+                        });
+                        setServerDraftState("conflict");
+                    } else if (error.status === 0 || error.status >= 500) {
                         setServerDraftState("offline");
                     } else {
                         setServerDraftState("error");
@@ -586,7 +608,7 @@ function ExamWorkspace() {
         return () => window.clearTimeout(timer);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [contents, languages, problem?.problemId, detail?.id, detail?.status,
-        detail?.studentFinished, online, serverDraftReady, currentLanguage, finished]);
+        detail?.studentFinished, online, serverDraftReady, currentLanguage, finished, draftConflict]);
     const terminalCode = useMemo(() => problem && problem.publicFiles ? {
         files: Object.fromEntries(Object.keys(problem.publicFiles).map(name => [
             name,
@@ -596,6 +618,7 @@ function ExamWorkspace() {
 
     /** 编辑代码：写入内容、打上未保存标记 */
     const handleCodeChange = (path: string, value: string) => {
+        editSeqRef.current += 1;
         setContents(current => (current[path] === value ? current : { ...current, [path]: value }));
         setModified(current => ({ ...current, [path]: true }));
         setEdited(true);
@@ -914,6 +937,23 @@ function ExamWorkspace() {
             .finally(() => setFinishing(false));
     };
 
+    const resolveDraftConflict = (useServer: boolean) => {
+        if (!draftConflict) {
+            return;
+        }
+        const item = problems.find(p => p.problemId === draftConflict.problemId);
+        serverDraftVersions.current[draftConflict.problemId] = draftConflict.serverVersion;
+        if (item) {
+            const path = filesForProblem(item)[0].path;
+            if (useServer) {
+                setContents(current => ({ ...current, [path]: draftConflict.serverCode }));
+                setLanguages(current => ({ ...current, [path]: draftConflict.serverLanguage }));
+            }
+        }
+        setDraftConflict(null);
+        setServerDraftState(useServer ? "saved" : "syncing");
+    };
+
     /** 提交答卷：入队异步判题，结果在结果页轮询 */
     const handleSubmit = async () => {
         if (!detail || !problem) {
@@ -921,6 +961,10 @@ function ExamWorkspace() {
         }
         if (remaining <= 0) {
             toast(`本题提交次数已用完（上限 ${detail.submitLimit} 次）`, "warning");
+            return;
+        }
+        if (!projectProblem && new Blob([currentCode]).size > 200_000) {
+            toast("代码过长（上限 200 KB）", "warning");
             return;
         }
         const projectFiles = problem.publicFiles ? Object.fromEntries(
@@ -1099,11 +1143,12 @@ function ExamWorkspace() {
                         {!projectProblem && (saveFailed || edited || savedClock || serverDraftState !== "idle") && <div className="save-status">
                             <span className="dot" style={edited || serverDraftState === "syncing" ? { background: "#f59e0b" } : undefined}/>
                             {!online || serverDraftState === "offline" ? "离线" :
-                                serverDraftState === "syncing" ? "同步中" :
-                                    serverDraftState === "error" ? "同步失败" :
-                                        saveFailed ? "本地保存失败" :
-                                            edited ? "有未保存修改" :
-                                                savedClock ? `已保存 ${savedClock}` : "已保存"}
+                                serverDraftState === "conflict" ? "草稿冲突" :
+                                    serverDraftState === "syncing" ? "同步中" :
+                                        serverDraftState === "error" ? "同步失败" :
+                                            saveFailed ? "本地保存失败" :
+                                                edited ? "有未保存修改" :
+                                                    savedClock ? `已保存 ${savedClock}` : "已保存"}
                         </div>}
                         <button className="btn-submit" type="button"
                                 onClick={handleSubmit}
@@ -1560,6 +1605,49 @@ function ExamWorkspace() {
                 />
 
             </div>
+
+            {draftConflict && (
+                <div className="modal-backdrop">
+                    <div className="modal-card wide">
+                        <div className="modal-head">
+                            <div>
+                                <div className="card-title">草稿冲突</div>
+                                <div className="card-sub">服务器上的草稿已被其他设备更新，请选择保留的版本。</div>
+                            </div>
+                        </div>
+                        <div className="modal-body">
+                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                                <div>
+                                    <div className="label">本机版本</div>
+                                    <pre style={{
+                                        margin: "6px 0 0", maxHeight: 300, overflow: "auto",
+                                        padding: 10, background: "#f8fafc", border: "1px solid #e2e8f0",
+                                        borderRadius: 6, fontSize: 10.5, lineHeight: 1.5,
+                                    }}>{draftConflict.localCode || "（空）"}</pre>
+                                </div>
+                                <div>
+                                    <div className="label">服务器版本</div>
+                                    <pre style={{
+                                        margin: "6px 0 0", maxHeight: 300, overflow: "auto",
+                                        padding: 10, background: "#f8fafc", border: "1px solid #e2e8f0",
+                                        borderRadius: 6, fontSize: 10.5, lineHeight: 1.5,
+                                    }}>{draftConflict.serverCode || "（空）"}</pre>
+                                </div>
+                            </div>
+                        </div>
+                        <div className="modal-foot">
+                            <button type="button" className="btn btn-secondary btn-sm"
+                                    onClick={() => resolveDraftConflict(false)}>
+                                保留本机代码
+                            </button>
+                            <button type="button" className="btn btn-primary btn-sm"
+                                    onClick={() => resolveDraftConflict(true)}>
+                                使用服务器草稿
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {finishOpen && (
                 <div className="modal-backdrop" onClick={() => !finishing && setFinishOpen(false)}>

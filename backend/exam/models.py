@@ -180,6 +180,9 @@ class Submission(models.Model):
         max_length=64, null=True, blank=True, default=None,
         verbose_name="提交请求编号",
     )
+    request_hash = models.CharField(
+        max_length=64, blank=True, default="", verbose_name="提交内容摘要"
+    )
     status = models.CharField(max_length=16, choices=STATUS_CHOICES, default=STATUS_PENDING)
 
     # 判题结果（判题任务回填）

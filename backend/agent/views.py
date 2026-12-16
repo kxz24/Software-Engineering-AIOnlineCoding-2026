@@ -68,6 +68,9 @@ def _window_error(exam):
 def _student_exam_error(user, exam, problem_id=None, require_window=True):
     if not is_candidate(exam, user):
         return "不在本场考试的名单中"
+    from exam.controllers import is_finished
+    if is_finished(exam, user):
+        return "考试已结束"
     if problem_id is not None and _load_problem_in_exam(exam, problem_id) is None:
         return "本场考试没有这道题"
     if require_window:
@@ -525,6 +528,9 @@ class AgentChangeRevertView(APIView):
         change = CodeChange.objects.select_related("session").filter(id=change_id).first()
         if change is None or change.student_id != request.user.id:
             return Response({"message": "修改记录不存在"}, status=status.HTTP_404_NOT_FOUND)
+        from exam.controllers import is_finished
+        if is_finished(change.exam, request.user):
+            return Response({"message": "考试已结束"}, status=status.HTTP_403_FORBIDDEN)
         error = _window_error(change.exam)
         if error:
             return Response({"message": error}, status=status.HTTP_403_FORBIDDEN)

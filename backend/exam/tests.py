@@ -700,6 +700,11 @@ class ExamReliabilityTestCase(ExamBaseTestCase):
             1,
         )
         self.assertEqual(second.json()["used"], 1)
+        conflict = self.client.post(
+            url, {"code": "print(2)", "requestId": "req-same-001"}, format="json"
+        )
+        self.assertEqual(conflict.status_code, 409)
+        self.assertIn("内容不一致", conflict.json()["message"])
         # 主动重复提交相同代码但使用新请求编号，仍会占用新的提交次数。
         third = self.client.post(
             url, {"code": "print(1)", "requestId": "req-new-002"}, format="json"
@@ -746,6 +751,20 @@ class ExamDraftFinishTests(ExamBaseTestCase):
         self.assertEqual(updated.status_code, 200)
         self.assertEqual(updated.json()["draft"]["version"], 2)
 
+    def test_draft_and_submission_share_byte_limit(self):
+        big = "中" * 70000
+        draft = self.client.put(
+            self.draft_url,
+            {"code": big, "language": "python", "version": 0},
+            format="json",
+        )
+        self.assertEqual(draft.status_code, 400)
+        submission = self.client.post(
+            f"/api/v1/my/exams/{self.exam['id']}/problems/{self.problem1.id}/submissions",
+            {"code": big}, format="json",
+        )
+        self.assertEqual(submission.status_code, 400)
+
     def test_finish_exam_is_final_and_blocks_submission(self):
         submitted = self.client.post(
             f"/api/v1/my/exams/{self.exam['id']}/problems/{self.problem1.id}/submissions",
@@ -774,6 +793,27 @@ class ExamDraftFinishTests(ExamBaseTestCase):
             self.client.put(self.draft_url, {"code": "x", "version": 0}, format="json").status_code,
             403,
         )
+
+    def test_system_error_submission_does_not_consume_attempt(self):
+        from .models import Submission
+        self.auth()
+        exam = self.create_exam(title="故障补偿", submitLimit=1)
+        self.assemble(exam["id"])
+        self.auth(self.student_token)
+        url = f"/api/v1/my/exams/{exam['id']}/problems/{self.problem1.id}/submissions"
+        first = self.client.post(
+            url, {"code": "print(1)", "requestId": "failed-001"}, format="json"
+        )
+        self.assertEqual(first.status_code, 201)
+        Submission.objects.filter(pk=first.json()["submission"]["id"]).update(
+            status=Submission.STATUS_FAILED, verdict=Submission.VERDICT_SYSTEM_ERROR
+        )
+        retry = self.client.post(
+            url, {"code": "print(2)", "requestId": "retry-002"}, format="json"
+        )
+        self.assertEqual(retry.status_code, 201)
+        self.assertEqual(retry.json()["used"], 1)
+        self.assertEqual(retry.json()["remaining"], 0)
 
     def test_scoring_mode_last_uses_latest_valid_submission(self):
         from .models import Submission
