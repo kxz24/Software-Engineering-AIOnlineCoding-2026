@@ -137,6 +137,8 @@ def _practice_classes(content, user):
     if user.role != User.ROLE_ADMIN:
         if any(item.owner_id != user.id for item in classes):
             return None, "只能选择自己创建的课程"
+    if any(item.status != item.STATUS_APPROVED for item in classes):
+        return None, "课程尚未通过管理员审批"
     return classes, None
 
 

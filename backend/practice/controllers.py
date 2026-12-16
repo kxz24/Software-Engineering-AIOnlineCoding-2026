@@ -29,7 +29,9 @@ def practice_problems(student=None, keyword=None, difficulty=None, language=None
     )
     if student is not None and student.role == User.ROLE_STUDENT:
         class_ids = list(
-            CourseClass.objects.filter(members=student).values_list("id", flat=True)
+            CourseClass.objects.filter(
+                members=student, status=CourseClass.STATUS_APPROVED
+            ).values_list("id", flat=True)
         )
         query = query.filter(
             Q(practice_classes__isnull=True)
@@ -83,6 +85,7 @@ def problem_summary(problem):
             else problem.comments.count()
         ),
         "classNames": [item.name for item in problem.practice_classes.all()],
+        "classIds": [item.id for item in problem.practice_classes.all()],
         "updated": problem.updated.isoformat() if problem.updated else None,
     }
 

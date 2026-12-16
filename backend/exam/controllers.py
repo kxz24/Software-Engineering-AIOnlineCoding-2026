@@ -63,6 +63,8 @@ def is_candidate(exam, user):
     if user.role != User.ROLE_STUDENT:
         return False
     if exam.course_class_id is not None:
+        if exam.course_class.status != exam.course_class.STATUS_APPROVED:
+            return False
         return exam.course_class.members.filter(id=user.id).exists()
     if open_to_all(exam):
         return True
@@ -158,6 +160,8 @@ def publish_exam(user, exam):
         if bundle is not None and bundle.preparation_status != "ready":
             return f"工程题「{item.problem.title}」的环境尚未自检通过", False
     if exam.course_class_id is not None:
+        if exam.course_class.status != exam.course_class.STATUS_APPROVED:
+            return "课程尚未通过管理员审批，不能发布", False
         if not exam.course_class.memberships.exists():
             return "课程暂无学生，不能发布", False
     elif not open_to_all(exam) and not exam.exam_candidates.exists():

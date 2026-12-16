@@ -1,6 +1,8 @@
+import io
 import json
+from urllib.parse import quote
 
-from django.http import HttpResponse
+from django.http import FileResponse, HttpResponse
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import status
 from rest_framework.decorators import api_view
@@ -16,13 +18,19 @@ from .controllers import (
     change_password,
     class_payload,
     create_class,
+    create_course_material,
     create_user,
+    course_stats,
     delete_class,
+    delete_course_material,
     get_class,
     join_class,
     list_classes,
+    list_course_materials,
+    material_payload,
     regenerate_invite_code,
     remove_class_member,
+    review_class,
     search_students,
     student_classes,
     update_class,
@@ -896,6 +904,7 @@ class ClassListView(APIView):
             for item in student_classes(request.user):
                 payload = class_payload(item)
                 payload.pop("inviteCode", None)
+                payload["stats"] = course_stats(item, request.user)
                 classes.append(payload)
         else:
             detailed = request.query_params.get("summary") != "1"
@@ -923,6 +932,8 @@ class ClassDetailView(APIView):
         if course_class is None:
             return Response({"message": "课程不存在"}, status=status.HTTP_404_NOT_FOUND)
         if request.user.role == User.ROLE_STUDENT:
+            if course_class.status != course_class.STATUS_APPROVED:
+                return Response({"message": "课程尚未通过审批"}, status=status.HTTP_403_FORBIDDEN)
             if not course_class.members.filter(id=request.user.id).exists():
                 return Response({"message": "未加入该课程"}, status=status.HTTP_403_FORBIDDEN)
             payload = class_payload(course_class)
@@ -1007,6 +1018,22 @@ class ClassInviteCodeView(APIView):
         return Response(class_payload(course_class, detailed=True), status=status.HTTP_200_OK)
 
 
+class ClassApprovalView(APIView):
+    """管理员审批教师创建的课程。"""
+
+    @role_required(User.ROLE_ADMIN)
+    def patch(self, request, class_id, *args, **kwargs):
+        course_class = get_class(class_id)
+        if course_class is None:
+            return Response({"message": "课程不存在"}, status=status.HTTP_404_NOT_FOUND)
+        course_class, ok = review_class(
+            request.user, course_class, (request.data or {}).get("action")
+        )
+        if not ok:
+            return Response({"message": course_class}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(class_payload(course_class, detailed=True), status=status.HTTP_200_OK)
+
+
 class ClassJoinView(APIView):
     @role_required(User.ROLE_STUDENT)
     def post(self, request, *args, **kwargs):
@@ -1020,6 +1047,94 @@ class ClassJoinView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+class CourseMaterialListView(APIView):
+    """课程资料列表与教师新增。"""
+
+    @login_required
+    def get(self, request, class_id, *args, **kwargs):
+        course_class = get_class(class_id)
+        if course_class is None:
+            return Response({"message": "课程不存在"}, status=status.HTTP_404_NOT_FOUND)
+        if request.user.role == User.ROLE_STUDENT:
+            if course_class.status != course_class.STATUS_APPROVED \
+                    or not course_class.members.filter(id=request.user.id).exists():
+                return Response({"message": "未加入该课程"}, status=status.HTTP_403_FORBIDDEN)
+        elif not can_manage_class(request.user, course_class):
+            return Response({"message": "无权查看该课程"}, status=status.HTTP_403_FORBIDDEN)
+        items = [material_payload(item) for item in list_course_materials(course_class)]
+        course_payload = class_payload(course_class)
+        if request.user.role == User.ROLE_STUDENT:
+            course_payload.pop("inviteCode", None)
+        return Response(
+            {
+                "course": course_payload,
+                "materials": items,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    @role_required(User.ROLE_ADMIN, User.ROLE_TEACHER)
+    def post(self, request, class_id, *args, **kwargs):
+        course_class = get_class(class_id)
+        if course_class is None:
+            return Response({"message": "课程不存在"}, status=status.HTTP_404_NOT_FOUND)
+        if not can_manage_class(request.user, course_class):
+            return Response({"message": "无权管理该课程"}, status=status.HTTP_403_FORBIDDEN)
+        content = request.data or {}
+        material, ok = create_course_material(
+            request.user, course_class,
+            content.get("title"), content.get("url"), content.get("description"),
+            request.FILES.get("file"),
+        )
+        if not ok:
+            return Response({"message": material}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(material_payload(material), status=status.HTTP_201_CREATED)
+
+
+class CourseMaterialDownloadView(APIView):
+    """下载课程资料文件；学生只能下载已加入课程的资料。"""
+
+    @login_required
+    def get(self, request, class_id, material_id, *args, **kwargs):
+        course_class = get_class(class_id)
+        if course_class is None:
+            return Response({"message": "课程不存在"}, status=status.HTTP_404_NOT_FOUND)
+        if request.user.role == User.ROLE_STUDENT:
+            if course_class.status != course_class.STATUS_APPROVED \
+                    or not course_class.members.filter(id=request.user.id).exists():
+                return Response({"message": "未加入该课程"}, status=status.HTTP_403_FORBIDDEN)
+        elif not can_manage_class(request.user, course_class):
+            return Response({"message": "无权查看该课程"}, status=status.HTTP_403_FORBIDDEN)
+        material = course_class.materials.filter(id=material_id).first()
+        if material is None or material.file is None or not material.file_name:
+            return Response({"message": "资料文件不存在"}, status=status.HTTP_404_NOT_FOUND)
+        response = FileResponse(
+            io.BytesIO(bytes(material.file)),
+            as_attachment=True,
+            filename=material.file_name,
+            content_type=material.file_type or "application/octet-stream",
+        )
+        response["Content-Disposition"] = (
+            f"attachment; filename*=UTF-8''{quote(material.file_name)}"
+        )
+        return response
+
+
+class CourseMaterialDetailView(APIView):
+    @role_required(User.ROLE_ADMIN, User.ROLE_TEACHER)
+    def delete(self, request, class_id, material_id, *args, **kwargs):
+        course_class = get_class(class_id)
+        if course_class is None:
+            return Response({"message": "课程不存在"}, status=status.HTTP_404_NOT_FOUND)
+        if not can_manage_class(request.user, course_class):
+            return Response({"message": "无权管理该课程"}, status=status.HTTP_403_FORBIDDEN)
+        material = course_class.materials.filter(id=material_id).first()
+        if material is None:
+            return Response({"message": "资料不存在"}, status=status.HTTP_404_NOT_FOUND)
+        delete_course_material(request.user, material)
+        return Response({"message": "已删除"}, status=status.HTTP_200_OK)
 
 
 class ClassStudentSearchView(APIView):

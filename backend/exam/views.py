@@ -104,6 +104,8 @@ def _validate_fields(content, partial=False, user=None):
             if user is not None and user.role != User.ROLE_ADMIN \
                     and course_class.owner_id != user.id:
                 return None, "只能选择自己创建的课程"
+            if course_class.status != course_class.STATUS_APPROVED:
+                return None, "课程尚未通过管理员审批"
             fields["course_class"] = course_class
 
     if fields.get("start_time") and fields.get("end_time") \

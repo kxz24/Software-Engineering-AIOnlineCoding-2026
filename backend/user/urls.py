@@ -45,4 +45,12 @@ urlpatterns = [
          views.ClassMembersView.as_view(), name="class_member"),
     path("api/v1/classes/<int:class_id>/invite-code", views.ClassInviteCodeView.as_view(),
          name="class_invite_code"),
+    path("api/v1/classes/<int:class_id>/approval", views.ClassApprovalView.as_view(),
+         name="class_approval"),
+    path("api/v1/classes/<int:class_id>/materials", views.CourseMaterialListView.as_view(),
+         name="class_materials"),
+    path("api/v1/classes/<int:class_id>/materials/<int:material_id>",
+         views.CourseMaterialDetailView.as_view(), name="class_material_detail"),
+    path("api/v1/classes/<int:class_id>/materials/<int:material_id>/download",
+         views.CourseMaterialDownloadView.as_view(), name="class_material_download"),
 ]

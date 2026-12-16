@@ -1,4 +1,5 @@
 from django.core import mail
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from datetime import timedelta
@@ -7,7 +8,7 @@ from rest_framework.test import APIClient
 
 from utils.jwt import encrypt_password, verify_jwt
 
-from .models import AuditLog, ClassMember, CourseClass, Notification, User
+from .models import AuditLog, ClassMember, CourseClass, CourseMaterial, Notification, User
 
 # Create your tests here.
 # 测试代码见test文件夹，因为测试跨APP，所以放在根目录下
@@ -588,8 +589,13 @@ class ClassAPITests(TestCase):
             username="2023019999", password=encrypt_password("secret6"),
             nickname="王同学", role=User.ROLE_STUDENT,
         )
+        self.admin = User.objects.create(
+            username="admin-class", password=encrypt_password("secret6"),
+            nickname="管理员", role=User.ROLE_ADMIN,
+        )
         self.teacher_token = self.login("teacher-class")
         self.student_token = self.login("2023012345")
+        self.admin_token = self.login("admin-class")
 
     def login(self, username):
         return self.client.patch(
@@ -599,6 +605,14 @@ class ClassAPITests(TestCase):
 
     def auth(self, token=None):
         self.client.credentials(HTTP_AUTHORIZATION=token or self.teacher_token)
+
+    def approve(self, class_id):
+        self.auth(self.admin_token)
+        response = self.client.patch(
+            f"/api/v1/classes/{class_id}/approval", {"action": "approve"}, format="json"
+        )
+        self.assertEqual(response.status_code, 200)
+        return response.json()
 
     def test_class_lists_have_bounded_queries_and_correct_counts(self):
         from .controllers import class_payload, list_classes, student_classes
@@ -627,7 +641,14 @@ class ClassAPITests(TestCase):
         self.assertEqual(created.status_code, 201)
         course_class = created.json()
         self.assertEqual(len(course_class["inviteCode"]), 8)
+        self.assertEqual(course_class["status"], "pending")
 
+        self.auth(self.student_token)
+        pending_join = self.client.post(
+            "/api/v1/classes/join", {"code": course_class["inviteCode"]}, format="json"
+        )
+        self.assertEqual(pending_join.status_code, 400)
+        self.approve(course_class["id"])
         self.auth(self.student_token)
         joined = self.client.post(
             "/api/v1/classes/join", {"code": course_class["inviteCode"]}, format="json"
@@ -651,6 +672,13 @@ class ClassAPITests(TestCase):
         course_class = self.client.post(
             "/api/v1/classes", {"name": "软件工程 2 班"}, format="json"
         ).json()
+        pending_add = self.client.post(
+            f"/api/v1/classes/{course_class['id']}/members",
+            {"usernames": ["2023012345"]}, format="json",
+        )
+        self.assertEqual(pending_add.status_code, 400)
+        self.approve(course_class["id"])
+        self.auth()
         result = self.client.post(
             f"/api/v1/classes/{course_class['id']}/members",
             {"usernames": ["2023012345"]}, format="json",
@@ -697,11 +725,25 @@ class ClassAPITests(TestCase):
         course_class = self.client.post(
             "/api/v1/classes", {"name": "软件工程 4 班"}, format="json"
         ).json()
+        self.approve(course_class["id"])
         self.auth(self.student_token)
         self.assertEqual(self.client.get("/api/v1/classes").json()["classes"], [])
         self.client.post("/api/v1/classes/join", {"code": course_class["inviteCode"]}, format="json")
         classes = self.client.get("/api/v1/classes").json()["classes"]
         self.assertEqual([item["id"] for item in classes], [course_class["id"]])
+
+    def test_only_admin_can_approve_course(self):
+        self.auth()
+        course_class = self.client.post(
+            "/api/v1/classes", {"name": "待审批课程"}, format="json"
+        ).json()
+        denied = self.client.patch(
+            f"/api/v1/classes/{course_class['id']}/approval",
+            {"action": "approve"}, format="json",
+        )
+        self.assertEqual(denied.status_code, 403)
+        rejected = self.approve(course_class["id"])
+        self.assertEqual(rejected["status"], "approved")
 
     def test_invalid_code_and_other_teacher_class_permission(self):
         self.auth()
@@ -789,6 +831,17 @@ class ClassExamVisibilityTests(TestCase):
         self.assertEqual(created.json()["classId"], self.course_class.id)
         self.assertEqual(created.json()["className"], "软件工程（2026 秋）")
 
+    def test_pending_course_cannot_be_used_for_exam(self):
+        self.course_class.status = CourseClass.STATUS_PENDING
+        self.course_class.save(update_fields=["status"])
+        self.client.credentials(HTTP_AUTHORIZATION=self.teacher_token)
+        response = self.client.post(
+            "/api/v1/exams",
+            {"title": "待审批课程考试", "classId": self.course_class.id}, format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("审批", response.json()["message"])
+
     def test_teacher_cannot_use_other_teacher_class(self):
         other_teacher = User.objects.create(
             username="teacher-other-exam", password=encrypt_password("secret6"),
@@ -815,3 +868,136 @@ class CreateAdminTests(TestCase):
             with self.assertRaises(CommandError):
                 call_command("create_admin", "teacheradmin")
         self.assertEqual(User.objects.get(username="teacheradmin").role, User.ROLE_ADMIN)
+
+
+class CourseMaterialAndStatsTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.teacher = User.objects.create(
+            username="teacher-material", password=encrypt_password("secret6"),
+            nickname="刘老师", role=User.ROLE_TEACHER,
+        )
+        self.student = User.objects.create(
+            username="2023012345", password=encrypt_password("secret6"),
+            nickname="李同学", role=User.ROLE_STUDENT,
+        )
+        self.other = User.objects.create(
+            username="2023019999", password=encrypt_password("secret6"),
+            nickname="王同学", role=User.ROLE_STUDENT,
+        )
+        self.course = CourseClass.objects.create(
+            name="软件工程（2026 秋）", owner=self.teacher, invite_code="MAT001",
+            status=CourseClass.STATUS_APPROVED,
+        )
+        self.course.members.add(self.student)
+        self.teacher_token = self.client.patch(
+            "/api/v1/login",
+            {"username": "teacher-material", "password": "secret6"}, format="json",
+        ).json()["jwt"]
+        self.student_token = self.client.patch(
+            "/api/v1/login",
+            {"username": "2023012345", "password": "secret6"}, format="json",
+        ).json()["jwt"]
+
+    def test_material_crud_and_member_access(self):
+        self.client.credentials(HTTP_AUTHORIZATION=self.teacher_token)
+        created = self.client.post(
+            f"/api/v1/classes/{self.course.id}/materials",
+            {"title": "课程大纲", "url": "https://example.com/syllabus",
+             "description": "教学安排"}, format="json",
+        )
+        self.assertEqual(created.status_code, 201)
+
+        self.client.credentials(HTTP_AUTHORIZATION=self.student_token)
+        listed = self.client.get(f"/api/v1/classes/{self.course.id}/materials")
+        self.assertEqual(listed.status_code, 200)
+        self.assertEqual(len(listed.json()["materials"]), 1)
+        self.assertNotIn("inviteCode", listed.json()["course"])
+
+        self.client.patch(
+            "/api/v1/login",
+            {"username": "2023012345", "password": "secret6"}, format="json",
+        )
+        other_login = self.client.patch(
+            "/api/v1/login",
+            {"username": "2023019999", "password": "secret6"}, format="json",
+        ).json()["jwt"]
+        self.client.credentials(HTTP_AUTHORIZATION=other_login)
+        self.assertEqual(
+            self.client.get(f"/api/v1/classes/{self.course.id}/materials").status_code, 403
+        )
+
+        self.client.credentials(HTTP_AUTHORIZATION=self.teacher_token)
+        deleted = self.client.delete(
+            f"/api/v1/classes/{self.course.id}/materials/{created.json()['id']}"
+        )
+        self.assertEqual(deleted.status_code, 200)
+        self.assertFalse(CourseMaterial.objects.filter(course=self.course).exists())
+
+    def test_material_file_upload_and_download(self):
+        self.client.credentials(HTTP_AUTHORIZATION=self.teacher_token)
+        upload = SimpleUploadedFile(
+            "第一章课件.pdf", b"%PDF-1.4 demo content", content_type="application/pdf"
+        )
+        created = self.client.post(
+            f"/api/v1/classes/{self.course.id}/materials",
+            {"title": "第一章课件", "file": upload}, format="multipart",
+        )
+        self.assertEqual(created.status_code, 201)
+        material = created.json()
+        self.assertTrue(material["hasFile"])
+        self.assertEqual(material["fileName"], "第一章课件.pdf")
+
+        self.client.credentials(HTTP_AUTHORIZATION=self.student_token)
+        downloaded = self.client.get(
+            f"/api/v1/classes/{self.course.id}/materials/{material['id']}/download"
+        )
+        self.assertEqual(downloaded.status_code, 200)
+        self.assertEqual(b"".join(downloaded.streaming_content), b"%PDF-1.4 demo content")
+        self.assertIn("attachment", downloaded["Content-Disposition"])
+
+        self.client.credentials(HTTP_AUTHORIZATION=self.teacher_token)
+        bad = SimpleUploadedFile("run.exe", b"binary", content_type="application/octet-stream")
+        rejected = self.client.post(
+            f"/api/v1/classes/{self.course.id}/materials",
+            {"title": "可执行文件", "file": bad}, format="multipart",
+        )
+        self.assertEqual(rejected.status_code, 400)
+
+    def test_student_course_stats(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from exam.models import Exam
+        from practice.models import PracticeSubmission, ProblemComment
+        from problem.models import Problem
+
+        now = timezone.now()
+        Exam.objects.create(
+            title="课程考试", created_by=self.teacher, course_class=self.course,
+            status=Exam.STATUS_PUBLISHED, start_time=now, end_time=now + timedelta(hours=1),
+        )
+        problem = Problem.objects.create(
+            title="课程练习", type=Problem.TYPE_ALGORITHM, practice_enabled=True,
+            created_by=self.teacher,
+        )
+        problem.practice_classes.add(self.course)
+        PracticeSubmission.objects.create(
+            problem=problem, student=self.student, code="print(1)"
+        )
+        ProblemComment.objects.create(
+            problem=problem, author=self.student, content="课程讨论"
+        )
+        CourseMaterial.objects.create(
+            course=self.course, title="资料", created_by=self.teacher
+        )
+
+        self.client.credentials(HTTP_AUTHORIZATION=self.student_token)
+        classes = self.client.get("/api/v1/classes").json()["classes"]
+        stats = classes[0]["stats"]
+        self.assertEqual(stats["examCount"], 1)
+        self.assertEqual(stats["practiceCount"], 1)
+        self.assertEqual(stats["practiceDone"], 1)
+        self.assertEqual(stats["practicePending"], 0)
+        self.assertEqual(stats["discussionCount"], 1)
+        self.assertEqual(stats["myDiscussionCount"], 1)
+        self.assertEqual(stats["materialCount"], 1)
