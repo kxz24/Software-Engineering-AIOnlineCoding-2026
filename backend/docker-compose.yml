@@ -90,12 +90,9 @@ services:
       - sh
       - -ec
       - |
-        touch /deploy-data/aicoding_migrations/__init__.py
-        python manage.py makemigrations user problem exam agent practice --noinput
         python manage.py migrate --noinput
         python manage.py collectstatic --noinput
     volumes:
-      - migrations:/deploy-data/aicoding_migrations
       - django_static:/django-static
 
   app:
@@ -119,8 +116,6 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
-    volumes:
-      - migrations:/deploy-data/aicoding_migrations:ro
     networks:
       - web
       - data
@@ -135,7 +130,6 @@ services:
         condition: service_healthy
     command: ["celery", "-A", "app", "worker", "-l", "info", "-c", "2", "--max-tasks-per-child=50"]
     volumes:
-      - migrations:/deploy-data/aicoding_migrations:ro
       - /var/run/docker.sock:/var/run/docker.sock
 
   terminal-worker:
@@ -170,8 +164,6 @@ services:
       - sh
       - -ec
       - exec gunicorn app.wsgi:application --bind 0.0.0.0:8000 --workers 1 --worker-class gthread --threads $$((TERMINAL_MAX_SESSIONS + 16)) --timeout 30
-    volumes:
-      - migrations:/deploy-data/aicoding_migrations:ro
     networks:
       - web
       - data
@@ -209,7 +201,6 @@ services:
         condition: service_healthy
     command: ["celery", "-A", "app", "worker", "-Q", "agent", "-l", "info", "-c", "3", "--max-tasks-per-child=10"]
     volumes:
-      - migrations:/deploy-data/aicoding_migrations:ro
       - /var/run/docker.sock:/var/run/docker.sock
     networks:
       - data
@@ -255,5 +246,4 @@ networks:
 volumes:
   mysql_data:
   redis_data:
-  migrations:
   django_static:

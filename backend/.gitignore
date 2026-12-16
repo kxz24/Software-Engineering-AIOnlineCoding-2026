@@ -84,10 +84,10 @@ target/
 *.pyc
 __pycache__/
 local_settings.py
-**/migrations/*.py
 
 .env
 db.sqlite3
 drivers/*
 !drivers/.gitkeep
 build
+backups/

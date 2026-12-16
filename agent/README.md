@@ -148,7 +148,7 @@ mini-swe-agent 与 Docker。`answer` 只读；`edit` 可改但不可构建或测
 ## 数据表
 
 新增在 Django 主站（`judge` / `exam` 应用之外单独建 `agent` 应用更清晰），
-迁移文件不入库，与现有约定一致。
+迁移文件已随代码入库，部署时直接执行 `python manage.py migrate`。
 
 | 表 | 关键字段 | 用途 |
 | --- | --- | --- |

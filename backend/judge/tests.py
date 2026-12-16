@@ -452,6 +452,17 @@ class SubmissionDetailApiTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json()["code"], "print(3)")
 
+    def test_other_teacher_forbidden(self):
+        User.objects.create(
+            username="t2", nickname="另一教师", role=User.ROLE_TEACHER,
+            password=encrypt_password("secret6"),
+        )
+        self.auth("t2")
+        self.assertEqual(
+            self.client.get(f"/api/v1/submissions/{self.submission.id}").status_code,
+            403,
+        )
+
 
 class EnqueueTests(TestCase):
     def setUp(self):

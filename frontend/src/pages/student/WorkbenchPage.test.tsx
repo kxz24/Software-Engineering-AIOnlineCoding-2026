@@ -9,6 +9,9 @@ import { WorkbenchPage } from "./WorkbenchPage";
 jest.mock("react-redux", () => ({ useSelector: () => ({ id: 7, name: "考生" }) }));
 jest.mock("../../api/client", () => ({
     fetchMyExam: jest.fn(), fetchMyExamSubmissions: jest.fn(), submitCode: jest.fn(),
+    fetchExamDrafts: jest.fn().mockResolvedValue({ drafts: [] }),
+    saveExamDraft: jest.fn().mockResolvedValue({ draft: { problemId: 3, code: "", language: "c", version: 1, updated: "" } }),
+    finishExam: jest.fn().mockResolvedValue({ message: "ok", finishedAt: "" }),
 }));
 jest.mock("../../api/agent", () => ({ fetchAgentCapabilities: jest.fn() }));
 jest.mock("../../components/CodeEditor", () => ({
@@ -65,7 +68,7 @@ describe("题包工程题差量提交", () => {
                 Object.entries(expected).map(([name, value]) => [`p3/${name}`, value])
             ));
             const button = Array.from(host.querySelectorAll("button"))
-                .find(item => item.textContent!.includes("提交答卷"))!;
+                .find(item => item.textContent!.includes("提交本题"))!;
             expect(button).toBeDefined();
             expect(button.disabled).toBe(false);
             await act(async () => { Simulate.click(button); });

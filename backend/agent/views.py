@@ -17,7 +17,7 @@ from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from exam.controllers import is_candidate
+from exam.controllers import can_manage_exam, is_candidate
 from exam.models import Exam
 from user.models import User
 from utils.jwt import login_required, role_required
@@ -94,7 +94,9 @@ def _session_for_staff_or_owner(session_id, user):
     )
     if session is None:
         return None
-    if session.student_id == user.id or user.role in (User.ROLE_TEACHER, User.ROLE_ADMIN):
+    if session.student_id == user.id or user.role == User.ROLE_ADMIN:
+        return session
+    if user.role == User.ROLE_TEACHER and can_manage_exam(user, session.exam):
         return session
     return None
 
@@ -573,6 +575,8 @@ class AgentExamSessionsView(APIView):
         exam = _load_exam(exam_id)
         if exam is None:
             return Response({"message": "考试不存在"}, status=status.HTTP_404_NOT_FOUND)
+        if not can_manage_exam(request.user, exam):
+            return Response({"message": "无权查看该考试"}, status=status.HTTP_403_FORBIDDEN)
         return Response(
             {"sessions": service.exam_sessions(exam)}, status=status.HTTP_200_OK
         )
@@ -591,6 +595,8 @@ class AgentExamSummaryView(APIView):
         exam = _load_exam(exam_id)
         if exam is None:
             return Response({"message": "考试不存在"}, status=status.HTTP_404_NOT_FOUND)
+        if not can_manage_exam(request.user, exam):
+            return Response({"message": "无权查看该考试"}, status=status.HTTP_403_FORBIDDEN)
         return Response(service.exam_summary(exam), status=status.HTTP_200_OK)
 
 

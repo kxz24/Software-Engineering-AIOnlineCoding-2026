@@ -20,6 +20,7 @@ interface ExamForm {
     description: string;
     classId: number | null;
     aiMode: string;
+    scoringMode: "highest" | "last";
 }
 
 const InitialForm: ExamForm = {
@@ -33,6 +34,7 @@ const InitialForm: ExamForm = {
     description: "",
     classId: null,
     aiMode: "limited",
+    scoringMode: "highest",
 };
 
 const SmallInputStyle: React.CSSProperties = { height: 30, padding: "0 8px", fontSize: 11.5 };
@@ -101,6 +103,7 @@ export function ExamCreatePage() {
                     description: result.description,
                     classId: result.classId ?? null,
                     aiMode: result.aiMode,
+                    scoringMode: result.scoringMode || "highest",
                 });
                 setLoading(false);
             })
@@ -133,6 +136,7 @@ export function ExamCreatePage() {
             notice: form.notice,
             description: form.description,
             aiMode: form.aiMode,
+            scoringMode: form.scoringMode,
             classId: form.classId,
         };
         try {
@@ -272,6 +276,15 @@ export function ExamCreatePage() {
                                     <input className="input" style={SmallInputStyle} type="number" min={1}
                                            value={form.submitLimit}
                                            onChange={e => update({ submitLimit: e.target.value })}/>
+                                </div>
+                                <div className="field">
+                                    <div className="label">计分方式</div>
+                                    <select className="select" style={SmallInputStyle}
+                                            value={form.scoringMode}
+                                            onChange={e => update({ scoringMode: e.target.value as "highest" | "last" })}>
+                                        <option value="highest">各题最高分</option>
+                                        <option value="last">最后一次有效提交</option>
+                                    </select>
                                 </div>
                             </div>
                         </div>

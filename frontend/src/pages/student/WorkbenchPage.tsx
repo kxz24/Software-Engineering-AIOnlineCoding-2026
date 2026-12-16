@@ -13,11 +13,14 @@ import { formatCountdown, secondsUntil } from "../../api/format";
 import { Store } from "../../store";
 import {
     ApiError,
+    fetchExamDrafts,
     fetchMyExam,
     fetchMyExamSubmissions,
     MySubmission,
     StudentExamDetail,
     StudentProblem,
+    finishExam,
+    saveExamDraft,
     submitCode,
     SubmissionSource,
     downloadProjectAsset,
@@ -54,6 +57,45 @@ const TypeLabels: Record<string, string> = { engineering: "工程题", algorithm
 const DifficultyLabels: Record<string, string> = { easy: "简单", medium: "中等", hard: "困难" };
 const AiModeLabels: Record<string, string> = { limited: "受限", open: "开放", closed: "关闭" };
 
+function hashText(value: string): string {
+    let hash = 2166136261;
+    for (let index = 0; index < value.length; index += 1) {
+        hash ^= value.charCodeAt(index);
+        hash = Math.imul(hash, 16777619);
+    }
+    return (hash >>> 0).toString(36);
+}
+
+function makeRequestId(): string {
+    const cryptoObject = window.crypto as Crypto & { randomUUID?: () => string };
+    if (cryptoObject && typeof cryptoObject.randomUUID === "function") {
+        return cryptoObject.randomUUID();
+    }
+    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+function submissionFingerprint(
+    source: SubmissionSource,
+    files?: Record<string, string>,
+    contents?: Record<string, string>
+): string {
+    const parts: string[] = [];
+    if (typeof source === "string") {
+        parts.push("text", source);
+    } else if (typeof File !== "undefined" && source instanceof File) {
+        parts.push("file", source.name, String(source.size), String(source.lastModified));
+    } else {
+        parts.push("object", JSON.stringify(source));
+    }
+    if (files !== undefined) {
+        parts.push("diff", JSON.stringify(files));
+    }
+    if (contents !== undefined) {
+        parts.push("contents", JSON.stringify(contents));
+    }
+    return hashText(parts.join("\u0001"));
+}
+
 /** 判题语言 → 文件扩展名（与 problem 模型的 LANGUAGE_CHOICES 对应） */
 const LanguageExtensions: Record<string, string> = { python: "py", cpp: "cpp", c: "c", java: "java" };
 
@@ -88,6 +130,7 @@ interface DraftPayload {
     version: 2;
     contents: Record<string, string>;
     languages: Record<string, string>;
+    savedAt?: number;
 }
 
 /** 读取并校验本地草稿，损坏或旧版本时当作没有 */
@@ -256,6 +299,9 @@ function ExamWorkspace() {
                 setDetail(exam);
                 setSubmissions(result.submissions);
                 setLoading(false);
+                if (exam.problemsAvailable === false) {
+                    setError(exam.status === "upcoming" ? "考试尚未开始" : "考试已结束");
+                }
             })
             .catch((e: ApiError) => {
                 setError(e.message);
@@ -299,6 +345,23 @@ function ExamWorkspace() {
     // AI 改动工作区后重建编辑器 model，让 Monaco 显示服务端内容
     const [editorEpoch, setEditorEpoch] = useState(0);
     const [savedClock, setSavedClock] = useState<string | null>(null);
+    const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
+    const [serverDraftState, setServerDraftState] = useState<"idle" | "syncing" | "saved" | "offline" | "error">("idle");
+    const [serverDraftReady, setServerDraftReady] = useState(false);
+    const serverDraftVersions = useRef<Record<number, number>>({});
+    const [finishOpen, setFinishOpen] = useState(false);
+    const [finishing, setFinishing] = useState(false);
+
+    useEffect(() => {
+        const goOnline = () => setOnline(true);
+        const goOffline = () => setOnline(false);
+        window.addEventListener("online", goOnline);
+        window.addEventListener("offline", goOffline);
+        return () => {
+            window.removeEventListener("online", goOnline);
+            window.removeEventListener("offline", goOffline);
+        };
+    }, []);
 
     const starterFiles = useMemo(() => {
         const files: Record<string, string> = {};
@@ -328,6 +391,57 @@ function ExamWorkspace() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [detail]);
 
+    // 服务端草稿恢复：本机有更新草稿时保留本机，否则采用服务器版本。
+    useEffect(() => {
+        if (!detail || detail.status !== "ongoing" || detail.studentFinished) {
+            return;
+        }
+        let cancelled = false;
+        setServerDraftReady(false);
+        serverDraftVersions.current = {};
+        fetchExamDrafts(detail.id)
+            .then(result => {
+                if (cancelled) {
+                    return;
+                }
+                setServerDraftReady(true);
+                if (result.drafts.length === 0) {
+                    return;
+                }
+                const localSavedAt = savedDraft?.savedAt || 0;
+                const mergedContents: Record<string, string> = {};
+                const mergedLanguages: Record<string, string> = {};
+                result.drafts.forEach(draft => {
+                    const item = detail.problems.find(p => p.problemId === draft.problemId);
+                    if (!item || item.type !== "algorithm") {
+                        return;
+                    }
+                    serverDraftVersions.current[item.problemId] = draft.version;
+                    const path = filesForProblem(item)[0].path;
+                    const serverTime = Date.parse(draft.updated) || 0;
+                    if (localSavedAt > 0 && localSavedAt > serverTime) {
+                        return;
+                    }
+                    mergedContents[path] = draft.code;
+                    mergedLanguages[path] = draft.language;
+                });
+                if (Object.keys(mergedContents).length > 0) {
+                    setContents(current => ({ ...current, ...mergedContents }));
+                    setLanguages(current => ({ ...current, ...mergedLanguages }));
+                }
+            })
+            .catch((e: ApiError) => {
+                if (!cancelled) {
+                    setServerDraftReady(true);
+                    setServerDraftState(e.status === 0 ? "offline" : "error");
+                }
+            });
+        return () => {
+            cancelled = true;
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [detail?.id, detail?.status, detail?.studentFinished]);
+
     const currentPath = problem ? (
         selectedProjectFile[problem.problemId] || filesForProblem(problem)[0]?.path || ""
     ) : "";
@@ -346,7 +460,7 @@ function ExamWorkspace() {
             Object.keys(contents).forEach(path => {
                 if (contents[path] !== starterFiles[path]) changes[path] = contents[path];
             });
-            const payload: DraftPayload = { version: 2, contents: changes, languages };
+            const payload: DraftPayload = { version: 2, contents: changes, languages, savedAt: Date.now() };
             localStorage.setItem(draftKey, JSON.stringify(payload));
         } catch (e) {
             setSaveFailed(true);
@@ -420,8 +534,59 @@ function ExamWorkspace() {
     const projectProblem = problem?.type === "engineering" && !problem.publicFiles;
     const projectConfigured = problem?.judgeProfile === "script";
     const remaining = detail ? Math.max(0, detail.submitLimit - used) : 0;
-    const finished = !!detail && (detail.status === "finished" || !detail.endTime || expiredAt === detail.endTime || secondsUntil(detail.endTime) <= 0);
+    const finished = !!detail && (detail.status === "finished" || detail.studentFinished ||
+        !detail.endTime || expiredAt === detail.endTime || secondsUntil(detail.endTime) <= 0);
     const currentCode = (currentPath && contents[currentPath]) || "";
+
+    // 服务端草稿同步：编辑停止后约 5 秒增量保存；断网时保留本地并稍后重试。
+    useEffect(() => {
+        if (!detail || detail.status !== "ongoing" || detail.studentFinished || finished) {
+            return;
+        }
+        if (!problem || problem.type !== "algorithm" || !serverDraftReady) {
+            return;
+        }
+        if (!online) {
+            setServerDraftState("offline");
+            return;
+        }
+        const path = filesForProblem(problem)[0].path;
+        const code = contents[path];
+        if (code == null) {
+            return;
+        }
+        const problemId = problem.problemId;
+        const language = currentLanguage;
+        const examId = detail.id;
+        const timer = window.setTimeout(() => {
+            setServerDraftState("syncing");
+            const save = (version: number) => saveExamDraft(examId, problemId, {
+                code, language, version,
+            });
+            save(serverDraftVersions.current[problemId] || 0)
+                .catch((error: ApiError) => {
+                    if (error.status === 409 && error.data && error.data.draft) {
+                        serverDraftVersions.current[problemId] = error.data.draft.version;
+                        return save(error.data.draft.version);
+                    }
+                    throw error;
+                })
+                .then(result => {
+                    serverDraftVersions.current[problemId] = result.draft.version;
+                    setServerDraftState("saved");
+                })
+                .catch((error: ApiError) => {
+                    if (error.status === 0 || error.status >= 500) {
+                        setServerDraftState("offline");
+                    } else {
+                        setServerDraftState("error");
+                    }
+                });
+        }, 5000);
+        return () => window.clearTimeout(timer);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [contents, languages, problem?.problemId, detail?.id, detail?.status,
+        detail?.studentFinished, online, serverDraftReady, currentLanguage, finished]);
     const terminalCode = useMemo(() => problem && problem.publicFiles ? {
         files: Object.fromEntries(Object.keys(problem.publicFiles).map(name => [
             name,
@@ -734,6 +899,21 @@ function ExamWorkspace() {
             .catch((e: ApiError) => toast(e.message, "warning"));
     };
 
+    const handleFinishExam = () => {
+        if (!detail || finishing) {
+            return;
+        }
+        setFinishing(true);
+        finishExam(detail.id)
+            .then(() => {
+                setFinishOpen(false);
+                toast("考试已结束", "success");
+                history.push(Routes.examResult(detail.id));
+            })
+            .catch((e: ApiError) => toast(e.message, "warning"))
+            .finally(() => setFinishing(false));
+    };
+
     /** 提交答卷：入队异步判题，结果在结果页轮询 */
     const handleSubmit = async () => {
         if (!detail || !problem) {
@@ -758,11 +938,32 @@ function ExamWorkspace() {
             return;
         }
         setSubmitting(true);
+        const storageKey = `workbench-submit-${detail.id}-${problem.problemId}`;
+        let requestId = makeRequestId();
+        let fingerprint = "";
         try {
             const submission: SubmissionSource = projectProblem
                 ? await projectWorkspace.current!.snapshot() : currentCode;
-            const result = await submitCode(detail.id, problem.problemId, submission, problem.language, projectFiles);
-                setSubmissions(current => [
+            fingerprint = submissionFingerprint(submission, projectFiles, contents);
+            try {
+                const pending = JSON.parse(localStorage.getItem(storageKey) || "null");
+                if (pending && pending.fingerprint === fingerprint && pending.requestId) {
+                    requestId = pending.requestId;
+                } else {
+                    localStorage.setItem(storageKey, JSON.stringify({ fingerprint, requestId }));
+                }
+            } catch (e) {
+                // 本地存储不可用时仍使用本次请求编号重试
+            }
+            const result = await submitCode(
+                detail.id, problem.problemId, submission, problem.language, projectFiles, requestId
+            );
+            try {
+                localStorage.removeItem(storageKey);
+            } catch (e) {
+                // 忽略存储清理失败
+            }
+            setSubmissions(current => current.some(item => item.id === result.submission.id) ? current : [
                     {
                         id: result.submission.id,
                         examId: detail.id,
@@ -776,10 +977,16 @@ function ExamWorkspace() {
                     ...current,
                 ]);
                 setProblemTab("submissions");
-                toast(`已提交，正在判题，本题剩余 ${result.remaining} 次`, "success");
-                // 提交成功后进入 05 提交结果页查看收卷状态
-                history.push(Routes.examResult(detail.id));
+                toast(`已提交本题，正在判题，剩余 ${result.remaining} 次`, "success");
         } catch (error) {
+            const status = error instanceof ApiError ? error.status : 0;
+            if (status >= 400 && status < 500) {
+                try {
+                    localStorage.removeItem(storageKey);
+                } catch (e) {
+                    // 忽略
+                }
+            }
             toast((error as Error).message, "warning");
         } finally {
             setSubmitting(false);
@@ -889,17 +1096,27 @@ function ExamWorkspace() {
                             <Icon name="clock" size={14}/>
                             {finished ? "考试已结束" : <ExamCountdown endTime={detail.endTime} onFinish={setExpiredAt}/>}
                         </div>
-                        {!projectProblem && (saveFailed || edited || savedClock) && <div className="save-status">
-                            <span className="dot" style={edited ? { background: "#f59e0b" } : undefined}/>
-                            {saveFailed ? "草稿保存失败" : edited ? "有未保存修改" : `已保存 ${savedClock}`}
+                        {!projectProblem && (saveFailed || edited || savedClock || serverDraftState !== "idle") && <div className="save-status">
+                            <span className="dot" style={edited || serverDraftState === "syncing" ? { background: "#f59e0b" } : undefined}/>
+                            {!online || serverDraftState === "offline" ? "离线" :
+                                serverDraftState === "syncing" ? "同步中" :
+                                    serverDraftState === "error" ? "同步失败" :
+                                        saveFailed ? "本地保存失败" :
+                                            edited ? "有未保存修改" :
+                                                savedClock ? `已保存 ${savedClock}` : "已保存"}
                         </div>}
                         <button className="btn-submit" type="button"
                                 onClick={handleSubmit}
                                 disabled={submitting || finished || remaining <= 0 || (projectProblem && !projectConfigured)}
                                 title={finished ? "考试已结束" : remaining <= 0 ? "本题提交次数已用完" : undefined}>
                             <Icon name="arrow-up" size={14} strokeWidth={1.9}/>
-                            {submitting ? "提交中…" : projectProblem ? "提交工程" : "提交答卷"}
+                            {submitting ? "提交中…" : projectProblem ? "提交工程" : "提交本题"}
                             <span className="sub">剩余 {remaining} 次</span>
+                        </button>
+                        <button className="btn-finish" type="button"
+                                disabled={finished || finishing || submitting}
+                                onClick={() => setFinishOpen(true)}>
+                            结束考试
                         </button>
                         <div className="avatar">{(user?.nickname || "生").slice(0, 1)}</div>
                     </div>
@@ -1343,6 +1560,48 @@ function ExamWorkspace() {
                 />
 
             </div>
+
+            {finishOpen && (
+                <div className="modal-backdrop" onClick={() => !finishing && setFinishOpen(false)}>
+                    <div className="modal-card" onClick={event => event.stopPropagation()}>
+                        <div className="modal-head">
+                            <div>
+                                <div className="card-title">结束考试</div>
+                                <div className="card-sub">结束后不能再提交，请确认各题提交情况。</div>
+                            </div>
+                            <span className="link" onClick={() => !finishing && setFinishOpen(false)}>关闭</span>
+                        </div>
+                        <div className="modal-body">
+                            {problems.map(item => {
+                                const mine = submissions.filter(sub => sub.problemId === item.problemId);
+                                const latest = mine[0];
+                                return (
+                                    <div key={item.problemId} style={{
+                                        display: "flex", alignItems: "center", gap: 8,
+                                        padding: "8px 0", borderBottom: "1px solid #eef2f7",
+                                    }}>
+                                        <span className="strong">任务 {item.order + 1} · {item.title}</span>
+                                        <span className="muted" style={{ marginLeft: "auto", fontSize: 11 }}>
+                                            {mine.length > 0 ? `提交 ${mine.length} 次` : "未提交"}
+                                            {latest ? ` · ${submissionLabel(latest).label}` : ""}
+                                        </span>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                        <div className="modal-foot">
+                            <button type="button" className="btn btn-secondary btn-sm"
+                                    disabled={finishing} onClick={() => setFinishOpen(false)}>
+                                继续答题
+                            </button>
+                            <button type="button" className="btn btn-primary btn-sm"
+                                    disabled={finishing} onClick={handleFinishExam}>
+                                {finishing ? "提交中…" : "确认结束考试"}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

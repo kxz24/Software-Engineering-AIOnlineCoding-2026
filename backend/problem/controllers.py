@@ -2,15 +2,18 @@ from django.core.exceptions import ObjectDoesNotExist
 from django.db.models import Q
 
 from user.controllers import record_audit
+from user.models import User
 
 from .models import Problem, TestSample
 
 
-def list_problems(keyword=None, problem_type=None, language=None):
+def list_problems(keyword=None, problem_type=None, language=None, user=None):
     """
     题目列表：按标题 / 题面搜索、按题型与语言过滤，附样例 / 隐藏用例计数
     """
     query = Problem.objects.all()
+    if user is not None and user.role == User.ROLE_TEACHER:
+        query = query.filter(created_by=user)
     if keyword:
         query = query.filter(Q(title__icontains=keyword) | Q(description__icontains=keyword))
     if problem_type:
@@ -18,6 +21,14 @@ def list_problems(keyword=None, problem_type=None, language=None):
     if language:
         query = query.filter(language=language)
     return query.order_by("-updated")
+
+
+def can_manage_problem(user, problem):
+    if user is None:
+        return False
+    if user.role == User.ROLE_ADMIN:
+        return True
+    return user.role == User.ROLE_TEACHER and problem.created_by_id == user.id
 
 
 def get_problem(problem_id):

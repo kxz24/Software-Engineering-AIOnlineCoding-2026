@@ -96,3 +96,21 @@ MemorySwapMax=0
 保存控制组配置后执行 `sudo systemctl daemon-reload` 和 `sudo systemctl start aicodingterminal.slice`，在项目的 `backend/.env` 添加 `TERMINAL_CGROUP_PARENT=aicodingterminal.slice`。监测组内内存压力和编译耗时，再确定生产名额。
 
 终端更新应安排在未举行考试的时段。构建后同步更新 `app`、`judge`、`terminal-worker`、`terminal-api`、`terminal-redis` 和 `nginx`；使用工程助教服务时同步重建 `agent-worker`。本次不涉及数据库结构变更。发布后核对 `terminal-redis` 健康状态，确认终端启动、保存和交卷入口可用。
+
+
+## 数据库备份
+
+上线前配置 MySQL 定期备份，备份命令在 `backend/` 目录执行：
+
+```bash
+./scripts/backup_db.sh
+```
+
+默认写入 `backend/backups/` 并自动清理超过 30 份的旧备份。恢复使用：
+
+```bash
+./scripts/restore_db.sh backups/aicoding-YYYYMMDD-HHMMSS.sql.gz
+```
+
+公网整体部署时需设置 `COMPOSE_FILE=docker-compose.yml:docker-compose.public.yml`。
+数据库迁移文件已随代码提交，发布时 `migrate` 服务只执行 `migrate`，不再临时生成迁移文件。

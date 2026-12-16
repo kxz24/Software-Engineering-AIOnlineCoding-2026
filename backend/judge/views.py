@@ -8,6 +8,7 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from exam.controllers import can_manage_exam
 from exam.models import ProjectSubmission, Submission
 from user.models import User
 from utils.jwt import login_required, role_required
@@ -82,7 +83,9 @@ class SubmissionDetailView(APIView):
     @login_required
     def get(self, request, submission_id, *args, **kwargs):
         submission = (
-            Submission.objects.select_related("exam", "problem", "student")
+            Submission.objects.select_related(
+                "exam", "exam__course_class", "problem", "student"
+            )
             .filter(id=submission_id)
             .first()
         )
@@ -91,7 +94,10 @@ class SubmissionDetailView(APIView):
                 {"message": "提交不存在"}, status=status.HTTP_404_NOT_FOUND
             )
         is_owner = submission.student_id == request.user.id
-        is_staff = request.user.role in (User.ROLE_ADMIN, User.ROLE_TEACHER)
+        is_staff = request.user.role == User.ROLE_ADMIN or (
+            request.user.role == User.ROLE_TEACHER
+            and can_manage_exam(request.user, submission.exam)
+        )
         if not (is_owner or is_staff):
             return Response(
                 {"message": "无权查看该提交"}, status=status.HTTP_403_FORBIDDEN
@@ -104,9 +110,17 @@ class SubmissionDetailView(APIView):
 class ProjectArchiveView(APIView):
     @role_required(User.ROLE_ADMIN, User.ROLE_TEACHER)
     def get(self, request, submission_id, *args, **kwargs):
-        project = ProjectSubmission.objects.filter(submission_id=submission_id).first()
+        project = (
+            ProjectSubmission.objects.select_related("submission__exam__course_class")
+            .filter(submission_id=submission_id)
+            .first()
+        )
         if project is None:
             return Response({"message": "工程提交不存在"}, status=status.HTTP_404_NOT_FOUND)
+        if request.user.role == User.ROLE_TEACHER and not can_manage_exam(
+            request.user, project.submission.exam
+        ):
+            return Response({"message": "无权查看该提交"}, status=status.HTTP_403_FORBIDDEN)
         response = HttpResponse(bytes(project.archive), content_type="application/zip")
         response["Content-Disposition"] = f'attachment; filename="submission-{submission_id}.zip"'
         return response

@@ -18,7 +18,6 @@ cd backend
 #建议使用conda
 pip install -r requirements.txt
 
-python manage.py makemigrations user problem exam agent practice   # 迁移文件被 .gitignore 忽略，需各自本地生成
 python manage.py migrate
 python manage.py runserver 127.0.0.1:8000
 ```
@@ -264,8 +263,8 @@ curl -I http://127.0.0.1:8000
 
 ## 约定
 
-- 迁移文件（`**/migrations/*.py`）与 `db.sqlite3` 被 .gitignore 忽略（课程模板约定），
-  拉取代码后先 `makemigrations user problem exam agent practice` 再 `migrate`。
+- 迁移文件随代码进入 Git；生产发布直接执行 `python manage.py migrate`，不在容器启动阶段临时生成迁移。
+- `db.sqlite3` 与本地备份目录 `backend/backups/` 不入库。
 - 接口返回 JSON 的键用 camelCase（`userId`、`sampleCount`、`isSample`…），
   与前端 TypeScript 类型一一对应。
 - 新增接口时：先在应用 `controllers.py` 写业务函数，`views.py` 只做校验与响应组装，
@@ -273,3 +272,25 @@ curl -I http://127.0.0.1:8000
 - 算法题创建 / 编辑时必须提供题目描述与至少一条测试用例（否则无法判题）；
   语言、难度、时限、内存有默认值，可只填标题 + 题面 + 用例。
   用例分为样例（`isSample=true`，学生可见）与隐藏用例（`isSample=false`，仅判分）。
+
+
+## 数据库备份与恢复
+
+生产环境的 MySQL 数据卷和课程资料文件都保存在数据库内，上线前需配置定期备份。
+在 `backend/` 目录执行：
+
+```bash
+./scripts/backup_db.sh
+```
+
+默认备份到 `backend/backups/aicoding-YYYYMMDD-HHMMSS.sql.gz`，保留最近 30 份；
+可通过 `BACKUP_DIR` 和 `BACKUP_KEEP` 调整。可将命令加入服务器 crontab 每日执行。
+
+恢复前请确认没有考试在运行，并先备份当前数据库：
+
+```bash
+./scripts/restore_db.sh backups/aicoding-YYYYMMDD-HHMMSS.sql.gz
+```
+
+脚本通过 `docker compose` 进入 MySQL 容器执行，默认读取 `docker-compose.yml`；
+使用公网整体部署时，先设置 `COMPOSE_FILE=docker-compose.yml:docker-compose.public.yml`。

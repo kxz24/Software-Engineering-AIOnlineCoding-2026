@@ -236,9 +236,27 @@ class ProblemCRUDTestCase(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(self.client.get(f"/api/v1/problems/{problem_id}").status_code, 404)
 
+    def test_teacher_cannot_access_other_teacher_problem(self):
+        other = User.objects.create(
+            username="teacher-other", password=encrypt_password("secret6"),
+            nickname="王老师", role=User.ROLE_TEACHER,
+        )
+        problem = Problem.objects.create(
+            title="他人题目", type=Problem.TYPE_ALGORITHM, created_by=other
+        )
+        self.assertEqual(
+            self.client.get("/api/v1/problems", {"keyword": "他人"}).json()["problems"],
+            [],
+        )
+        self.assertEqual(self.client.get(f"/api/v1/problems/{problem.id}").status_code, 403)
+        self.assertEqual(self.client.delete(f"/api/v1/problems/{problem.id}").status_code, 403)
+
     def test_list_filter(self):
         """按关键字搜索与题型过滤"""
-        Problem.objects.create(title="修复排序", type=Problem.TYPE_ENGINEERING)
+        teacher = User.objects.get(username="teacher1")
+        Problem.objects.create(
+            title="修复排序", type=Problem.TYPE_ENGINEERING, created_by=teacher
+        )
         self.client.post(
             "/api/v1/problems",
             {

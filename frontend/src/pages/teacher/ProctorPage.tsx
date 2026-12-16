@@ -457,7 +457,7 @@ function ProctorDashboard({ examId }: { examId: number }) {
 
                         <div className="alert-side">
                             <AgentUsageCard examId={examId} candidates={exam.candidates}
-                                canReview={user?.role === "teacher" && user.username === exam.createdBy}/>
+                                canReview={!!exam.canReview}/>
                             <div className="card">
                                 <div className="card-head">
                                     <div className="card-title">提交动态</div>

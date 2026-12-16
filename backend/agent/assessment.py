@@ -151,13 +151,17 @@ def assessment_input(replay, records, workspace_events=None):
 
 
 def latest_code_score(session):
-    """考试管理展示最后一次正式交付。判题未完成时不能借用旧分或默认零分。"""
+    """按考试计分方式取当前计分提交；判题未完成时不能借用旧分或默认零分。"""
     from exam.models import ExamProblem, Submission
 
-    latest = (Submission.objects.filter(exam_id=session.exam_id, student_id=session.student_id,
-                                        problem_id=session.problem_id)
-              .order_by("-created", "-pk").values("id", "status", "verdict", "needs_review", "score").first())
-    if not latest:
+    base = Submission.objects.filter(
+        exam_id=session.exam_id,
+        student_id=session.student_id,
+        problem_id=session.problem_id,
+    )
+    values = ("id", "status", "verdict", "needs_review", "score")
+    latest = base.order_by("-created", "-pk").values(*values).first()
+    if latest is None:
         return None
     result = {"submissionId": latest["id"], "status": latest["status"]}
     if latest["status"] == Submission.STATUS_FAILED or latest["verdict"] == Submission.VERDICT_SYSTEM_ERROR:
@@ -166,10 +170,21 @@ def latest_code_score(session):
         return result
     if latest["needs_review"]:
         return {**result, "status": "review"}
+    chosen = latest
+    if getattr(session.exam, "scoring_mode", "highest") == "highest":
+        best = (base.filter(status=Submission.STATUS_JUDGED)
+                .exclude(verdict=Submission.VERDICT_SYSTEM_ERROR)
+                .order_by("-score", "-created", "-pk")
+                .values(*values).first())
+        if best is not None:
+            chosen = best
+            if chosen["needs_review"]:
+                return {**result, "submissionId": chosen["id"], "status": "review"}
     maximum = (ExamProblem.objects.filter(exam_id=session.exam_id, problem_id=session.problem_id)
                .values_list("score", flat=True).first())
-    return {**result, "score": latest["score"], "maxScore": maximum, "verdict": latest["verdict"],
-            "low": bool(maximum and 100 * latest["score"] < 60 * maximum)}
+    return {**result, "submissionId": chosen["id"], "score": chosen["score"], "maxScore": maximum,
+            "verdict": chosen["verdict"],
+            "low": bool(maximum and 100 * chosen["score"] < 60 * maximum)}
 
 
 def score_context(source):
@@ -322,7 +337,7 @@ def assessment_material(source):
 
 
 SCORE_GUIDE = """
-officialCodeScore 是本题最后一次正式提交的判题结果。分数由页面单独显示。
+officialCodeScore 是本题按考试计分规则确定的计分提交判题结果。分数由页面单独显示。
 若 low 为真，评价应区分过程中的正确判断与最终交付的不足，避免声称已经完成整题。
 只有记录能证实具体失分原因时才说明原因。不要用分数推断分工或违规。
 """

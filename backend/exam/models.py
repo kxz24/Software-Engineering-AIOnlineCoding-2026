@@ -31,6 +31,13 @@ class Exam(models.Model):
         (AI_CLOSED, "关闭"),
     )
 
+    SCORING_HIGHEST = "highest"
+    SCORING_LAST = "last"
+    SCORING_MODE_CHOICES = (
+        (SCORING_HIGHEST, "各题最高分"),
+        (SCORING_LAST, "最后一次有效提交"),
+    )
+
     title = models.CharField(max_length=128)
     course = models.CharField(max_length=64, blank=True, default="")
     description = models.TextField(blank=True, default="")
@@ -40,6 +47,10 @@ class Exam(models.Model):
     duration_minutes = models.PositiveIntegerField(default=120)
     submit_limit = models.PositiveIntegerField(default=2)
     ai_mode = models.CharField(max_length=16, choices=AI_MODE_CHOICES, default=AI_LIMITED)
+    scoring_mode = models.CharField(
+        max_length=16, choices=SCORING_MODE_CHOICES, default=SCORING_HIGHEST,
+        verbose_name="计分方式",
+    )
     # 每生本场考试的 AI token 上限（输入 + 输出），0 表示不限
     agent_token_quota = models.PositiveIntegerField(default=0, verbose_name="每生 AI token 上限")
     status = models.CharField(max_length=16, choices=STATUS_CHOICES, default=STATUS_DRAFT)
@@ -48,6 +59,9 @@ class Exam(models.Model):
     course_class = models.ForeignKey(
         CourseClass, null=True, blank=True, on_delete=models.PROTECT,
         related_name="exams", verbose_name="课程",
+    )
+    roster_frozen_at = models.DateTimeField(
+        null=True, blank=True, verbose_name="名单冻结时间"
     )
     created_by = models.ForeignKey(
         User, null=True, blank=True, on_delete=models.SET_NULL, related_name="created_exams"
@@ -93,6 +107,45 @@ class ExamCandidate(models.Model):
         verbose_name_plural = "考生"
 
 
+class ExamDraft(models.Model):
+    """服务端答题草稿：用于断线恢复和更换设备后继续作答。"""
+
+    exam = models.ForeignKey(Exam, on_delete=models.CASCADE, related_name="drafts")
+    problem = models.ForeignKey(Problem, on_delete=models.CASCADE, related_name="exam_drafts")
+    student = models.ForeignKey(User, on_delete=models.CASCADE, related_name="exam_drafts")
+    code = models.TextField(blank=True, default="")
+    language = models.CharField(max_length=16, blank=True, default="")
+    version = models.PositiveIntegerField(default=1)
+    created = models.DateTimeField(auto_now_add=True)
+    updated = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ("exam", "problem", "student")
+        ordering = ["-updated", "-id"]
+        verbose_name = "答题草稿"
+        verbose_name_plural = "答题草稿"
+
+    def __str__(self):
+        return f"{self.student.username}@{self.exam_id}#{self.problem_id}"
+
+
+class ExamCompletion(models.Model):
+    """学生主动结束考试的记录；考试时间结束也视为结束。"""
+
+    exam = models.ForeignKey(Exam, on_delete=models.CASCADE, related_name="completions")
+    student = models.ForeignKey(User, on_delete=models.CASCADE, related_name="exam_completions")
+    finished_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ("exam", "student")
+        ordering = ["-finished_at", "-id"]
+        verbose_name = "考试结束记录"
+        verbose_name_plural = "考试结束记录"
+
+    def __str__(self):
+        return f"{self.student.username}@{self.exam_id}"
+
+
 class Submission(models.Model):
     """
     学生的一次代码提交。
@@ -123,6 +176,10 @@ class Submission(models.Model):
     student = models.ForeignKey(User, on_delete=models.CASCADE, related_name="submissions")
     code = models.TextField(blank=True, default="")
     language = models.CharField(max_length=16, blank=True, default="")
+    request_id = models.CharField(
+        max_length=64, null=True, blank=True, default=None,
+        verbose_name="提交请求编号",
+    )
     status = models.CharField(max_length=16, choices=STATUS_CHOICES, default=STATUS_PENDING)
 
     # 判题结果（判题任务回填）
@@ -153,6 +210,12 @@ class Submission(models.Model):
             models.Index(fields=["exam", "student", "problem"], name="submission_exam_student_q"),
             models.Index(fields=["status", "created"], name="submission_pending_age"),
             models.Index(fields=["status", "judge_started_at"], name="submission_judging_age"),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["student", "exam", "problem", "request_id"],
+                name="unique_submission_request",
+            ),
         ]
         verbose_name = "提交记录"
         verbose_name_plural = "提交记录"

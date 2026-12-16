@@ -17,6 +17,10 @@ urlpatterns = [
     path("api/v1/my/exams", views.MyExamListView.as_view(), name="my_exams"),
     path("api/v1/my/exams/<int:exam_id>", views.MyExamDetailView.as_view(), name="my_exam_detail"),
     path("api/v1/my/exams/<int:exam_id>/submissions", views.MyExamSubmissionsView.as_view(), name="my_exam_submissions"),
+    path("api/v1/my/exams/<int:exam_id>/finish", views.MyExamFinishView.as_view(), name="my_exam_finish"),
+    path("api/v1/my/exams/<int:exam_id>/drafts", views.MyExamDraftListView.as_view(), name="my_exam_drafts"),
+    path("api/v1/my/exams/<int:exam_id>/problems/<int:problem_id>/draft",
+         views.MyExamDraftView.as_view(), name="my_exam_draft"),
     path("api/v1/my/exams/<int:exam_id>/problems/<int:problem_id>/terminal", TerminalView.as_view()),
     path("api/v1/my/exams/<int:exam_id>/problems/<int:problem_id>/terminal/<uuid:session_id>", TerminalView.as_view()),
     path(

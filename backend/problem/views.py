@@ -29,6 +29,12 @@ from .project_package import ProjectPackageError, parse_package, MAX_ARCHIVE_BYT
 logger = logging.getLogger(__name__)
 
 
+def _problem_access_error(request, problem):
+    if not controllers.can_manage_problem(request.user, problem):
+        return Response({"message": "无权管理该题目"}, status=status.HTTP_403_FORBIDDEN)
+    return None
+
+
 def _enqueue_preparation(bundle_id):
     try:
         from judge.tasks import prepare_project_bundle
@@ -271,6 +277,7 @@ class ProblemListView(APIView):
             keyword=request.query_params.get("keyword") or None,
             problem_type=request.query_params.get("type") or None,
             language=request.query_params.get("language") or None,
+            user=request.user,
         )
         return Response(
             {"problems": [controllers.problem_summary(p) for p in problems]},
@@ -390,6 +397,9 @@ class ProblemSampleImportView(APIView):
             if problem is None:
                 return Response({"message": "题目不存在"},
                                 status=status.HTTP_404_NOT_FOUND)
+            denied = _problem_access_error(request, problem)
+            if denied:
+                return denied
             existing = list(problem.samples.values("name", "input_data", "expected_output"))
         duplicates, unique_count = detect_duplicates(samples, existing)
         return Response(
@@ -425,6 +435,9 @@ class ProblemDetailView(APIView):
         problem, ok = controllers.get_problem(kwargs.get("problem_id"))
         if not ok:
             return Response({"message": "题目不存在"}, status=status.HTTP_404_NOT_FOUND)
+        denied = _problem_access_error(request, problem)
+        if denied:
+            return denied
         return Response(controllers.problem_detail(problem), status=status.HTTP_200_OK)
 
     @extend_schema(
@@ -463,6 +476,9 @@ class ProblemDetailView(APIView):
         problem, ok = controllers.get_problem(kwargs.get("problem_id"))
         if not ok:
             return Response({"message": "题目不存在"}, status=status.HTTP_404_NOT_FOUND)
+        denied = _problem_access_error(request, problem)
+        if denied:
+            return denied
 
         try:
             content, fields = _problem_payload(request, problem)
@@ -509,6 +525,9 @@ class ProblemDetailView(APIView):
         problem, ok = controllers.get_problem(kwargs.get("problem_id"))
         if not ok:
             return Response({"message": "题目不存在"}, status=status.HTTP_404_NOT_FOUND)
+        denied = _problem_access_error(request, problem)
+        if denied:
+            return denied
         if not controllers.delete_problem(request.user, problem):
             return Response(
                 {"message": "删除失败，请稍后重试"}, status=status.HTTP_400_BAD_REQUEST
@@ -563,6 +582,9 @@ class ProjectPreparationView(APIView):
         bundle = ProjectBundle.objects.filter(problem_id=problem_id).first()
         if bundle is None or bundle.environment is None:
             return Response({"message": "此题没有自动环境配置"}, status=404)
+        denied = _problem_access_error(request, bundle.problem)
+        if denied:
+            return denied
         if bundle.preparation_status == "preparing":
             return Response({"message": "正在准备，请稍后查看"}, status=409)
         bundle.preparation_status = "pending"

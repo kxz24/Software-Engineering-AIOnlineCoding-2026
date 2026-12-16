@@ -250,10 +250,12 @@ export function resetPassword(
 /** 带 status 的请求错误；status 为 0 表示请求根本没发出去（后端未启动等） */
 export class ApiError extends Error {
     readonly status: number;
+    readonly data?: any;
 
-    constructor(message: string, status: number) {
+    constructor(message: string, status: number, data?: any) {
         super(message);
         this.status = status;
+        this.data = data;
     }
 }
 
@@ -310,7 +312,7 @@ export async function request<T>(
     }
     const json = await readJson(response);
     if (!response.ok) {
-        throw new ApiError(json.message || "请求失败。", response.status);
+        throw new ApiError(json.message || "请求失败。", response.status, json);
     }
     return json as T;
 }
@@ -591,6 +593,7 @@ export interface ExamSummary {
     durationMinutes: number;
     submitLimit: number;
     aiMode: string;
+    scoringMode: "highest" | "last";
     problemCount: number;
     candidateCount: number;
     openToAll: boolean;
@@ -615,6 +618,7 @@ export interface ExamProblemEntry {
 
 /** 管理端考试详情 */
 export interface ExamDetail extends ExamSummary {
+    canReview?: boolean;
     description: string;
     notice: string;
     createdBy: string;
@@ -633,6 +637,7 @@ export interface ExamPayload {
     durationMinutes: number;
     submitLimit: number;
     aiMode: string;
+    scoringMode?: "highest" | "last";
     classId?: number | null;
 }
 
@@ -766,6 +771,11 @@ export interface StudentExamDetail {
     durationMinutes: number;
     submitLimit: number;
     aiMode: string;
+    scoringMode: "highest" | "last";
+    studentFinished: boolean;
+    finishedAt: string | null;
+    problemCount: number;
+    problemsAvailable: boolean;
     problems: StudentProblem[];
 }
 
@@ -865,11 +875,14 @@ export function fetchMyProblemSubmissions(
     return request(Urls.mySubmission(examId, problemId));
 }
 
-function submissionBody(code: SubmissionSource, language?: string) {
-    if (typeof code === "string") return { code, language };
-    if (!(code instanceof File)) return code;
+function submissionBody(code: SubmissionSource, language?: string, requestId?: string) {
+    if (typeof code === "string") return { code, language, requestId };
+    if (!(code instanceof File)) return { ...code, language, requestId };
     const form = new FormData();
     form.append("archive", code);
+    if (requestId) {
+        form.append("requestId", requestId);
+    }
     return form;
 }
 
@@ -879,12 +892,40 @@ export function submitCode(
     problemId: number,
     code: SubmissionSource,
     language?: string,
-    files?: Record<string, string>
+    files?: Record<string, string>,
+    requestId?: string
 ): Promise<{ submission: { id: number; problemId: number; status: string; created: string }; used: number; remaining: number }> {
     return request(Urls.mySubmission(examId, problemId), {
         method: "POST",
-        body: files ? { files, language } : submissionBody(code, language),
+        body: files ? { files, language, requestId } : submissionBody(code, language, requestId),
     });
+}
+
+export interface ExamDraft {
+    problemId: number;
+    code: string;
+    language: string;
+    version: number;
+    updated: string;
+}
+
+/** 当前考试的服务端草稿 */
+export function fetchExamDrafts(examId: number): Promise<{ drafts: ExamDraft[] }> {
+    return request(Urls.myExamDrafts(examId));
+}
+
+/** 保存单题服务端草稿；version 用于冲突检测。 */
+export function saveExamDraft(
+    examId: number,
+    problemId: number,
+    payload: { code: string; language: string; version: number }
+): Promise<{ draft: ExamDraft }> {
+    return request(Urls.myExamDraft(examId, problemId), { method: "PUT", body: payload });
+}
+
+/** 学生主动结束整场考试 */
+export function finishExam(examId: number): Promise<{ message: string; finishedAt: string }> {
+    return request(Urls.myExamFinish(examId), { method: "POST" });
 }
 
 /** 单条提交详情（判题结果轮询） */

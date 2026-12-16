@@ -45,7 +45,7 @@ function CodeScoreCard({ result, refresh }: { result: CodeScore; refresh?: () =>
             <strong>{result.score}{result.maxScore !== null && <small> / {result.maxScore}</small>}</strong>
             {result.verdict && <span>{verdictMeta(result.verdict).label}</span>}
         </> : <span>{scoreStatus[result.status]}</span>}
-        <div>{result.status !== "unsubmitted" && <span>本题最后一次正式提交 #{result.submissionId}</span>}
+        <div>{result.status !== "unsubmitted" && <span>本题计分提交 #{result.submissionId}</span>}
             {refresh && <button type="button" onClick={refresh}>刷新结果</button>}</div>
     </section>;
 }
@@ -126,7 +126,7 @@ export function ExaminerSettlement({ data, loadCall, assessment, codeScore, onRe
                     </header>
                     {codeScore?.status === "judged" && codeScore.low && (
                         <p className="settlement-score-note" role="note">
-                            <strong>交付结果偏低</strong>　本题最后一次提交得 {codeScore.score} 分，低于满分的 60%。
+                            <strong>交付结果偏低</strong>　本题计分提交得 {codeScore.score} 分，低于满分的 60%。
                             {codeScore.verdict && <>判题结果为“{verdictMeta(codeScore.verdict).label}”。</>}
                         </p>
                     )}

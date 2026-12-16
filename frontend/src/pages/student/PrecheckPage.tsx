@@ -139,7 +139,7 @@ export function PrecheckPage() {
         { label: "开始时间", value: formatDateTime(exam.startTime) },
         { label: "结束时间", value: formatDateTime(exam.endTime) },
         { label: "考试时长", value: `${exam.durationMinutes} 分钟` },
-        { label: "题目数量", value: `${exam.problems.length} 道题` },
+        { label: "题目数量", value: `${exam.problemCount ?? exam.problems.length} 道题` },
         { label: "AI 模式", value: `${AiModeLabels[exam.aiMode] || exam.aiMode}模式` },
         { label: "提交次数", value: `每题 ${exam.submitLimit} 次` },
     ] : [];

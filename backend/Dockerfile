@@ -16,7 +16,7 @@ RUN npm run build
 FROM python:3.11-slim-bookworm AS backend
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PYTHONPATH=/code:/deploy-data \
+    PYTHONPATH=/code \
     DJANGO_SETTINGS_MODULE=app.settings_prod
 WORKDIR /code
 RUN apt-get update \
@@ -31,7 +31,7 @@ CMD ["gunicorn", "app.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", 
 FROM python:3.11-slim-bookworm AS agent_worker
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PYTHONPATH=/code:/deploy-data \
+    PYTHONPATH=/code \
     DJANGO_SETTINGS_MODULE=app.settings_prod \
     LITELLM_LOCAL_MODEL_COST_MAP=True
 WORKDIR /code

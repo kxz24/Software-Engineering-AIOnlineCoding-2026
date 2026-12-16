@@ -88,6 +88,12 @@ def _validate_fields(content, partial=False, user=None):
         if value not in ai_choices:
             return None, f"AI 策略仅支持 {'/'.join(ai_choices)}"
         fields["ai_mode"] = value
+    scoring_choices = [key for key, _ in Exam.SCORING_MODE_CHOICES]
+    if has("scoringMode"):
+        value = content.get("scoringMode")
+        if value not in scoring_choices:
+            return None, f"计分方式仅支持 {'/'.join(scoring_choices)}"
+        fields["scoring_mode"] = value
 
     if has("classId"):
         value = content.get("classId")
@@ -144,6 +150,12 @@ def _load_exam(exam_id):
     return controllers.get_exam(exam_id)
 
 
+def _exam_access_error(request, exam):
+    if not controllers.can_manage_exam(request.user, exam):
+        return Response({"message": "无权管理该考试"}, status=status.HTTP_403_FORBIDDEN)
+    return None
+
+
 def _exam_response_or_error(result):
     """控制器返回 (reason, False) 时统一包装成 400 响应"""
     reason, ok = result
@@ -172,7 +184,10 @@ class ExamListView(APIView):
 
     @role_required(User.ROLE_ADMIN, User.ROLE_TEACHER)
     def get(self, request, *args, **kwargs):
-        exams = controllers.list_exams(status=request.query_params.get("status") or None)
+        exams = controllers.list_exams(
+            status=request.query_params.get("status") or None,
+            user=request.user,
+        )
         return Response(
             {"exams": controllers.exam_summaries(exams, reviewer=request.user)},
             status=status.HTTP_200_OK,
@@ -193,6 +208,7 @@ class ExamListView(APIView):
                     "submitLimit": {"type": "integer", "description": "每题提交次数上限"},
                     "aiMode": {"type": "string", "description": "limited / open / closed"},
                     "classId": {"type": "integer", "description": "课程 id"},
+                    "scoringMode": {"type": "string", "description": "highest / last"},
                 },
                 "required": ["title"],
             }
@@ -217,13 +233,19 @@ class ExamDetailView(APIView):
         exam, ok = _load_exam(kwargs.get("exam_id"))
         if not ok:
             return Response({"message": "考试不存在"}, status=status.HTTP_404_NOT_FOUND)
-        return Response(controllers.exam_detail(exam), status=status.HTTP_200_OK)
+        denied = _exam_access_error(request, exam)
+        if denied:
+            return denied
+        return Response(controllers.exam_detail(exam, reviewer=request.user), status=status.HTTP_200_OK)
 
     @role_required(User.ROLE_ADMIN, User.ROLE_TEACHER)
     def patch(self, request, *args, **kwargs):
         exam, ok = _load_exam(kwargs.get("exam_id"))
         if not ok:
             return Response({"message": "考试不存在"}, status=status.HTTP_404_NOT_FOUND)
+        denied = _exam_access_error(request, exam)
+        if denied:
+            return denied
         frozen = _frozen_error(exam)
         if frozen:
             return frozen
@@ -239,6 +261,9 @@ class ExamDetailView(APIView):
         exam, ok = _load_exam(kwargs.get("exam_id"))
         if not ok:
             return Response({"message": "考试不存在"}, status=status.HTTP_404_NOT_FOUND)
+        denied = _exam_access_error(request, exam)
+        if denied:
+            return denied
         error = _exam_response_or_error(controllers.delete_exam(request.user, exam))
         if error:
             return error
@@ -253,6 +278,9 @@ class ExamProblemsView(APIView):
         exam, ok = _load_exam(kwargs.get("exam_id"))
         if not ok:
             return Response({"message": "考试不存在"}, status=status.HTTP_404_NOT_FOUND)
+        denied = _exam_access_error(request, exam)
+        if denied:
+            return denied
         frozen = _frozen_error(exam)
         if frozen:
             return frozen
@@ -273,6 +301,9 @@ class ExamCandidatesView(APIView):
         exam, ok = _load_exam(kwargs.get("exam_id"))
         if not ok:
             return Response({"message": "考试不存在"}, status=status.HTTP_404_NOT_FOUND)
+        denied = _exam_access_error(request, exam)
+        if denied:
+            return denied
         frozen = _frozen_error(exam)
         if frozen:
             return frozen
@@ -298,6 +329,9 @@ class ExamActionView(APIView):
         exam, ok = _load_exam(exam_id)
         if not ok:
             return Response({"message": "考试不存在"}, status=status.HTTP_404_NOT_FOUND)
+        denied = _exam_access_error(request, exam)
+        if denied:
+            return denied
         handler = {
             "publish": controllers.publish_exam,
             "withdraw": controllers.withdraw_exam,
@@ -325,6 +359,9 @@ class ExamSubmissionsView(APIView):
         exam, ok = _load_exam(kwargs.get("exam_id"))
         if not ok:
             return Response({"message": "考试不存在"}, status=status.HTTP_404_NOT_FOUND)
+        denied = _exam_access_error(request, exam)
+        if denied:
+            return denied
         problem_id = request.query_params.get("problemId")
         submissions = controllers.exam_submissions(exam, problem_id)
         return Response(
@@ -341,6 +378,91 @@ class MyExamListView(APIView):
         return Response(
             {"exams": controllers.student_exams(request.user)}, status=status.HTTP_200_OK
         )
+
+
+class MyExamFinishView(APIView):
+    """学生主动结束整场考试。"""
+
+    @login_required
+    def post(self, request, exam_id, *args, **kwargs):
+        exam, ok = _load_exam(exam_id)
+        if not ok:
+            return Response({"message": "考试不存在"}, status=status.HTTP_404_NOT_FOUND)
+        result, code_status, ok = controllers.finish_exam(request.user, exam)
+        if not ok:
+            return Response({"message": result}, status=code_status)
+        return Response(
+            {
+                "message": "考试已结束",
+                "finishedAt": result.finished_at.isoformat(),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+def _draft_exam(request, exam_id, problem_id=None):
+    exam, ok = _load_exam(exam_id)
+    if not ok or exam.status == Exam.STATUS_DRAFT:
+        return None, Response({"message": "考试不存在"}, status=status.HTTP_404_NOT_FOUND)
+    if not controllers.is_candidate(exam, request.user):
+        return None, Response({"message": "不在本场考试的名单中"}, status=403)
+    if controllers._student_status(exam) != "ongoing":
+        return None, Response({"message": "考试未在进行中"}, status=403)
+    if controllers.is_finished(exam, request.user):
+        return None, Response({"message": "考试已结束"}, status=403)
+    if problem_id is not None:
+        problem = Problem.objects.filter(pk=problem_id, problem_exams__exam=exam).first()
+        if problem is None:
+            return None, Response({"message": "本场考试没有这道题"}, status=404)
+        if problem.type != Problem.TYPE_ALGORITHM:
+            return None, Response({"message": "工程题请使用工作区保存"}, status=400)
+    return exam, None
+
+
+class MyExamDraftListView(APIView):
+    """当前考试下该学生的全部服务端草稿。"""
+
+    @login_required
+    def get(self, request, exam_id, *args, **kwargs):
+        exam, error = _draft_exam(request, exam_id)
+        if error:
+            return error
+        return Response(
+            {"drafts": controllers.list_exam_drafts(exam, request.user)},
+            status=status.HTTP_200_OK,
+        )
+
+
+class MyExamDraftView(APIView):
+    """单题服务端草稿读取与保存。"""
+
+    @login_required
+    def get(self, request, exam_id, problem_id, *args, **kwargs):
+        exam, error = _draft_exam(request, exam_id, problem_id)
+        if error:
+            return error
+        return Response(
+            {"draft": controllers.exam_draft_payload(
+                controllers.get_exam_draft(exam, request.user, problem_id)
+            )},
+            status=status.HTTP_200_OK,
+        )
+
+    @login_required
+    def put(self, request, exam_id, problem_id, *args, **kwargs):
+        exam, error = _draft_exam(request, exam_id, problem_id)
+        if error:
+            return error
+        content = request.data or {}
+        result, code_status, ok = controllers.save_exam_draft(
+            request.user, exam, problem_id,
+            content.get("code"), content.get("language"), content.get("version", 0),
+        )
+        if not ok:
+            if isinstance(result, dict):
+                return Response(result, status=code_status)
+            return Response({"message": result}, status=code_status)
+        return Response({"draft": result}, status=status.HTTP_200_OK)
 
 
 class MyExamDetailView(APIView):
@@ -402,8 +524,8 @@ class MyProjectWorkspaceView(APIView):
         if request.user.role != User.ROLE_STUDENT or not controllers.is_candidate(exam, request.user):
             return Response({"message": "仅本场考生可访问工作区"}, status=403)
         phase = controllers._student_status(exam)
-        if phase == "upcoming" or (save and phase != "ongoing"):
-            return Response({"message": "仅可在考试进行期间编辑工程"}, status=403)
+        if phase != "ongoing" or controllers.is_finished(exam, request.user):
+            return Response({"message": "仅可在考试进行期间访问工程"}, status=403)
         problem = Problem.objects.filter(
             pk=problem_id, problem_exams__exam=exam,
             type=Problem.TYPE_ENGINEERING, judge_profile=Problem.JUDGE_SCRIPT,
@@ -431,6 +553,8 @@ class MyProjectAssetView(APIView):
             return Response({"message": "考试不存在"}, status=404)
         if not controllers.is_candidate(exam, request.user):
             return Response({"message": "不在本场考试的名单中"}, status=403)
+        if controllers._student_status(exam) != "ongoing" or controllers.is_finished(exam, request.user):
+            return Response({"message": "仅可在考试进行期间下载附件"}, status=403)
         field = {"starter.zip": "project_starter", "public.py": "project_public"}.get(asset)
         if field is None:
             return Response({"message": "附件不存在"}, status=404)
@@ -470,6 +594,7 @@ class MySubmissionView(APIView):
                 "properties": {
                     "code": {"type": "string", "description": "代码正文"},
                     "language": {"type": "string", "description": "语言，缺省用题目语言"},
+                    "requestId": {"type": "string", "description": "本次提交的幂等请求编号"},
                 },
                 "required": ["code"],
             },
@@ -522,6 +647,7 @@ class MySubmissionView(APIView):
         submission, code_status, ok = controllers.create_submission(
             request.user, exam, kwargs.get("problem_id"), code,
             str(content.get("language") or ""), archive=archive,
+            request_id=content.get("requestId"),
         )
         if not ok:
             return Response({"message": submission}, status=code_status)

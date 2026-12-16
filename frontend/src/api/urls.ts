@@ -53,6 +53,10 @@ export const Urls = {
     myExams: "/api/v1/my/exams", // GET 学生
     myExamDetail: (examId: number) => `/api/v1/my/exams/${examId}`, // GET
     myExamSubmissions: (examId: number) => `/api/v1/my/exams/${examId}/submissions`, // GET
+    myExamFinish: (examId: number) => `/api/v1/my/exams/${examId}/finish`, // POST 结束考试
+    myExamDrafts: (examId: number) => `/api/v1/my/exams/${examId}/drafts`, // GET 服务端草稿
+    myExamDraft: (examId: number, problemId: number) =>
+        `/api/v1/my/exams/${examId}/problems/${problemId}/draft`, // GET / PUT 单题草稿
     mySubmission: (examId: number, problemId: number) =>
         `/api/v1/my/exams/${examId}/problems/${problemId}/submissions`, // GET / POST
     projectWorkspace: (examId: number, problemId: number) =>

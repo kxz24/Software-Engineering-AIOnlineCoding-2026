@@ -19,7 +19,9 @@ from .review_jobs import enqueue, expire_jobs
 def teacher_exams(user):
     if user.role != User.ROLE_TEACHER:
         return Exam.objects.none()
-    return Exam.objects.filter(created_by=user)
+    return Exam.objects.filter(
+        Q(created_by=user) | Q(course_class__owner=user)
+    ).distinct()
 
 
 def examiner_session(session_id, user):

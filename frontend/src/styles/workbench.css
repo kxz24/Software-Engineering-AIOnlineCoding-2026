@@ -489,3 +489,10 @@
 .wb-root .terminal-error { color: #b91c1c; }
 .wb-root .terminal-screen { height: 280px; padding: 8px; background: #0f172a; border-radius: 6px; }
 .wb-root .terminal-panel :focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+
+  .wb-root .btn-finish {
+    height: 34px; padding: 0 12px; border-radius: 8px;
+    background: #fff; color: #b91c1c; border: 1px solid #fecaca;
+    font-size: 12px; font-weight: 600;
+  }
+  .wb-root .btn-finish:disabled { opacity: .5; }

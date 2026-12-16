@@ -26,7 +26,6 @@ npm test -- --watchAll=false  # 页面冒烟测试（src/pages.smoke.test.tsx）
 
 ```bash
 cd backend
-python manage.py makemigrations user problem exam   # 迁移文件被 backend/.gitignore 忽略，需各自本地生成
 python manage.py migrate
 python manage.py runserver 127.0.0.1:8000
 ```

@@ -153,9 +153,15 @@ export function ResultPage() {
                     <Link className="btn btn-secondary" to={Routes.examList}>
                         <Icon name="arrow-left" size={14}/>返回我的考试
                     </Link>
-                    <Link className="btn btn-primary" to={Routes.examWorkbench(examId)}>
-                        <Icon name="code" size={14}/>返回工作台
-                    </Link>
+                    {finished ? (
+                        <Link className="btn btn-primary" to={Routes.examReport(examId)}>
+                            <Icon name="file-text" size={14}/>查看报告
+                        </Link>
+                    ) : (
+                        <Link className="btn btn-primary" to={Routes.examWorkbench(examId)}>
+                            <Icon name="code" size={14}/>返回工作台
+                        </Link>
+                    )}
                 </div>
             </div>
 
@@ -287,7 +293,8 @@ export function ResultPage() {
                                     })}
                                     <div className="submit-rule">
                                         <Icon name="clock" size={11}/>
-                                        每题限交 {exam.submitLimit} 次；同一题取最高分。
+                                        每题限交 {exam.submitLimit} 次；
+                                        {exam.scoringMode === "last" ? "取最后一次有效提交。" : "取最高分。"}
                                     </div>
                                 </div>
                             </div>

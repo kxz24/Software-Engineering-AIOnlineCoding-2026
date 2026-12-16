@@ -52,16 +52,27 @@ export function ReportPage() {
         }));
     }, [exam, submissions]);
 
-    /** 每题的最高已判分（同一题多次提交取最高分） */
+    /** 按考试计分方式汇总每题得分。 */
     const bestByProblem = useMemo(() => {
         const map = new Map<number, number>();
+        const lastAt = new Map<number, string>();
+        const mode = exam?.scoringMode || "highest";
         submissions.forEach(item => {
-            if (item.status === "judged") {
+            if (item.status !== "judged") {
+                return;
+            }
+            if (mode === "last") {
+                const previous = lastAt.get(item.problemId) || "";
+                if (!previous || item.created >= previous) {
+                    lastAt.set(item.problemId, item.created);
+                    map.set(item.problemId, item.score || 0);
+                }
+            } else {
                 map.set(item.problemId, Math.max(map.get(item.problemId) || 0, item.score || 0));
             }
         });
         return map;
-    }, [submissions]);
+    }, [submissions, exam?.scoringMode]);
 
     const involved = perProblem.filter(item => item.used > 0).length;
     const finished = exam?.status === "finished";
@@ -111,10 +122,10 @@ export function ReportPage() {
                     {/* 总览：评测接入前没有分数，展示收卷状态 */}
                     <div className="report-summary">
                         <div className="rs-score">
-                            <div className="rs-label">当前最高分</div>
+                            <div className="rs-label">当前得分</div>
                             <div className="rs-value">{bestTotal} <span>/ {maxTotal}</span></div>
                             <div className="rs-note">
-                                {finished ? "考试已结束，成绩取每题最高分" : "考试进行中，分数随判题更新"}
+                                {finished ? "考试已结束" : "考试进行中"}
                             </div>
                         </div>
                         <div className="rs-item">

@@ -207,6 +207,8 @@ class AssessmentAccessTests(AgentBaseTestCase):
         from .assessment import PROMPT_VERSION
         self.auth(self.teacher_token)
         self.assertEqual(self.client.get(self.url).json()["codeScore"], {"status": "unsubmitted"})
+        self.exam.scoring_mode = "last"
+        self.exam.save(update_fields=["scoring_mode"])
         self.exam.exam_problems.update(score=50)
         fields = dict(exam=self.exam, student=self.student, problem=self.problem,
                       status="judged", verdict="accepted", score=50)
@@ -242,6 +244,8 @@ class AssessmentAccessTests(AgentBaseTestCase):
     def test_unconfirmed_score_never_appears_as_zero_or_previous_grade(self):
         from exam.models import Submission
         self.auth(self.teacher_token)
+        self.exam.scoring_mode = "last"
+        self.exam.save(update_fields=["scoring_mode"])
         fields = dict(exam=self.exam, student=self.student, problem=self.problem)
         Submission.objects.create(**fields, status="judged", verdict="accepted", score=100)
         current = Submission.objects.create(**fields)

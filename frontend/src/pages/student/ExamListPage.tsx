@@ -167,7 +167,6 @@ export function ExamListPage() {
                         <div className="stat-value">{submissionTotal}</div>
                         <div className="stat-label">我的提交</div>
                     </div>
-                    <span className="stat-trend">成绩取每题最高分</span>
                 </div>
             </div>
 
