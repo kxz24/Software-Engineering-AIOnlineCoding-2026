@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { StudentLayout } from "../../layouts/StudentLayout";
 import { Icon } from "../../components/Icon";
 import { Routes } from "../../api/urls";
@@ -11,6 +11,8 @@ import { ApiError, fetchMyExams, MyExamSummary } from "../../api/client";
  * 报告展示每题最高分之和与提交统计；过程评分随后续迭代开放。
  */
 export function ReportsPage() {
+    const location = useLocation();
+    const courseFilter = new URLSearchParams(location.search).get("course");
     const [exams, setExams] = useState<MyExamSummary[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -32,8 +34,11 @@ export function ReportsPage() {
     useEffect(load, []);
 
     // 已完成的考试可直接看报告；进行中 / 待考的也可进入查看提交情况
-    const finished = exams.filter(exam => exam.studentStatus === "finished");
-    const active = exams.filter(exam => exam.studentStatus !== "finished");
+    const scopedExams = courseFilter
+        ? exams.filter(exam => String(exam.classId) === courseFilter)
+        : exams;
+    const finished = scopedExams.filter(exam => exam.studentStatus === "finished");
+    const active = scopedExams.filter(exam => exam.studentStatus !== "finished");
 
     return (
         <StudentLayout active="reports">
@@ -103,8 +108,7 @@ export function ReportsPage() {
                     </tbody>
                 </table>
                 <div className="table-footer">
-                    <span>进行中 / 待考 {active.length} 场（在「我的考试」进入）</span>
-                    <span className="muted">成绩取每题最高分</span>
+                    <span>进行中 / 待考 {active.length} 场</span>
                 </div>
             </div>
         </StudentLayout>

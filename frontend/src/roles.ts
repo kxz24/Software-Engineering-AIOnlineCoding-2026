@@ -31,7 +31,7 @@ export const Roles: Record<Role, RoleMeta> = {
     student: {
         label: "学生",
         description: "参加在线编程考试，查看答题记录与过程报告。",
-        home: "/exams",
+        home: "/classes",
     },
 };
 

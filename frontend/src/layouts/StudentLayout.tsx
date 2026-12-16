@@ -27,10 +27,10 @@ export function StudentLayout({ active, children }: Props) {
     const history = useHistory();
 
     const navItems: { key: StudentNav; label: string; to: string }[] = [
-        { key: "exams", label: "我的考试", to: Routes.examList },
-        { key: "reports", label: "成绩报告", to: Routes.reports },
         { key: "classes", label: "我的课程", to: Routes.classes },
+        { key: "exams", label: "我的考试", to: Routes.examList },
         { key: "practice", label: "自由练习", to: Routes.practice },
+        { key: "reports", label: "成绩报告", to: Routes.reports },
         { key: "account", label: "个人中心", to: Routes.account },
     ];
 

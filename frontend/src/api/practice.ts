@@ -17,6 +17,7 @@ export interface PracticeProblemSummary {
     testCount: number;
     commentCount: number;
     classNames?: string[];
+    classIds?: number[];
     updated: string | null;
 }
 

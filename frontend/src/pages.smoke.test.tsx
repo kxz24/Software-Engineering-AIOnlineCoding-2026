@@ -16,6 +16,7 @@ import { ReportsPage } from "./pages/student/ReportsPage";
 import { PracticeListPage } from "./pages/student/PracticeListPage";
 import { PracticePage } from "./pages/student/PracticePage";
 import { StudentClassesPage } from "./pages/student/StudentClassesPage";
+import { StudentCoursePage } from "./pages/student/StudentCoursePage";
 import { AccountPage } from "./pages/AccountPage";
 import { ExamManagePage } from "./pages/teacher/ExamManagePage";
 import { ExamCreatePage } from "./pages/teacher/ExamCreatePage";
@@ -38,6 +39,7 @@ const Pages: { name: string; path: string; component: React.ComponentType<any> }
     { name: "practice-list", path: "/practice", component: PracticeListPage },
     { name: "practice", path: "/practice/:problemId", component: PracticePage },
     { name: "student-classes", path: "/classes", component: StudentClassesPage },
+    { name: "student-course", path: "/courses/:courseId", component: StudentCoursePage },
     { name: "account", path: "/account", component: AccountPage },
     { name: "manage", path: "/manage", component: ExamManagePage },
     { name: "create", path: "/manage/new", component: ExamCreatePage },

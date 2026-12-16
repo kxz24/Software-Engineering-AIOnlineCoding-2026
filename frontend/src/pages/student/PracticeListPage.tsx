@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { StudentLayout } from "../../layouts/StudentLayout";
 import { Icon } from "../../components/Icon";
 import { Routes } from "../../api/urls";
@@ -34,6 +34,8 @@ const LanguageLabels: Record<string, string> = {
  * 题目由教师在题库中勾选「开放自由练习」后出现。
  */
 export function PracticeListPage() {
+    const location = useLocation();
+    const courseFilter = new URLSearchParams(location.search).get("course");
     const [problems, setProblems] = useState<PracticeProblemSummary[]>([]);
     const [keyword, setKeyword] = useState("");
     const [difficulty, setDifficulty] = useState("");
@@ -61,7 +63,10 @@ export function PracticeListPage() {
 
     useEffect(load, []);   // 首次进入加载，筛选由按钮触发
 
-    const commentTotal = problems.reduce((sum, item) => sum + item.commentCount, 0);
+    const visibleProblems = courseFilter
+        ? problems.filter(item => (item.classIds || []).includes(Number(courseFilter)))
+        : problems;
+    const commentTotal = visibleProblems.reduce((sum, item) => sum + item.commentCount, 0);
 
     return (
         <StudentLayout active="practice">
@@ -69,7 +74,7 @@ export function PracticeListPage() {
                 <div>
                     <div className="page-title">自由练习</div>
                     <div className="page-sub">
-                        共 {problems.length} 道题 · {commentTotal} 条讨论
+                        共 {visibleProblems.length} 道题 · {commentTotal} 条讨论
                     </div>
                 </div>
                 <div className="page-actions">
@@ -121,7 +126,7 @@ export function PracticeListPage() {
                     <div>
                         <div className="card-title">开放练习的题目</div>
                     </div>
-                    <span className="badge blue">{problems.length} 题</span>
+                    <span className="badge blue">{visibleProblems.length} 题</span>
                 </div>
                 <table className="table">
                     <thead>
@@ -140,14 +145,14 @@ export function PracticeListPage() {
                     {loading && (
                         <tr><td colSpan={8} className="muted">加载中…</td></tr>
                     )}
-                    {!loading && problems.length === 0 && (
+                    {!loading && visibleProblems.length === 0 && (
                         <tr>
                             <td colSpan={8} className="muted" style={{ textAlign: "center" }}>
                                 {error ? "加载失败" : "暂无开放自由练习的题目，请等待老师在题库中开放"}
                             </td>
                         </tr>
                     )}
-                    {problems.map(problem => (
+                    {visibleProblems.map(problem => (
                         <tr key={problem.id}>
                             <td>
                                 <div className="strong">{problem.title}</div>
@@ -173,8 +178,7 @@ export function PracticeListPage() {
                     </tbody>
                 </table>
                 <div className="table-footer">
-                    <span>共 {problems.length} 道开放练习</span>
-                    <span className="muted">练习提交不占用考试次数，不影响考试成绩</span>
+                    <span>共 {visibleProblems.length} 道开放练习</span>
                 </div>
             </div>
         </StudentLayout>

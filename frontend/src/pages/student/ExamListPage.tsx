@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { StudentLayout } from "../../layouts/StudentLayout";
 import { Icon } from "../../components/Icon";
 import { Routes } from "../../api/urls";
@@ -20,12 +20,7 @@ const AiModeLabels: Record<string, string> = {
     closed: "关闭",
 };
 
-const Rules = [
-    { title: "提前完成自检", desc: "建议提前 15 分钟检查浏览器、网络与编辑器环境。" },
-    { title: "AI 使用策略", desc: "按每场考试配置：开放 / 受限 / 关闭，全程留痕。" },
-    { title: "网络与数据", desc: "考试期间遵守考场纪律；平台不录屏、不采集摄像头。" },
-    { title: "申诉时限", desc: "成绩发布后 48 小时内可发起申诉，逾期不再受理。" },
-];
+const Rules = ["提前完成自检", "AI 使用策略", "网络与数据", "申诉时限"];
 
 /** 英雄区展示的考试：进行中优先，其次最近一场待考 */
 function pickFeatured(exams: MyExamSummary[]): MyExamSummary | null {
@@ -41,6 +36,8 @@ function pickFeatured(exams: MyExamSummary[]): MyExamSummary | null {
 
 /** 02 我的考试：真实数据。成绩列展示每题最高分之和 */
 export function ExamListPage() {
+    const location = useLocation();
+    const courseFilter = new URLSearchParams(location.search).get("course");
     const [filter, setFilter] = useState<Filter>("all");
     const [exams, setExams] = useState<MyExamSummary[]>([]);
     const [loading, setLoading] = useState(true);
@@ -69,17 +66,21 @@ export function ExamListPage() {
         return () => window.clearInterval(timer);
     }, []);
 
+    const scopedExams = useMemo(() => (
+        courseFilter ? exams.filter(exam => String(exam.classId) === courseFilter) : exams
+    ), [exams, courseFilter]);
+
     const visible = useMemo(() => {
         if (filter === "all") {
-            return exams;
+            return scopedExams;
         }
-        return exams.filter(exam => exam.studentStatus === filter);
-    }, [exams, filter]);
+        return scopedExams.filter(exam => exam.studentStatus === filter);
+    }, [scopedExams, filter]);
 
-    const featured = pickFeatured(exams);
-    const upcomingCount = exams.filter(e => e.studentStatus === "upcoming").length;
-    const finishedCount = exams.filter(e => e.studentStatus === "finished").length;
-    const submissionTotal = exams.reduce((sum, e) => sum + e.mySubmissions, 0);
+    const featured = pickFeatured(scopedExams);
+    const upcomingCount = scopedExams.filter(e => e.studentStatus === "upcoming").length;
+    const finishedCount = scopedExams.filter(e => e.studentStatus === "finished").length;
+    const submissionTotal = scopedExams.reduce((sum, e) => sum + e.mySubmissions, 0);
 
     // 进行中 → 距结束；待考 → 距开始
     const featuredOngoing = featured?.studentStatus === "ongoing";
@@ -133,7 +134,6 @@ export function ExamListPage() {
                             <span><Icon name="shield-check" size={13}/>AI {AiModeLabels[featured.aiMode] || featured.aiMode}模式</span>
                             <span><Icon name="file-text" size={13}/>{featured.problemCount} 道题</span>
                         </div>
-                        <div className="hero-note">建议提前 15 分钟完成环境自检；开考 15 分钟后禁止入场。</div>
                     </div>
                     <div className="exam-hero-right">
                         <div className="countdown-label">{featuredOngoing ? "距结束" : "距开始"}</div>
@@ -176,7 +176,7 @@ export function ExamListPage() {
                     <div className="card-head">
                         <div>
                             <div className="card-title">全部考试</div>
-                            <div className="card-sub">共 {exams.length} 场考试</div>
+                            <div className="card-sub">共 {scopedExams.length} 场考试</div>
                         </div>
                         <div className="tabs-inline">
                             {Filters.map(item => (
@@ -207,7 +207,7 @@ export function ExamListPage() {
                         {!loading && visible.length === 0 && (
                             <tr>
                                 <td colSpan={7} className="muted" style={{ textAlign: "center" }}>
-                                    {exams.length === 0 ? "暂无考试，请等待老师发布" : "该状态下暂无考试"}
+                                    {scopedExams.length === 0 ? "暂无考试" : "该状态下暂无考试"}
                                 </td>
                             </tr>
                         )}
@@ -243,8 +243,7 @@ export function ExamListPage() {
                         </tbody>
                     </table>
                     <div className="table-footer">
-                        <span>当前显示 {visible.length} / {exams.length} 场</span>
-                        <span className="muted">成绩取每题最高分</span>
+                        <span>当前显示 {visible.length} / {scopedExams.length} 场</span>
                     </div>
                 </div>
 
@@ -256,11 +255,10 @@ export function ExamListPage() {
                         </div>
                         <div className="card-body">
                             {Rules.map((rule, index) => (
-                                <div className="rule-item" key={rule.title}>
+                                <div className="rule-item" key={rule}>
                                     <span className="rule-num">{index + 1}</span>
                                     <div>
-                                        <div className="rule-title">{rule.title}</div>
-                                        <div className="rule-desc">{rule.desc}</div>
+                                        <div className="rule-title">{rule}</div>
                                     </div>
                                 </div>
                             ))}

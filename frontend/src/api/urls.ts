@@ -29,6 +29,12 @@ export const Urls = {
     classMembers: (classId: number) => `/api/v1/classes/${classId}/members`,
     classMember: (classId: number, studentId: number) => `/api/v1/classes/${classId}/members/${studentId}`,
     classInviteCode: (classId: number) => `/api/v1/classes/${classId}/invite-code`,
+    classApproval: (classId: number) => `/api/v1/classes/${classId}/approval`,
+    classMaterials: (classId: number) => `/api/v1/classes/${classId}/materials`,
+    classMaterialDetail: (classId: number, materialId: number) =>
+        `/api/v1/classes/${classId}/materials/${materialId}`,
+    classMaterialDownload: (classId: number, materialId: number) =>
+        `/api/v1/classes/${classId}/materials/${materialId}/download`,
 
     problems: "/api/v1/problems", // GET 教师列表 / POST 创建
     projectImport: "/api/v1/problems/import-project", // POST ZIP
@@ -81,6 +87,7 @@ export const Routes = {
     account: "/account",
     /** 课程（学生） */
     classes: "/classes",
+    courseDetail: (courseId: string | number) => `/courses/${courseId}`,
     /** 课程管理（教师 / 管理员） */
     manageClasses: "/manage/classes",
     /** 学生端自由练习 */

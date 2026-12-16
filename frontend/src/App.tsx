@@ -16,6 +16,7 @@ import { ReportPage } from "./pages/student/ReportPage";
 import { ReportsPage } from "./pages/student/ReportsPage";
 import { PracticeListPage } from "./pages/student/PracticeListPage";
 import { StudentClassesPage } from "./pages/student/StudentClassesPage";
+import { StudentCoursePage } from "./pages/student/StudentCoursePage";
 import { PracticePage } from "./pages/student/PracticePage";
 import { AccountPage } from "./pages/AccountPage";
 import { ExamManagePage } from "./pages/teacher/ExamManagePage";
@@ -133,6 +134,8 @@ export function App() {
                    render={() => <RequireRole roles={["student", "teacher", "admin"]}><AccountPage/></RequireRole>}/>
             <Route exact path={Routes.classes}
                    render={() => <RequireRole roles={["student"]}><StudentClassesPage/></RequireRole>}/>
+            <Route exact path="/courses/:courseId"
+                   render={() => <RequireRole roles={["student"]}><StudentCoursePage/></RequireRole>}/>
             <Route exact path={Routes.practice}
                    render={() => <RequireRole roles={["student"]}><PracticeListPage/></RequireRole>}/>
             <Route exact path="/practice/:problemId"

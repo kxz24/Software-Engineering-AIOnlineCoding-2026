@@ -1,5 +1,7 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useHistory } from "react-router-dom";
+import { useSelector } from "react-redux";
+import { Store } from "../../store";
 import { TeacherLayout } from "../../layouts/TeacherLayout";
 import { Icon } from "../../components/Icon";
 import { toast } from "../../components/Toast";
@@ -8,11 +10,17 @@ import { useClasses } from "../useClasses";
 import { ApiError } from "../../api/client";
 import {
     CourseClass,
+    CourseMaterial,
     StudentSearchResult,
     addClassMembers,
     createClass,
+    createCourseMaterial,
+    deleteCourseMaterial,
+    downloadCourseMaterial,
+    fetchCourseMaterials,
     regenerateClassCode,
     removeClassMember,
+    reviewClass,
     searchStudents,
 } from "../../api/classes";
 
@@ -23,14 +31,34 @@ const inputStyle: React.CSSProperties = { height: 32, fontSize: 12 };
  */
 export function ClassManagePage() {
     const history = useHistory();
+    const user = useSelector((s: Store) => s.user);
+    const isAdmin = user?.role === "admin";
     const { classes, setClasses, loading, error, load } = useClasses();
     const [selectedId, setSelectedId] = useState<number | null>(null);
     const [newName, setNewName] = useState("");
+    const newNameRef = useRef<HTMLInputElement>(null);
     const [keyword, setKeyword] = useState("");
     const [results, setResults] = useState<StudentSearchResult[]>([]);
     const [busy, setBusy] = useState(false);
+    const [materials, setMaterials] = useState<CourseMaterial[]>([]);
+    const [materialTitle, setMaterialTitle] = useState("");
+    const [materialUrl, setMaterialUrl] = useState("");
+    const [materialDescription, setMaterialDescription] = useState("");
+    const [materialFile, setMaterialFile] = useState<File | null>(null);
+    const materialFileRef = useRef<HTMLInputElement>(null);
+    const [materialBusy, setMaterialBusy] = useState(false);
 
     const selected = classes.find(item => item.id === selectedId) || classes[0];
+
+    useEffect(() => {
+        if (!selected) {
+            setMaterials([]);
+            return;
+        }
+        fetchCourseMaterials(selected.id)
+            .then(result => setMaterials(result.materials))
+            .catch(() => setMaterials([]));
+    }, [selected?.id]);
 
     const replaceClass = (next: CourseClass) => {
         setClasses(current => current.map(item => item.id === next.id ? next : item));
@@ -44,17 +72,81 @@ export function ClassManagePage() {
     };
 
     const handleCreate = () => {
-        if (!newName.trim() || busy || loading || error) {
+        if (busy) {
+            return;
+        }
+        if (!newName.trim()) {
+            toast("请输入课程名称", "warning");
+            newNameRef.current?.focus();
             return;
         }
         setBusy(true);
         createClass(newName.trim())
             .then(result => {
-                setClasses(current => [result, ...current]);
+                setClasses(current => [result, ...current.filter(item => item.id !== result.id)]);
                 resetSearch();
                 setSelectedId(result.id);
                 setNewName("");
-                toast("课程已创建", "success");
+                toast(isAdmin ? "课程已创建" : "课程已创建，等待管理员审批", "success");
+                load();
+            })
+            .catch((e: ApiError) => toast(e.message, "warning"))
+            .finally(() => setBusy(false));
+    };
+
+    const handleAddMaterial = () => {
+        if (!selected || materialBusy) {
+            return;
+        }
+        if (!materialTitle.trim()) {
+            toast("请输入资料标题", "warning");
+            return;
+        }
+        setMaterialBusy(true);
+        createCourseMaterial(selected.id, {
+            title: materialTitle.trim(),
+            url: materialUrl.trim(),
+            description: materialDescription.trim(),
+            file: materialFile,
+        })
+            .then(result => {
+                setMaterials(current => [result, ...current]);
+                setMaterialTitle("");
+                setMaterialUrl("");
+                setMaterialDescription("");
+                setMaterialFile(null);
+                if (materialFileRef.current) {
+                    materialFileRef.current.value = "";
+                }
+                toast("资料已添加", "success");
+            })
+            .catch((e: ApiError) => toast(e.message, "warning"))
+            .finally(() => setMaterialBusy(false));
+    };
+
+    const handleDeleteMaterial = (material: CourseMaterial) => {
+        if (!selected || materialBusy || !window.confirm(`删除资料「${material.title}」？`)) {
+            return;
+        }
+        setMaterialBusy(true);
+        deleteCourseMaterial(selected.id, material.id)
+            .then(() => {
+                setMaterials(current => current.filter(item => item.id !== material.id));
+                toast("资料已删除", "success");
+            })
+            .catch((e: ApiError) => toast(e.message, "warning"))
+            .finally(() => setMaterialBusy(false));
+    };
+
+    const handleReview = (action: "approve" | "reject") => {
+        if (!selected || busy) {
+            return;
+        }
+        setBusy(true);
+        reviewClass(selected.id, action)
+            .then(result => {
+                replaceClass(result);
+                toast(action === "approve" ? "已通过审批" : "已驳回", "success");
             })
             .catch((e: ApiError) => toast(e.message, "warning"))
             .finally(() => setBusy(false));
@@ -80,7 +172,7 @@ export function ClassManagePage() {
     };
 
     const handleAdd = (student: StudentSearchResult) => {
-        if (!selected || busy) {
+        if (!selected || busy || selected.status !== "approved") {
             return;
         }
         setBusy(true);
@@ -143,7 +235,7 @@ export function ClassManagePage() {
                     <div className="page-title">课程管理</div>
                 </div>
                 <div className="page-actions">
-                    <input className="input" style={{ ...inputStyle, width: 190 }}
+                    <input ref={newNameRef} className="input" style={{ ...inputStyle, width: 190 }}
                            placeholder="课程名称" disabled={busy}
                            value={newName}
                            onChange={event => setNewName(event.target.value)}
@@ -152,8 +244,10 @@ export function ClassManagePage() {
                                    handleCreate();
                                }
                            }}/>
-                    <button type="button" className="btn btn-primary" disabled={busy || loading || !!error || !newName.trim()} onClick={handleCreate}>
-                        <Icon name="plus" size={13}/>新建课程
+                    <button type="button" className="btn btn-primary" disabled={busy}
+                            onClick={error ? load : handleCreate}>
+                        <Icon name="plus" size={13}/>
+                        {error ? "重新加载课程" : busy ? "创建中…" : "新建课程"}
                     </button>
                 </div>
             </div>
@@ -195,6 +289,11 @@ export function ClassManagePage() {
                                          }
                                      }}>
                                     <span className="strong">{item.name}</span>
+                                    {item.status !== "approved" && (
+                                        <span className={"badge " + (item.status === "pending" ? "amber" : "red")}>
+                                            {item.statusLabel}
+                                        </span>
+                                    )}
                                     <span className="muted" style={{ marginLeft: "auto", fontSize: 11 }}>
                                         {item.memberCount} 人
                                     </span>
@@ -210,9 +309,39 @@ export function ClassManagePage() {
                                     <div className="card-title">{selected.name}</div>
                                     <div className="card-sub">教师：{selected.owner}</div>
                                 </div>
-                                <span className="badge blue">{selected.memberCount} 人</span>
+                                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                    <span className={"badge " + (selected.status === "approved" ? "green" : selected.status === "pending" ? "amber" : "red")}>
+                                        {selected.statusLabel}
+                                    </span>
+                                    <span className="badge blue">{selected.memberCount} 人</span>
+                                </div>
                             </div>
                             <div className="card-body">
+                                {selected.status !== "approved" && (
+                                    <div className="card" style={{ marginBottom: 12, borderColor: "#fde68a", background: "#fffbeb" }}>
+                                        <div className="card-body" style={{ fontSize: 12, color: "#92400e", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                                            <span>
+                                                {selected.status === "pending"
+                                                    ? "等待管理员审批，通过后才能添加学生和发布考试。"
+                                                    : "管理员已驳回该课程。"}
+                                            </span>
+                                            {isAdmin && (
+                                                <span style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
+                                                    <button type="button" className="btn btn-primary btn-sm"
+                                                            disabled={busy} onClick={() => handleReview("approve")}>
+                                                        通过
+                                                    </button>
+                                                    {selected.status === "pending" && (
+                                                        <button type="button" className="btn btn-secondary btn-sm"
+                                                                disabled={busy} onClick={() => handleReview("reject")}>
+                                                            驳回
+                                                        </button>
+                                                    )}
+                                                </span>
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
                                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                                     <span className="muted" style={{ fontSize: 12 }}>邀请码</span>
                                     <span className="strong" style={{ fontFamily: "Consolas, monospace", letterSpacing: 1 }}>
@@ -222,6 +351,7 @@ export function ClassManagePage() {
                                     <span className="link" onClick={handleCode}>重新生成</span>
                                 </div>
 
+                                {selected.status === "approved" && (
                                 <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
                                     <input className="input" style={{ ...inputStyle, flex: 1 }}
                                            placeholder="按学号或姓名搜索学生"
@@ -236,7 +366,8 @@ export function ClassManagePage() {
                                         <Icon name="search" size={13}/>搜索
                                     </button>
                                 </div>
-                                {results.length > 0 && (
+                                )}
+                                {selected.status === "approved" && results.length > 0 && (
                                     <div style={{ marginTop: 8 }}>
                                         {results.map(student => (
                                             <div key={student.id} style={{
@@ -253,6 +384,69 @@ export function ClassManagePage() {
                                         ))}
                                     </div>
                                 )}
+
+                                <div className="card-head" style={{ padding: "16px 0 8px" }}>
+                                    <div className="card-title">课程资料</div>
+                                    <span className="badge gray">{materials.length}</span>
+                                </div>
+                                {materials.length > 0 && (
+                                    <div style={{ marginBottom: 10 }}>
+                                        {materials.map(item => (
+                                            <div key={item.id} style={{
+                                                display: "flex", alignItems: "center", gap: 8,
+                                                padding: "6px 0", borderBottom: "1px solid #f1f5f9",
+                                            }}>
+                                                <span className="strong">{item.title}</span>
+                                                {item.url && (
+                                                    <a className="link" href={item.url} target="_blank" rel="noreferrer">
+                                                        链接
+                                                    </a>
+                                                )}
+                                                {item.hasFile && (
+                                                    <span className="link"
+                                                          onClick={() => selected && downloadCourseMaterial(
+                                                              selected.id, item.id, item.fileName || item.title
+                                                          ).catch((e: ApiError) => toast(e.message, "warning"))}>
+                                                        {item.fileName}
+                                                    </span>
+                                                )}
+                                                <span className="link" style={{ marginLeft: "auto", color: "#dc2626" }}
+                                                      onClick={() => handleDeleteMaterial(item)}>
+                                                    删除
+                                                </span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                                <div style={{ display: "grid", gap: 8, marginBottom: 10 }}>
+                                    <input className="input" style={inputStyle}
+                                           placeholder="资料标题"
+                                           value={materialTitle}
+                                           onChange={event => setMaterialTitle(event.target.value)}/>
+                                    <input className="input" style={inputStyle}
+                                           placeholder="资料链接（可选，http:// 或 https://）"
+                                           value={materialUrl}
+                                           onChange={event => setMaterialUrl(event.target.value)}/>
+                                    <textarea className="input" style={{ minHeight: 54, fontSize: 12, padding: "6px 8px" }}
+                                              placeholder="资料说明（可选）"
+                                              value={materialDescription}
+                                              onChange={event => setMaterialDescription(event.target.value)}/>
+                                    <input ref={materialFileRef} type="file"
+                                           accept=".pdf,.ppt,.pptx,.doc,.docx,.xls,.xlsx,.txt,.md,.zip,.rar,.7z,.png,.jpg,.jpeg,.gif"
+                                           onChange={event => setMaterialFile(event.target.files ? event.target.files[0] : null)}/>
+                                    {materialFile && (
+                                        <div className="muted" style={{ fontSize: 11 }}>
+                                            {materialFile.name}
+                                        </div>
+                                    )}
+                                    <div>
+                                        <button type="button" className="btn btn-secondary btn-sm"
+                                                disabled={materialBusy}
+                                                onClick={handleAddMaterial}>
+                                            <Icon name="plus" size={12}/>添加资料
+                                        </button>
+                                    </div>
+                                </div>
 
                                 <div className="card-head" style={{ padding: "16px 0 8px" }}>
                                     <div className="card-title">学生名单</div>
