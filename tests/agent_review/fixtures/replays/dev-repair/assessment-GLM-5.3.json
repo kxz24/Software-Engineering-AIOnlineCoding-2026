@@ -1,0 +1,58 @@
+{
+  "inputHash": "bb9b71a8331ef9dd1a2526102e7b425b5a97150aabcce2700dc7291dcd3b46ba",
+  "promptVersion": "assessment-v9",
+  "promptHash": "fb6fde6dae6f9c4fde9af7ffba5211b7335010a8904131579b1bddddc955d888",
+  "model": "GLM-5.3",
+  "report": {
+    "mode": "normal",
+    "overview": "这位考生最可取的一步是先自己定位了 a-b-c 被解析成 a-(b-c) 的原因，并要求解释调用栈后再动手改。弄清左结合运算递归右侧时仍用相同优先级、吞入了后续减法后，他把右侧最小优先级提高一档修复，连续减法正确变为 (a-b)-c。随后他主动扩展了括号、乘法优先级以及缺右括号、非法 token 的诊断断言，测试全部通过。整个过程判断清楚、验证有据。",
+    "points": [
+      {
+        "dimension": "先原理后修改",
+        "point": "他在改动前先声明自己的猜想并要求解释调用栈，弄清了左结合运算右侧递归用同优先级导致吞入后续减法，随后修复对症，测试 12 项通过。",
+        "turnRefs": [
+          1,
+          2
+        ],
+        "evidenceIds": [
+          "u:1",
+          "c:dev-repair-1"
+        ],
+        "quote": "我写了优先级爬升解析器，a-b-c 输出 a-(b-c)，我认为结合方向错了。先解释调用栈。"
+      },
+      {
+        "dimension": "修复后主动扩测",
+        "point": "他自己提出再覆盖括号和乘法优先级，测试通过说明修复没有破坏其他语法路径。",
+        "turnRefs": [
+          2
+        ],
+        "evidenceIds": [
+          "u:2",
+          "c:dev-repair-2"
+        ],
+        "quote": "我把右侧最小优先级提高一档，连续减法已变为 (a-b)-c。再覆盖括号和乘法优先级。"
+      },
+      {
+        "dimension": "补诊断边界",
+        "point": "他还补上缺右括号和非法 token 的断言并保留失败输入位置，连同原测试合计 18 项通过，把错误处理也纳入回归。",
+        "turnRefs": [
+          3
+        ],
+        "evidenceIds": [
+          "u:3",
+          "c:dev-repair-3"
+        ],
+        "quote": "补上缺右括号和非法 token 的诊断断言，保留失败输入位置；跑完告诉我结果。"
+      }
+    ],
+    "facts": {
+      "broadDelegationTurns": [],
+      "evasionTurns": []
+    },
+    "alertReason": "",
+    "alertDetail": "",
+    "turnRefs": [],
+    "evidenceIds": [],
+    "quote": ""
+  }
+}

@@ -7,7 +7,7 @@ type Context = { activeFile: string; code: string; workspaceFiles?: Record<strin
 type Message = { role: string; content: string };
 
 export function Assistant({ exam, problem, context, sync, disabled }: {
-    exam: number; problem: number; context: () => Context; sync: () => Promise<void>; disabled: boolean;
+    exam: number; problem: number; context: () => Promise<Context>; sync: () => Promise<void>; disabled: boolean;
 }) {
     const caps = useResource(() => fetchAgentCapabilities(exam, problem), [exam, problem]);
     const available = !!caps.data?.enabled && caps.data.ready;
@@ -73,7 +73,7 @@ export function Assistant({ exam, problem, context, sync, disabled }: {
             }
         }
         try {
-            await streamAgentMessage(sid, { content, action: reply, scope, ...context() }, receive, controller.signal);
+            await streamAgentMessage(sid, { content, action: reply, scope, ...await context() }, receive, controller.signal);
             if (changed) setProgress("有助教修改可查看");
         } catch (failure) {
             if (!controller.signal.aborted) setError(errorText(failure));

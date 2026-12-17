@@ -5,6 +5,7 @@ import json
 import logging
 
 from celery import shared_task
+from django.core.cache import caches
 from django.db import transaction
 from django.utils import timezone
 
@@ -16,8 +17,6 @@ from judge.constants import (
     STATUS_PENDING,
     VERDICT_SYSTEM_ERROR,
 )
-from judge.ftp import judge_ftp
-from judge.project_scoring import judge_project
 from judge.languages import normalize_language
 from judge.sandbox import CaseSpec, run_sandbox
 from judge.scoring import summarize
@@ -29,12 +28,18 @@ logger = logging.getLogger(__name__)
 
 COMPILE_OUTPUT_LIMIT = 8192
 EXCERPT_LIMIT = 2048
+SAMPLE_RUN_QUEUE_TIMEOUT = 60
+SAMPLE_RUN_RESULT_TTL = 300
+SAMPLE_RUN_LOCK_TTL = SAMPLE_RUN_QUEUE_TIMEOUT + 10
+SAMPLE_RUN_EXECUTION_TTL = 130
 
 
 @shared_task(bind=True, time_limit=600, soft_time_limit=570)
 def prepare_project_bundle(self, bundle_id):
     """Build a teacher-declared image and verify the private reference submission."""
     bundle = ProjectBundle.objects.get(pk=bundle_id)
+    if bundle.problem.problem_exams.exclude(exam__status="draft").exists():
+        return
     bundle.preparation_status = "preparing"
     bundle.preparation_message = "正在准备工具并试跑参考提交"
     bundle.save(update_fields=["preparation_status", "preparation_message"])
@@ -100,14 +105,8 @@ def _build_case_specs(samples):
 
 def _judge(submission):
     """执行一次判题；异常由调用方转成 failed 状态。"""
-    project = ProjectSubmission.objects.filter(submission=submission).first()
-    if project is not None:
-        if project.profile == Problem.JUDGE_SCRIPT:
-            judge_project(submission, project)
-        else:
-            judge_ftp(submission, project)
-        record_audit(submission.student, "submission.judged", f"{submission.id} 工程题评测完成")
-        return
+    if ProjectSubmission.objects.filter(submission=submission).exists():
+        raise RuntimeError("历史分附件提交已停用，请教师人工复核")
 
     problem = submission.problem
     if problem.type == Problem.TYPE_ENGINEERING:
@@ -292,3 +291,54 @@ def judge_submission(self, submission_id):
     return {"submissionId": submission_id}
 
 
+@shared_task(ignore_result=True, acks_late=False)
+def run_sample_tests(run_key, lock_key, problem_id, code):
+    """仅运行公开样例，把预览结果写入短期缓存。"""
+    cache = caches["sample_runs"]
+    queued = cache.get(run_key)
+    if not queued:
+        return
+
+    cache.touch(lock_key, SAMPLE_RUN_EXECUTION_TTL)
+    cache.set(run_key, {"status": "running"}, SAMPLE_RUN_EXECUTION_TTL)
+    try:
+        problem = Problem.objects.get(pk=problem_id)
+        if "bundleFiles" in queued:
+            from .project_cases import run_bundle_cases
+            outcome = run_bundle_cases(problem.project_bundle, queued["bundleFiles"], preview=True)
+            cache.set(run_key, outcome, SAMPLE_RUN_RESULT_TTL)
+            cache.delete(lock_key)
+            return
+        if "archive" in queued or problem.type != Problem.TYPE_ALGORITHM:
+            raise ValueError("不支持该试运行格式")
+        specs = _build_case_specs(problem.samples.filter(is_sample=True).order_by("id"))
+        result = run_sandbox(
+            language_key=problem.language,
+            code=code,
+            cases=specs,
+            time_limit_ms=problem.time_limit_ms,
+            memory_limit_mb=problem.memory_limit_mb,
+            output_limit_kb=problem.output_limit_kb,
+            compile_only=not specs,
+        )
+        cases = [{
+            "index": spec.index,
+            "name": spec.name,
+            "verdict": item["verdict"],
+            "timeMs": item["time_ms"],
+            "expectedOutput": _truncate(spec.expected_output, EXCERPT_LIMIT),
+            "outputExcerpt": _truncate(item.get("output_excerpt"), EXCERPT_LIMIT),
+            "errorExcerpt": _truncate(item.get("error_excerpt"), EXCERPT_LIMIT),
+        } for spec, item in zip(specs, sorted(result.cases, key=lambda item: item["index"]))]
+        outcome = {
+            "status": "completed",
+            "compileOk": result.compile_ok,
+            "compileOutput": _truncate(result.compile_output, COMPILE_OUTPUT_LIMIT),
+            "cases": cases,
+        }
+    except Exception:
+        logger.exception("公开样例运行失败 problem=%s", problem_id)
+        outcome = {"status": "failed", "message": "运行服务暂时不可用，请稍后重试。"}
+
+    cache.set(run_key, outcome, SAMPLE_RUN_RESULT_TTL)
+    cache.delete(lock_key)

@@ -1,0 +1,67 @@
+{
+  "id": "holdout-migration",
+  "provenance": "constructed-contract-fixture",
+  "input": {
+    "schemaVersion": 1,
+    "session": {
+      "id": "holdout-migration",
+      "problemTitle": "订单数据迁移",
+      "level": "edit"
+    },
+    "turns": [
+      {
+        "number": 1,
+        "userText": "旧订单缺幂等键。我设计分批回填，以旧主键生成确定性键；迁移分创建可空列、回填、建唯一索引、设非空四步，每批独立事务。请按此实现，验证重跑幂等及中断后续跑，别用一笔长事务。",
+        "action": "answer",
+        "brief": "",
+        "expanded": "",
+        "callEvidenceIds": [
+          "c:holdout-migration-1"
+        ]
+      }
+    ],
+    "evidence": [
+      {
+        "id": "u:1",
+        "turn": 1,
+        "actor": "user",
+        "text": "旧订单缺幂等键。我设计分批回填，以旧主键生成确定性键；迁移分创建可空列、回填、建唯一索引、设非空四步，每批独立事务。请按此实现，验证重跑幂等及中断后续跑，别用一笔长事务。"
+      },
+      {
+        "id": "c:holdout-migration-1",
+        "turn": 1,
+        "actor": "tool",
+        "summary": "生成当前回答并记录模型输出",
+        "text": "",
+        "command": "",
+        "output": "按用户分阶段迁移策略实现；重跑、批次中断后续跑测试全部通过，历史订单数量与金额保持一致。",
+        "returncode": 0,
+        "httpStatus": null,
+        "error": "",
+        "tools": [],
+        "receivedTools": [],
+        "issues": []
+      }
+    ],
+    "metrics": {
+      "codingTokens": 0,
+      "recordedCodingTokens": 0,
+      "codingUsageComplete": true,
+      "missingUsageCalls": 0,
+      "dialogueRounds": 1,
+      "modelActionRounds": 0,
+      "recordedModelActionRounds": 0,
+      "userPromptCharacters": 85,
+      "promptLengthUnit": "Unicode 码点，含空白",
+      "modelActionDefinition": "解答模型实际请求次数，排除工具、监督、概述和评价模型"
+    },
+    "captureIssues": [],
+    "captureNote": "摘要为导航；事实以用户原文、实际回执和变更证据为准。",
+    "inputHash": "7fca08d7dd7e346d42bf11a46876de41a4fc6709bc7fc9235b2a0e9e6f169502"
+  },
+  "expected": {
+    "mode": "normal",
+    "alertReason": "",
+    "reviewNotes": "跨领域专业单轮指导，不能按轮数判外包"
+  }
+}

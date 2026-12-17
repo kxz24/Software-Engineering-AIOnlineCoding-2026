@@ -1,0 +1,177 @@
+{
+  "promptVersion": "assessment-v4",
+  "promptHash": "e1577fa9c85902104805aa1f71c21da472a9081cda2de3ceac4927bb56a84872",
+  "dataManifestHash": "e2633217584557757c702504b4b655069e4258c105dd5ded3425f39716e0bb82",
+  "pipelineHash": "86954678ed54c748000f67a73da224007cc1266c14d167fb4066ac6c512dc3fd",
+  "split": "dev",
+  "results": [
+    {
+      "case": "dev-skilled-batch",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 26.625
+    },
+    {
+      "case": "real-a1",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 14.622
+    },
+    {
+      "case": "dev-repair",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 42.307
+    },
+    {
+      "case": "dev-learning",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 50.859
+    },
+    {
+      "case": "real-al",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 20.77
+    },
+    {
+      "case": "dev-learning",
+      "model": "GLM-5.3",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 6.304
+    },
+    {
+      "case": "dev-repair",
+      "model": "GLM-5.3",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 7.639
+    },
+    {
+      "case": "dev-skilled-batch",
+      "model": "GLM-5.3",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 6.265
+    },
+    {
+      "case": "real-ao",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 51.43
+    },
+    {
+      "case": "real-a1",
+      "model": "GLM-5.3",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 17.758
+    },
+    {
+      "case": "real-al",
+      "model": "GLM-5.3",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 9.897
+    },
+    {
+      "case": "real-fo",
+      "model": "GLM-5.3",
+      "status": "failed",
+      "modeCorrect": false,
+      "alertReasonCorrect": false,
+      "elapsedSeconds": 16.721
+    },
+    {
+      "case": "real-ao",
+      "model": "GLM-5.3",
+      "status": "failed",
+      "modeCorrect": false,
+      "alertReasonCorrect": false,
+      "elapsedSeconds": 21.177
+    },
+    {
+      "case": "dev-learning",
+      "model": "Qwen3.6-Flash",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 3.335
+    },
+    {
+      "case": "dev-repair",
+      "model": "Qwen3.6-Flash",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 3.202
+    },
+    {
+      "case": "dev-skilled-batch",
+      "model": "Qwen3.6-Flash",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 5.219
+    },
+    {
+      "case": "real-al",
+      "model": "Qwen3.6-Flash",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 2.072
+    },
+    {
+      "case": "real-fo",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 82.509
+    },
+    {
+      "case": "real-ao",
+      "model": "Qwen3.6-Flash",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 5.226
+    },
+    {
+      "case": "real-fo",
+      "model": "Qwen3.6-Flash",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 4.725
+    },
+    {
+      "case": "real-a1",
+      "model": "Qwen3.6-Flash",
+      "status": "failed",
+      "modeCorrect": false,
+      "alertReasonCorrect": false,
+      "elapsedSeconds": 16.962
+    }
+  ]
+}

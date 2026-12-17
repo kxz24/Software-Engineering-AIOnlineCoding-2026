@@ -120,7 +120,7 @@ class AutonomyPersistenceTests(AgentBaseTestCase):
         self.assertEqual(AgentHarnessJob.objects.get().action, 'solve')
 
     def run_partial(self, cancelled=False, conflict=False, review_allowed=True, outside=False,
-                    exit_status='LimitsExceeded', submission=''):
+                    exit_status='LimitsExceeded', submission='', use_snapshot=False):
         session = self.create_session(self.create_exam(Exam.AI_OPEN))
         if outside:
             bundle = self.problem.project_bundle
@@ -128,6 +128,11 @@ class AutonomyPersistenceTests(AgentBaseTestCase):
             bundle.save(update_fields=['public_files'])
         file = WorkspaceFile.objects.create(exam=session.exam, student=self.student, problem=self.problem,
                                              path=f'p{self.problem.pk}/a.py', content='old', revision=1)
+        token = None
+        if use_snapshot:
+            from exam.project_workspace import open_workspace
+            workspace = open_workspace(session.exam, self.problem, self.student)
+            token = {"workspaceVersion": workspace.revision, "workspaceRevisions": {"a.py": 1}}
         user = service.add_user_message(session, '实现并验证 a.py', action='solve')
         job = AgentHarnessJob.objects.create(session=session, user_message=user, action='solve', scope='file', target_path=file.path)
         environment = MagicMock(); environment.container_id = 'mock'
@@ -150,11 +155,20 @@ class AutonomyPersistenceTests(AgentBaseTestCase):
              patch('agent.harness.configured_scope_provider'), \
              patch('agent.harness.review_edit_scope', return_value=(review_allowed, 'scope verdict', usage)):
             if cancelled or conflict or not review_allowed or outside:
-                with self.assertRaises(RuntimeError): execute_project_job(job)
+                from exam.project_workspace import WorkspaceConflict
+                with self.assertRaises(WorkspaceConflict if use_snapshot else RuntimeError):
+                    execute_project_job(job, token)
             else:
-                execute_project_job(job)
+                execute_project_job(job, token)
         file.refresh_from_db(); job.refresh_from_db()
         return file, job
+
+    def test_snapshot_writeback_checks_all_file_versions(self):
+        file, _ = self.run_partial(use_snapshot=True)
+        self.assertEqual(file.content, "partial implementation")
+        file, _ = self.run_partial(use_snapshot=True, conflict=True)
+        self.assertEqual(file.content, "new student draft")
+        self.assertEqual(CodeChange.objects.count(), 1)
 
     def test_budget_exhaustion_retains_reviewed_partial_edits(self):
         file, job = self.run_partial()

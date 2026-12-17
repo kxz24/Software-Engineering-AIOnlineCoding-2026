@@ -16,7 +16,7 @@ def _runtime_package(raw):
     output = io.BytesIO()
     with zipfile.ZipFile(io.BytesIO(raw)) as source, zipfile.ZipFile(output, "w") as target:
         for info in source.infolist():
-            if (info.filename.startswith("private/selfcheck/") or
+            if (info.filename.startswith(("private/selfcheck/", "materials/")) or
                     info.filename.startswith("private/build/") or
                     info.filename == "private/Dockerfile"):
                 continue
@@ -25,6 +25,11 @@ def _runtime_package(raw):
 
 
 def run_project_sandbox(bundle, files):
+    with zipfile.ZipFile(io.BytesIO(bytes(bundle.archive))) as archive:
+        config = json.loads(archive.read("project.json"))
+    if "graderCommand" not in config and config.get("runCommand"):
+        from .project_cases import run_bundle_cases
+        return run_bundle_cases(bundle, files)
     image = getattr(bundle, "prepared_image", "") or settings.PROJECT_JUDGE_RUNTIMES.get(bundle.runtime)
     if not image:
         raise SandboxError("工程题运行环境未配置")

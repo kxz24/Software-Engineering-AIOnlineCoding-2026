@@ -20,7 +20,6 @@ from rest_framework.views import APIView
 from exam import controllers
 from exam.models import Exam
 from judge.languages import LANGUAGES, run_command
-from judge.project import read_project
 from judge.sandbox import _docker_client
 from problem.models import Problem
 from utils.jwt import login_required
@@ -100,11 +99,11 @@ def archive_files(files):
                        if parent.as_posix() != "."}
         for name in sorted(directories, key=lambda value: (value.count("/"), value)):
             info = tarfile.TarInfo(name)
-            info.type, info.mode = tarfile.DIRTYPE, 0o777
+            info.type, info.mode = tarfile.DIRTYPE, 0o555 if name.split("/")[0] == "fixtures" else 0o777
             archive.addfile(info)
         for name, data in files.items():
             info = tarfile.TarInfo(name)
-            info.size, info.mode = len(data), 0o666
+            info.size, info.mode = len(data), 0o444 if name.startswith("fixtures/") else 0o666
             archive.addfile(info, io.BytesIO(data))
     return buffer.getvalue()
 
@@ -137,6 +136,10 @@ def serve_terminal(key, lock, image, files, deadline):
             **container_options,
         )
         container.start()
+        check = container.exec_run(["/bin/sh", "-c", "test -x /bin/bash && command -v tar && command -v sleep"])
+        if check.exit_code != 0:
+            publish(store, key, data="终端环境缺少 bash、tar 或 sleep，请联系教师检查镜像。".encode())
+            return
         container.put_archive("/workspace", archive_files(files))
         execution = client.api.exec_create(container.id, ["/bin/bash", "--noprofile", "--norc", "-i"],
             stdin=True, tty=True, workdir="/workspace", environment={
@@ -286,32 +289,25 @@ class TerminalView(APIView):
                          "cursor": cursor})
 
     def start(self, request, exam, problem, store):
-        from exam.views import _uploaded_project
         from exam.project_workspace import WorkspaceConflict
         hint = ""
         bundle = getattr(problem, "project_bundle", None)
         if problem.type == Problem.TYPE_ENGINEERING and bundle is not None:
-            edits = request.data.get("files")
-            if (not isinstance(edits, dict) or set(edits) - set(bundle.public_files)
-                    or any(not isinstance(value, str) or len(value) > 1024 * 1024 for value in edits.values())):
-                return Response({"message": "无效的工程源码"}, status=400)
-            if bundle.preparation_status != "ready":
-                return Response({"message": "题目执行环境尚未准备好"}, status=409)
-            if bundle.environment and bundle.environment.get("dockerfile"):
-                return Response({"message": "本题暂未配置公开终端环境"}, status=409)
-            files = {name: edits.get(name, text).encode("utf-8") for name, text in bundle.public_files.items()}
-            image = bundle.prepared_image or settings.PROJECT_JUDGE_RUNTIMES.get(bundle.runtime)
-        elif problem.type == Problem.TYPE_ENGINEERING and problem.judge_profile == Problem.JUDGE_SCRIPT:
+            from exam.project_workspace import bundle_files
+            from problem.project_package import fixture_files
             try:
-                archive = _uploaded_project(request, exam, problem.id)
-                if archive is None:
-                    raise ValueError("请先保存工程工作区或上传工程包")
-                files = read_project(archive)
+                edits = bundle_files(exam, problem, request.user, request.data)
             except WorkspaceConflict as exc:
                 return Response({"message": str(exc)}, status=409)
             except ValueError as exc:
                 return Response({"message": str(exc)}, status=400)
-            image = settings.PROJECT_JUDGE_RUNTIMES["build-tools"]
+            if bundle.preparation_status != "ready":
+                return Response({"message": "题目执行环境尚未准备好"}, status=409)
+            if bundle.environment and bundle.environment.get("dockerfile"):
+                return Response({"message": "本题暂未配置公开终端环境"}, status=409)
+            files = {name: text.encode() for name, text in {**bundle.public_files, **edits}.items()}
+            files.update(fixture_files(bundle))
+            image = bundle.prepared_image or settings.PROJECT_JUDGE_RUNTIMES.get(bundle.runtime)
         else:
             config = LANGUAGES.get(problem.language)
             code = request.data.get("code")

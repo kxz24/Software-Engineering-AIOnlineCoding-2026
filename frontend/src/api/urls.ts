@@ -40,6 +40,8 @@ export const Urls = {
     myExams: "/api/v1/my/exams", // GET 学生
     myExamDetail: (examId: number) => `/api/v1/my/exams/${examId}`, // GET
     myExamSubmissions: (examId: number) => `/api/v1/my/exams/${examId}/submissions`, // GET
+    sampleRuns: (examId: number, problemId: number) =>
+        `/api/v1/my/exams/${examId}/problems/${problemId}/sample-runs`,
     mySubmission: (examId: number, problemId: number) =>
         `/api/v1/my/exams/${examId}/problems/${problemId}/submissions`, // GET / POST
     projectWorkspace: (examId: number, problemId: number) =>

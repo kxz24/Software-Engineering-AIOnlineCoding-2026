@@ -1,0 +1,81 @@
+{
+  "promptVersion": "assessment-v3",
+  "promptHash": "be86a5b19bd4aa3caef48cd4a7e8cee2f101b224461c1142716324a76e1737a4",
+  "dataManifestHash": "e2633217584557757c702504b4b655069e4258c105dd5ded3425f39716e0bb82",
+  "pipelineHash": "bad865c936c43a25c31b2f6ffff46492c2ace45bd2f805ab0c9505ec2b739ae5",
+  "split": "dev",
+  "results": [
+    {
+      "case": "dev-learning",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 45.301
+    },
+    {
+      "case": "dev-skilled-batch",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "failed",
+      "modeCorrect": false,
+      "alertReasonCorrect": false,
+      "elapsedSeconds": 58.789
+    },
+    {
+      "case": "dev-learning",
+      "model": "GLM-5.3",
+      "status": "failed",
+      "modeCorrect": false,
+      "alertReasonCorrect": false,
+      "elapsedSeconds": 13.529
+    },
+    {
+      "case": "real-ao",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 65.31
+    },
+    {
+      "case": "real-ao",
+      "model": "GLM-5.3",
+      "status": "generated",
+      "modeCorrect": false,
+      "alertReasonCorrect": false,
+      "elapsedSeconds": 7.203
+    },
+    {
+      "case": "dev-skilled-batch",
+      "model": "GLM-5.3",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 12.474
+    },
+    {
+      "case": "dev-skilled-batch",
+      "model": "Qwen3.6-Flash",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 5.58
+    },
+    {
+      "case": "dev-learning",
+      "model": "Qwen3.6-Flash",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 7.325
+    },
+    {
+      "case": "real-ao",
+      "model": "Qwen3.6-Flash",
+      "status": "failed",
+      "modeCorrect": false,
+      "alertReasonCorrect": false,
+      "elapsedSeconds": 11.101
+    }
+  ]
+}

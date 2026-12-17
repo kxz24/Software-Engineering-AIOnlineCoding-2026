@@ -4,3 +4,5 @@
 - [教师导入教程](教师导入工程题教程.md)：面向教师，从准备文件到上传和检查结果。
 - [题包协议](题包协议.md)：配置字段、评分结果和接口约定。
 - [Arch Lab 示例](../../examples/archlab/README.md)：按普通依赖清单生成和验证示例题包。
+
+- [可直接导入的 Python 示例](../../frontend/public/project-template.zip)

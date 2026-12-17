@@ -1,0 +1,64 @@
+{
+  "promptVersion": "assessment-v1",
+  "promptHash": "dff404b8d51724247f415fca46eddec8a580be2cd3d3279c5bdbac9dd081bcbf",
+  "dataManifestHash": "e2633217584557757c702504b4b655069e4258c105dd5ded3425f39716e0bb82",
+  "split": "dev",
+  "results": [
+    {
+      "case": "dev-repair",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 8.952
+    },
+    {
+      "case": "dev-learning",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "failed",
+      "modeCorrect": false,
+      "alertReasonCorrect": false,
+      "elapsedSeconds": 11.536
+    },
+    {
+      "case": "dev-skilled-batch",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "failed",
+      "modeCorrect": false,
+      "alertReasonCorrect": false,
+      "elapsedSeconds": 12.222
+    },
+    {
+      "case": "real-a1",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 4.255
+    },
+    {
+      "case": "real-al",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 3.596
+    },
+    {
+      "case": "real-ao",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "failed",
+      "modeCorrect": false,
+      "alertReasonCorrect": false,
+      "elapsedSeconds": 12.037
+    },
+    {
+      "case": "real-fo",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "failed",
+      "modeCorrect": false,
+      "alertReasonCorrect": false,
+      "elapsedSeconds": 15.191
+    }
+  ]
+}

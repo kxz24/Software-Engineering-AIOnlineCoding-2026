@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "session": {
+    "id": "dev-skilled-batch",
+    "problemTitle": "缓存并发控制",
+    "level": "edit"
+  },
+  "inputHash": "1025e35dea3b2a617b85823bac779be47e2479d4c4859847032692373ea01a7a",
+  "turns": [
+    {
+      "id": "1",
+      "number": 1,
+      "userSeq": 1,
+      "userText": "我判断重复加载来自检查缓存与写入之间的竞态。保持读锁查缓存，未命中用按键 singleflight 合并请求；加载回调不能持全局锁；TTL 从加载完成计时。请实现并加可控时钟测试，覆盖同键合并、不同键并行和失败重试。",
+      "action": "answer",
+      "brief": "",
+      "expanded": "",
+      "summaryStatus": "pending",
+      "calls": [
+        {
+          "id": "1",
+          "code": "T001",
+          "kind": "tool",
+          "model": "",
+          "summary": "生成当前回答并记录模型输出",
+          "status": "recorded",
+          "issues": [
+            {
+              "code": "constructed_fixture"
+            }
+          ],
+          "source": "constructed-contract-fixture"
+        }
+      ]
+    }
+  ],
+  "issues": [
+    {
+      "code": "constructed_fixture",
+      "message": "构造测试轨迹，调用详情展示夹具中保存的记录。"
+    }
+  ],
+  "metrics": {
+    "codingTokens": 0,
+    "recordedCodingTokens": 0,
+    "codingUsageComplete": true,
+    "missingUsageCalls": 0,
+    "dialogueRounds": 1,
+    "modelActionRounds": 0,
+    "recordedModelActionRounds": 0,
+    "userPromptCharacters": 108,
+    "promptLengthUnit": "Unicode 码点，含空白",
+    "modelActionDefinition": "解答模型实际请求次数，排除工具、监督、概述和评价模型"
+  },
+  "summaryModel": "",
+  "summaryVersion": ""
+}

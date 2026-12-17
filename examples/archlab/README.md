@@ -33,7 +33,7 @@ python .\examples\archlab\build_package.py `
   --output .\examples\archlab\archlab-project-demo.zip
 ```
 
-上面每行末尾的反引号是 PowerShell 的续行符。也可以把命令写成一行。生成器会把六个学生可编辑文件和说明放入 `public/`，把模拟器 handout、评分器放入 `private/`，把参考提交放入 `private/selfcheck/`。ZIP 顶层直接是 `project.json`、`public/`、`private/`。
+上面每行末尾的反引号是 PowerShell 的续行符。也可以把命令写成一行。生成器会把题面放在根目录 `statement.md`，把六个待完成文件与公开模拟器源码放入 `public/`，把模拟器 handout、评分器放入 `private/`，把参考提交放入 `private/selfcheck/`。ZIP 顶层直接是 `project.json`、`statement.md`、`public/`、`private/`。
 
 题包的 `project.json` 使用**方案一**，关键配置如下：
 

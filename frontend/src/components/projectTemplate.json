@@ -1,0 +1,11 @@
+{
+  "project.json": "{\n  \"title\": \"修复订单合计\",\n  \"language\": \"python\",\n  \"difficulty\": \"easy\",\n  \"maxScore\": 100,\n  \"allowNewFiles\": true,\n  \"runCommand\": [\"python3\", \"main.py\"],\n  \"environment\": {\n    \"pythonPackages\": []\n  },\n  \"selfCheckMinScore\": 100\n}\n",
+  "statement.md": "# 修复订单合计\n\n订单中每件商品的单价和数量都已给出，但当前程序算出的总金额不对。请修复 `cart.py` 中的 `total`，保留 `main.py` 的输入输出接口。\n\n## 输入与输出\n\n第一行是商品种类数 n（0 ≤ n ≤ 100）。随后 n 行各有两个非负整数，分别表示单价（分）和购买数量。输出订单总金额（分）。空订单应输出 0。\n\n## 示例\n\n```text\n2\n120 2\n50 3\n```\n\n输出 `390`。可以在终端执行 `python3 main.py < fixtures/order.txt` 复现。\n",
+  "public/main.py": "from cart import total\n\nitems = [tuple(map(int, input().split())) for _ in range(int(input()))]\nprint(total(items))\n",
+  "public/cart.py": "def total(items):\n    return sum(price for price, count in items)\n",
+  "public-tests.json": "[{\"name\":\"两种商品\",\"input\":\"2\\n120 2\\n50 3\\n\",\"expected\":\"390\"}]\n",
+  "private/tests.json": "[\n  {\"input\":\"0\\n\",\"expected\":\"0\"},\n  {\"input\":\"1\\n99 0\\n\",\"expected\":\"0\"},\n  {\"input\":\"2\\n20 3\\n50 2\\n\",\"expected\":\"160\"}\n]\n",
+  "private/selfcheck/cart.py": "def total(items):\n    return sum(price * count for price, count in items)\n",
+  "materials/notes.md": "# 接口说明\n\n每行是一种商品。数量可能为零，金额统一以分为单位。\n",
+  "fixtures/order.txt": "2\n120 2\n50 3\n"
+}

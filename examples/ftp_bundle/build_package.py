@@ -43,7 +43,7 @@ report.md 用于在线保存报告草稿，不能视为原课程要求的 PDF �
 
 def build(source, guide, output):
     transcoded = []
-    files = {'README.md': README, 'docs/Project Guide.txt': guide.read_text(encoding='utf-8'),
+    files = {'docs/Project Guide.txt': guide.read_text(encoding='utf-8'),
              'server/src/main.c': '/* TODO: implement the FTP server entry point. */\nint main(void) { return 1; }\n',
              'server/src/protocol.c': '/* TODO: FTP command handling. */\n',
              'server/src/protocol.h': '/* TODO: protocol declarations. */\n',
@@ -80,10 +80,11 @@ def build(source, guide, output):
     for name, content in support.items():
         files['tools/' + name] = content
     metadata = {'title': 'Socket Programming：UDP 与微型 FTP（题包转换 demo）',
-                'description': README, 'runtime': 'ftp-demo', 'language': 'c', 'difficulty': 'hard',
+                'runtime': 'ftp-demo', 'language': 'c', 'difficulty': 'hard',
                 'graderCommand': ['python3', 'private/grade.py'], 'maxScore': 100}
     output.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr('statement.md', README)
         archive.writestr('project.json', json.dumps(metadata, ensure_ascii=False, indent=2))
         for name, content in files.items():
             archive.writestr('public/' + name, content)

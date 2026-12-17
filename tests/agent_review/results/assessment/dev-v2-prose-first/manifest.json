@@ -1,0 +1,33 @@
+{
+  "promptVersion": "assessment-v2",
+  "promptHash": "180e621b6bad15aa1c3f663ca0dc0368efae23ae39bfcd43f582012291b20863",
+  "dataManifestHash": "e2633217584557757c702504b4b655069e4258c105dd5ded3425f39716e0bb82",
+  "pipelineHash": "2b8f0647c6ba1b109649c4e2100f3bdb91ed7e10db257cc7241c5e49b6e2369f",
+  "split": "dev",
+  "results": [
+    {
+      "case": "dev-learning",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 30.37
+    },
+    {
+      "case": "dev-skilled-batch",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 42.919
+    },
+    {
+      "case": "real-ao",
+      "model": "DeepSeek-V4-Pro-0813",
+      "status": "generated",
+      "modeCorrect": true,
+      "alertReasonCorrect": true,
+      "elapsedSeconds": 46.095
+    }
+  ]
+}

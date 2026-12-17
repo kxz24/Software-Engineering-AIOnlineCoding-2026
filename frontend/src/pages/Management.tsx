@@ -34,7 +34,8 @@ export function Exams() {
                 <td><Dates start={exam.startTime} end={exam.endTime}/></td><td>{examStates[exam.status]}</td><td>{exam.problemCount}</td>
                 <td>{exam.openToAll ? "全体学生" : exam.candidateCount}</td>
                 <td><div className="actions"><Link to={endPath(exam.id, "problems")}>组卷</Link>
-                    {exam.status !== "draft" && <Link to={endPath(exam.id, "proctor")}>监考</Link>}</div></td>
+                    {exam.status !== "draft" && <Link to={endPath(exam.id, "proctor")}>监考</Link>}
+                    {exam.status !== "draft" && <Link to={endPath(exam.id, "reviews")}>考生结算</Link>}</div></td>
             </tr>)}
         </Table> : !list.error && <Status/>}
     </>;

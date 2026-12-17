@@ -24,7 +24,7 @@ python .\examples\ftp_bundle\build_package.py --source "D:\course\For Students.z
 python .\examples\ftp_bundle\verify_locally.py .\examples\ftp_bundle\ftp-project-demo.zip
 ```
 
-`verify_locally.py` 复用后端真实题包解析器，检查 ZIP 结构、公开文件、FTP 入口及评分适配器一致性，不需要 API key 或 Docker。它通过只代表结构可被解析，**不代表环境构建或学生答案已通过评分**。ZIP 顶层为 `project.json`、`public/` 和 `private/`。
+`verify_locally.py` 复用后端真实题包解析器，检查 ZIP 结构、公开文件、FTP 入口及评分适配器一致性，不需要 API key 或 Docker。它通过只代表结构可被解析，**不代表环境构建或学生答案已通过评分**。ZIP 顶层为 `project.json`、`statement.md`、`public/` 和 `private/`。
 
 题包预先声明可编辑的 C 服务端模块、Python 客户端、UDP 答案及报告草稿，复用 `backend/judge/assets/` 的 FTP 检查。公开 `tools/check.py` 不运行 1 GB 传输；正式提交包含大文件检查。自动评分最多 80/100，另外 20 分报告等材料需要人工复核，选做加分另行评阅。
 

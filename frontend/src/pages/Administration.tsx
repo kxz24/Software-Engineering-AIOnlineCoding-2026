@@ -59,19 +59,11 @@ export function ProblemForm() {
     </>;
 }
 
-const uploadFields = [
-    ["starterArchive", "工程模板", ".zip"],
-    ["workspaceTemplate", "工作区模板", ".zip"],
-    ["publicScript", "公开评测脚本", ".py"],
-    ["hiddenScript", "隐藏评测脚本", ".py"],
-] as const;
-
 function ProblemFields({ current, reload }: { current?: ProblemDetail; reload: () => void }) {
     const history = useHistory();
     const action = useAction();
     const importAction = useAction();
-    const [type, setType] = useState(current?.type || "algorithm");
-    const [profile, setProfile] = useState(current?.judgeProfile || "script");
+    const type = current?.type || "algorithm";
     const [samples, setSamples] = useState<SamplePayload[]>(current?.samples || []);
     const [deleteOpen, setDeleteOpen] = useState(false);
     const [sampleImportOpen, setSampleImportOpen] = useState(false);
@@ -95,42 +87,33 @@ function ProblemFields({ current, reload }: { current?: ProblemDetail; reload: (
                 difficulty: value(form, "difficulty"), image: value(form, "image"), starterCode: value(form, "starterCode"),
                 timeLimitMs: Number(value(form, "timeLimitMs")), memoryLimitMb: Number(value(form, "memoryLimitMb")),
                 outputLimitKb: Number(value(form, "outputLimitKb")), practiceEnabled: type === "algorithm" && value(form, "practiceEnabled") === "on",
-                judgeProfile: type === "engineering" ? profile : undefined, samples,
+                samples,
             };
-            const data = new FormData(form);
-            const files: Partial<Record<typeof uploadFields[number][0], File>> = {};
-            uploadFields.forEach(([name]) => {
-                const file = data.get(name);
-                if (file instanceof File && file.size) files[name] = file;
-            });
-            const uploads = Object.keys(files).length ? files : undefined;
             action.run(async () => {
-                const next = current ? await updateProblem(current.id, payload, uploads) : await createProblem(payload, uploads);
+                const next = current ? await updateProblem(current.id, type === "engineering"
+                    ? { title: payload.title, description: payload.description, difficulty: payload.difficulty }
+                    : payload) : await createProblem(payload);
                 if (current) reload(); else history.replace("/manage/problems/" + next.id);
             }, "题目已保存");
         }}>
             <Field label="题目名称"><input name="title" defaultValue={current?.title} required maxLength={128}/></Field>
             <div className="field-grid">
-                <Field label="题型"><select value={type} onChange={event => setType(event.target.value as typeof type)}>
-                    <option value="algorithm">算法题</option><option value="engineering">工程题</option></select></Field>
+                {type === "algorithm" && <>
                 <Field label="语言">{type === "algorithm" ? <select name="language" defaultValue={current?.language || "python"}>
                     <option value="python">Python</option><option value="cpp">C++</option><option value="c">C</option><option value="java">Java</option>
                 </select> : <input name="language" defaultValue={current?.language || "c"} required/>}</Field>
-                <Field label="难度"><select name="difficulty" defaultValue={current?.difficulty || "medium"}>
-                    {Object.entries(levels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
                 <Field label="镜像"><input name="image" defaultValue={current?.image}/></Field>
                 <Field label="时间上限（毫秒）"><input type="number" name="timeLimitMs" min={1} defaultValue={current?.timeLimitMs || 1000} required/></Field>
                 <Field label="内存上限（兆字节）"><input type="number" name="memoryLimitMb" min={1} defaultValue={current?.memoryLimitMb || 128} required/></Field>
                 <Field label="输出上限（千字节）"><input type="number" name="outputLimitKb" min={1} defaultValue={current?.outputLimitKb || 64} required/></Field>
-                {type === "engineering" && <Field label="评测方案"><select value={profile} onChange={event => setProfile(event.target.value)}>
-                    <option value="script">脚本评测</option><option value="ftp">文件传输协议功能评测</option></select></Field>}
+                </>}
+                <Field label="难度"><select name="difficulty" defaultValue={current?.difficulty || "medium"}>
+                    {Object.entries(levels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
             </div>
             <Field label="题面"><textarea name="description" defaultValue={current?.description}/></Field>
+            {type === "algorithm" && <>
             <Field label="初始代码"><textarea className="code" name="starterCode" defaultValue={current?.starterCode}/></Field>
             {type === "algorithm" && <label className="check"><input type="checkbox" name="practiceEnabled" defaultChecked={current?.practiceEnabled}/>开放自由练习</label>}
-            {type === "engineering" && profile === "script" && !current?.hasProjectBundle &&
-                <details><summary>工程文件</summary><div className="field-grid">{uploadFields.map(([name, label, extension]) =>
-                    <Field key={name} label={label}><input type="file" name={name} accept={extension}/></Field>)}</div></details>}
             <details>
                 <summary>测试用例（{samples.length}）</summary>
                 <div className="stack">
@@ -147,6 +130,7 @@ function ProblemFields({ current, reload }: { current?: ProblemDetail; reload: (
                         <button type="button" onClick={() => setSampleImportOpen(true)}>导入用例</button></div>
                 </div>
             </details>
+            </>}
             {action.feedback}
             <div className="actions"><button className="primary" disabled={action.busy}>保存题目</button>
                 {current && <button className="danger" type="button" onClick={() => setDeleteOpen(true)}>删除题目</button>}</div>

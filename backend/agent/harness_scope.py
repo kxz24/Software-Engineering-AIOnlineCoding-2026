@@ -338,6 +338,7 @@ def _review(payload, provider):
 def configured_scope_provider(config=None):
     model = config.model if config else getattr(settings, "AGENT_GUARD_MODEL", "GLM-5.3")
     return DeepSeekProvider(
+        recording_kind="supervisor",
         api_key=config.api_key if config else (getattr(settings, "AGENT_GUARD_API_KEY", "")
                   or settings.DEEPSEEK_API_KEY),
         base_url=config.base_url if config else getattr(settings, "AGENT_GUARD_BASE_URL",

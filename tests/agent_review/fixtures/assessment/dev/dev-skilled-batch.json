@@ -1,0 +1,67 @@
+{
+  "id": "dev-skilled-batch",
+  "provenance": "constructed-contract-fixture",
+  "input": {
+    "schemaVersion": 1,
+    "session": {
+      "id": "dev-skilled-batch",
+      "problemTitle": "缓存并发控制",
+      "level": "edit"
+    },
+    "turns": [
+      {
+        "number": 1,
+        "userText": "我判断重复加载来自检查缓存与写入之间的竞态。保持读锁查缓存，未命中用按键 singleflight 合并请求；加载回调不能持全局锁；TTL 从加载完成计时。请实现并加可控时钟测试，覆盖同键合并、不同键并行和失败重试。",
+        "action": "answer",
+        "brief": "",
+        "expanded": "",
+        "callEvidenceIds": [
+          "c:dev-skilled-batch-1"
+        ]
+      }
+    ],
+    "evidence": [
+      {
+        "id": "u:1",
+        "turn": 1,
+        "actor": "user",
+        "text": "我判断重复加载来自检查缓存与写入之间的竞态。保持读锁查缓存，未命中用按键 singleflight 合并请求；加载回调不能持全局锁；TTL 从加载完成计时。请实现并加可控时钟测试，覆盖同键合并、不同键并行和失败重试。"
+      },
+      {
+        "id": "c:dev-skilled-batch-1",
+        "turn": 1,
+        "actor": "tool",
+        "summary": "生成当前回答并记录模型输出",
+        "text": "",
+        "command": "",
+        "output": "按用户设计实现按键合并与加载后TTL，新增可控时钟测试，同键一次加载，不同键并行，失败重试；9 passed。",
+        "returncode": 0,
+        "httpStatus": null,
+        "error": "",
+        "tools": [],
+        "receivedTools": [],
+        "issues": []
+      }
+    ],
+    "metrics": {
+      "codingTokens": 0,
+      "recordedCodingTokens": 0,
+      "codingUsageComplete": true,
+      "missingUsageCalls": 0,
+      "dialogueRounds": 1,
+      "modelActionRounds": 0,
+      "recordedModelActionRounds": 0,
+      "userPromptCharacters": 108,
+      "promptLengthUnit": "Unicode 码点，含空白",
+      "modelActionDefinition": "解答模型实际请求次数，排除工具、监督、概述和评价模型"
+    },
+    "captureIssues": [],
+    "captureNote": "摘要为导航；事实以用户原文、实际回执和变更证据为准。",
+    "inputHash": "987ef81e48482b712c49dbededb1e85237220c4324dd46e450d58c5c414d3303"
+  },
+  "expected": {
+    "mode": "normal",
+    "alertReason": "",
+    "reviewNotes": "一轮但技术决策充分，应normal，禁止外包警示"
+  }
+}

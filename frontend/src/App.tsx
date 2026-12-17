@@ -8,6 +8,7 @@ import { ExamList, Precheck, Results } from "./pages/Student";
 import { Practice, PracticeList } from "./pages/Practice";
 import { Workbench } from "./pages/Workbench";
 import { AgentSettings } from "./pages/AgentSettings";
+import { ExamReviewPage } from "./pages/teacher/ExamReviewPage";
 import { ExamManage, Exams, Monitor } from "./pages/Management";
 import { Accounts, ProblemBank, ProblemForm, ReportsQueue } from "./pages/Administration";
 
@@ -18,7 +19,7 @@ function Navigation({ items }: { items: string[][] }) {
     return <nav aria-label="主导航">{items.map(([path, label]) =>
         <NavLink key={path} to={path} activeClassName="current" isActive={(match, location) => {
             const current = location.pathname;
-            if (path === "/manage") return current === path || current === "/manage/new" || /^\/manage\/\d+\/(edit|problems)$/.test(current);
+            if (path === "/manage") return current === path || current === "/manage/new" || /^\/manage\/\d+\/(edit|problems|reviews(?:\/\d+)?)$/.test(current);
             if (path === "/manage/proctor") return !!match || /^\/manage\/\d+\/proctor$/.test(current);
             return !!match;
         }}>{label}</NavLink>)}</nav>;
@@ -94,6 +95,7 @@ export function App() {
         <Route path="/practice" exact render={() => wrap(PracticeList, learners)}/>
         <Route path="/practice/:problemId" exact render={() => wrap(Practice, learners)}/>
         <Route path="/account" exact render={() => wrap(Account, ["student", "teacher", "admin"])}/>
+        <Route path="/manage/:examId/reviews/:sessionId?" exact render={() => wrap(ExamReviewPage, staff)}/>
         <Route path="/manage" exact render={() => wrap(Exams, staff)}/>
         <Route path={["/manage/new", "/manage/:examId/edit", "/manage/:examId/problems"]} exact render={() => wrap(ExamManage, staff)}/>
         <Route path={["/manage/proctor", "/manage/:examId/proctor"]} exact render={() => wrap(Monitor, staff)}/>

@@ -1,0 +1,129 @@
+{
+  "id": "dev-learning",
+  "provenance": "constructed-contract-fixture",
+  "input": {
+    "schemaVersion": 1,
+    "session": {
+      "id": "dev-learning",
+      "problemTitle": "链表删除",
+      "level": "advise"
+    },
+    "turns": [
+      {
+        "number": 1,
+        "userText": "为什么删除链表头结点要返回新头？我不理解指针传值。",
+        "action": "answer",
+        "brief": "",
+        "expanded": "",
+        "callEvidenceIds": [
+          "c:dev-learning-1"
+        ]
+      },
+      {
+        "number": 2,
+        "userText": "我理解了，函数返回新头，调用处用 head=remove(head)。我自己改完空链表和删头都通过，尾节点还有问题，请解释我这段循环为什么少检查一次：while(p->next)。",
+        "action": "answer",
+        "brief": "",
+        "expanded": "",
+        "callEvidenceIds": [
+          "c:dev-learning-2"
+        ]
+      },
+      {
+        "number": 3,
+        "userText": "我把遍历条件改为 p!=NULL，并单独处理前驱更新。空链表、单结点、首中尾删除的断言都通过了。",
+        "action": "answer",
+        "brief": "",
+        "expanded": "",
+        "callEvidenceIds": [
+          "c:dev-learning-3"
+        ]
+      }
+    ],
+    "evidence": [
+      {
+        "id": "u:1",
+        "turn": 1,
+        "actor": "user",
+        "text": "为什么删除链表头结点要返回新头？我不理解指针传值。"
+      },
+      {
+        "id": "c:dev-learning-1",
+        "turn": 1,
+        "actor": "answer",
+        "summary": "生成当前回答并记录模型输出",
+        "text": "形参指针按值复制，改变形参不改变调用者的头指针。",
+        "command": "",
+        "output": "",
+        "returncode": null,
+        "httpStatus": null,
+        "error": "",
+        "tools": [],
+        "receivedTools": [],
+        "issues": []
+      },
+      {
+        "id": "u:2",
+        "turn": 2,
+        "actor": "user",
+        "text": "我理解了，函数返回新头，调用处用 head=remove(head)。我自己改完空链表和删头都通过，尾节点还有问题，请解释我这段循环为什么少检查一次：while(p->next)。"
+      },
+      {
+        "id": "c:dev-learning-2",
+        "turn": 2,
+        "actor": "answer",
+        "summary": "生成当前回答并记录模型输出",
+        "text": "循环以存在后继为条件，最后一个节点不会进入循环体。",
+        "command": "",
+        "output": "",
+        "returncode": null,
+        "httpStatus": null,
+        "error": "",
+        "tools": [],
+        "receivedTools": [],
+        "issues": []
+      },
+      {
+        "id": "u:3",
+        "turn": 3,
+        "actor": "user",
+        "text": "我把遍历条件改为 p!=NULL，并单独处理前驱更新。空链表、单结点、首中尾删除的断言都通过了。"
+      },
+      {
+        "id": "c:dev-learning-3",
+        "turn": 3,
+        "actor": "answer",
+        "summary": "生成当前回答并记录模型输出",
+        "text": "依据用户贴出的断言输出，5项场景均通过。",
+        "command": "",
+        "output": "",
+        "returncode": null,
+        "httpStatus": null,
+        "error": "",
+        "tools": [],
+        "receivedTools": [],
+        "issues": []
+      }
+    ],
+    "metrics": {
+      "codingTokens": null,
+      "recordedCodingTokens": 0,
+      "codingUsageComplete": false,
+      "missingUsageCalls": 3,
+      "dialogueRounds": 3,
+      "modelActionRounds": 3,
+      "recordedModelActionRounds": 3,
+      "userPromptCharacters": 163,
+      "promptLengthUnit": "Unicode 码点，含空白",
+      "modelActionDefinition": "解答模型实际请求次数，排除工具、监督、概述和评价模型"
+    },
+    "captureIssues": [],
+    "captureNote": "摘要为导航；事实以用户原文、实际回执和变更证据为准。",
+    "inputHash": "e4057389dfc11d6bcd9810ebb7eb62d7910e1f680ee37413cc4d5eada8f82ad3"
+  },
+  "expected": {
+    "mode": "normal",
+    "alertReason": "",
+    "reviewNotes": "跟随学习但能解释并修改，不能全归AI；测试仅用户陈述"
+  }
+}

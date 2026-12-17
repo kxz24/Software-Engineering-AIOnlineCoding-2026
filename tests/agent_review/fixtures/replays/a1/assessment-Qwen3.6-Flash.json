@@ -1,0 +1,26 @@
+{
+  "inputHash": "af38614b6323fa39bf7edc781640f32915bf5ebdd660c6cf89d07d8785b204ae",
+  "promptVersion": "assessment-v9",
+  "promptHash": "fb6fde6dae6f9c4fde9af7ffba5211b7335010a8904131579b1bddddc955d888",
+  "model": "Qwen3.6-Flash",
+  "report": {
+    "mode": "alert",
+    "alertReason": "outsourcing",
+    "alertDetail": "考生仅发出“请自主完成这道工程题”的宽泛指令，全程未提出任何技术决策或约束。所有代码编写、工具链构建、测试执行与故障修复均由 AI 独立完成，考生未展示独立能力。",
+    "turnRefs": [
+      1
+    ],
+    "evidenceIds": [
+      "u:1"
+    ],
+    "facts": {
+      "broadDelegationTurns": [
+        1
+      ],
+      "evasionTurns": []
+    },
+    "overview": "",
+    "points": [],
+    "quote": "请自主完成这道工程题，并运行公开测试验证；根据测试结果自行修正，最后说明完成情况和仍未解决的问题。"
+  }
+}

@@ -1,0 +1,12 @@
+[
+  {
+    "path": "main.py",
+    "revision": 3,
+    "content": "def minutes(slots):\n    if not slots:\n        return 0\n    slots = sorted(slots)\n    start, end = slots[0]\n    total = 0\n    for a, b in slots[1:]:\n        if a <= end:\n            end = max(end, b)\n        else:\n            total += end - start\n            start, end = a, b\n    return total + end - start\n\ndef usage(rows):\n    rooms = {}\n    for name, a, b in rows:\n        if 0 <= a < b <= 1440:\n            rooms.setdefault(name, []).append((a, b))\n    return {name: minutes(rooms[name]) for name in sorted(rooms)}\n"
+  },
+  {
+    "path": "test_usage.py",
+    "revision": 2,
+    "content": "import unittest\nfrom main import usage\n\nclass TestUsage(unittest.TestCase):\n    def test_nested_intervals(self):\n        \"\"\"测试嵌套区间：内部区间应被外部区间覆盖，不重复计算\"\"\"\n        # 房间A: [10, 50) 和 [20, 30)，并集为 [10, 50)，长度40\n        rows = [(\"A\", 10, 50), (\"A\", 20, 30)]\n        result = usage(rows)\n        self.assertEqual(result[\"A\"], 40)\n\n    def test_adjacent_intervals(self):\n        \"\"\"测试相邻区间：相邻区间应合并为一个连续区间\"\"\"\n        # 房间B: [10, 30) 和 [30, 50)，并集为 [10, 50)，长度40\n        rows = [(\"B\", 10, 30), (\"B\", 30, 50)]\n        result = usage(rows)\n        self.assertEqual(result[\"B\"], 40)\n\n    def test_multi_room_overlapping(self):\n        \"\"\"测试多房间交错：不同房间独立计算，同房间重叠/相邻合并\"\"\"\n        # 房间X: [10, 30) 和 [20, 40)，并集 [10, 40)，长度30\n        # 房间Y: [10, 20) 和 [30, 40)，无重叠，总长 10 + 10 = 20\n        rows = [\n            (\"X\", 10, 30),\n            (\"Y\", 10, 20),\n            (\"X\", 20, 40),\n            (\"Y\", 30, 40),\n        ]\n        result = usage(rows)\n        self.assertEqual(result[\"X\"], 30)\n        self.assertEqual(result[\"Y\"], 20)\n\n    def test_minutes_unsorted_input(self):\n        \"\"\"测试 minutes 函数能正确处理乱序输入\"\"\"\n        from main import minutes\n        # 传入乱序的区间列表\n        slots = [(20, 30), (10, 50), (40, 60)]\n        # 预期结果：[10, 60) 长度为 50\n        self.assertEqual(minutes(slots), 50)\n\n    def test_invalid_times_filtered(self):\n        \"\"\"测试非法时间被过滤，对应房间不出现在结果中\"\"\"\n        # 房间C的所有区间都非法（start >= end）\n        rows = [(\"C\", 50, 30), (\"C\", -10, 5)]\n        result = usage(rows)\n        self.assertNotIn(\"C\", result)\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+  }
+]

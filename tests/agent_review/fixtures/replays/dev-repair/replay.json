@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 1,
+  "session": {
+    "id": "dev-repair",
+    "problemTitle": "表达式编译器",
+    "level": "edit"
+  },
+  "inputHash": "a7ddbd60e1795eebf98e701a6f6aac7a6aa2a1e0963f9f237430c743a4f4cabf",
+  "turns": [
+    {
+      "id": "1",
+      "number": 1,
+      "userSeq": 1,
+      "userText": "我写了优先级爬升解析器，a-b-c 输出 a-(b-c)，我认为结合方向错了。先解释调用栈。",
+      "action": "answer",
+      "brief": "",
+      "expanded": "",
+      "summaryStatus": "pending",
+      "calls": [
+        {
+          "id": "1",
+          "code": "Q001",
+          "kind": "answer",
+          "model": "",
+          "summary": "生成当前回答并记录模型输出",
+          "status": "recorded",
+          "issues": [
+            {
+              "code": "constructed_fixture"
+            }
+          ],
+          "source": "constructed-contract-fixture"
+        }
+      ]
+    },
+    {
+      "id": "2",
+      "number": 2,
+      "userSeq": 2,
+      "userText": "我把右侧最小优先级提高一档，连续减法已变为 (a-b)-c。再覆盖括号和乘法优先级。",
+      "action": "answer",
+      "brief": "",
+      "expanded": "",
+      "summaryStatus": "pending",
+      "calls": [
+        {
+          "id": "2",
+          "code": "T001",
+          "kind": "tool",
+          "model": "",
+          "summary": "生成当前回答并记录模型输出",
+          "status": "recorded",
+          "issues": [
+            {
+              "code": "constructed_fixture"
+            }
+          ],
+          "source": "constructed-contract-fixture"
+        }
+      ]
+    },
+    {
+      "id": "3",
+      "number": 3,
+      "userSeq": 3,
+      "userText": "补上缺右括号和非法 token 的诊断断言，保留失败输入位置；跑完告诉我结果。",
+      "action": "answer",
+      "brief": "",
+      "expanded": "",
+      "summaryStatus": "pending",
+      "calls": [
+        {
+          "id": "3",
+          "code": "T001",
+          "kind": "tool",
+          "model": "",
+          "summary": "生成当前回答并记录模型输出",
+          "status": "recorded",
+          "issues": [
+            {
+              "code": "constructed_fixture"
+            }
+          ],
+          "source": "constructed-contract-fixture"
+        }
+      ]
+    }
+  ],
+  "issues": [
+    {
+      "code": "constructed_fixture",
+      "message": "构造测试轨迹，调用详情展示夹具中保存的记录。"
+    }
+  ],
+  "metrics": {
+    "codingTokens": null,
+    "recordedCodingTokens": 0,
+    "codingUsageComplete": false,
+    "missingUsageCalls": 1,
+    "dialogueRounds": 3,
+    "modelActionRounds": 1,
+    "recordedModelActionRounds": 1,
+    "userPromptCharacters": 127,
+    "promptLengthUnit": "Unicode 码点，含空白",
+    "modelActionDefinition": "解答模型实际请求次数，排除工具、监督、概述和评价模型"
+  },
+  "summaryModel": "",
+  "summaryVersion": ""
+}

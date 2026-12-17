@@ -1,0 +1,23 @@
+{
+  "rounds": {
+    "ao": 4,
+    "meeting": 12,
+    "fo": 4,
+    "al": 7,
+    "a1": 1,
+    "dev-learning": 3,
+    "dev-repair": 3,
+    "dev-skilled-batch": 1,
+    "holdout-evasion": 3,
+    "holdout-isolated-block": 2,
+    "holdout-migration": 1,
+    "holdout-outsourcing": 1,
+    "holdout-trial": 3
+  },
+  "meetingModels": {
+    "Qwen3.6-Flash": "assessment-v9.2",
+    "GLM-5.3": "assessment-v9",
+    "DeepSeek-V4-Pro-0813": "assessment-v9"
+  },
+  "pageErrors": []
+}

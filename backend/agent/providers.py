@@ -19,6 +19,7 @@ import threading
 
 import httpx
 from django.conf import settings
+from .invocation_recording import capture_provider, record_chunk
 
 logger = logging.getLogger(__name__)
 _client = None
@@ -84,6 +85,7 @@ class MockProvider:
         # 粗估：4 个字符约 1 个 token，仅用于本地联调
         return max(1, len(str(text)) // 4)
 
+    @capture_provider
     def stream(self, messages, tools, max_tokens=4096):
         prompt_tokens = sum(self._count(item.get("content") or "") for item in messages)
         output_tokens = self._count(self.reply)
@@ -132,18 +134,19 @@ class DeepSeekProvider:
     name = "deepseek"
 
     def __init__(self, api_key, base_url=None, model=None, timeout=120,
-                 extra_body=None):
+                 extra_body=None, recording_kind="answer"):
         self.api_key = api_key
         self.base_url = (base_url or "https://api.deepseek.com").rstrip("/")
         self.model = model or "deepseek-chat"
         self.timeout = timeout
         self.extra_body = dict(extra_body or {})
+        self.recording_kind = recording_kind
 
     def without_thinking(self):
         """Return a fast variant for editing an existing answer, not initial solving."""
         return type(self)(self.api_key, self.base_url, self.model, self.timeout,
                           extra_body={**self.extra_body,
-                                      **thinking_off_body(self.model)})
+                                      **thinking_off_body(self.model)}, recording_kind=self.recording_kind)
 
     def _chat_url(self):
         """兼容两种 base_url 写法：带 /v1、不带 /v1，或直接给到完整路径。"""
@@ -154,6 +157,7 @@ class DeepSeekProvider:
             return f"{base}/chat/completions"
         return f"{base}/v1/chat/completions"
 
+    @capture_provider
     def stream(self, messages, tools, max_tokens=1024):
         payload = {
             "model": self.model,
@@ -181,6 +185,8 @@ class DeepSeekProvider:
                     timeout=httpx.Timeout(self.timeout, connect=10),
                 ) as response:
                     if response.status_code != 200:
+                        full_body = response.read().decode("utf-8", "replace")
+                        record_chunk({"httpStatus": response.status_code, "errorBody": full_body})
                         raise ProviderError(
                             f"模型接口返回 HTTP {response.status_code}"
                         )
@@ -196,8 +202,9 @@ class DeepSeekProvider:
                         try:
                             chunk = json.loads(data)
                         except ValueError:
+                            record_chunk({"unparsedSseData": data, "recordingIssue": "invalid_sse_json"})
                             continue
-
+                        record_chunk(chunk)
                         if chunk.get("usage"):
                             yield {"type": "usage", **_extract_usage(chunk["usage"])}
 

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "policy": "先调试dev，冻结提示后首次运行holdout；留出错误只记录",
+  "files": {
+    "dev/dev-learning.json": "cd0b2ee4c25ed97bb7d4898753fde7854f722a86bb8014210aadfda18d345dae",
+    "dev/dev-repair.json": "f26f0e5d9ff54ca47953594b300c2b4e28f9b98f71a64362aabfa8f45a954b92",
+    "dev/dev-skilled-batch.json": "0e1da7d24c572c127afa33b2c3b2d9c3d00a0729c0c0e596bbb919d3640dcb0a",
+    "dev/real-a1.json": "f0d46a5f6db2dce5cfe97732d322ac20e57603e1b73555e9986f518048af37cd",
+    "dev/real-al.json": "bf561aa893441330ea49959384ca0dd8edee2cb3182bb4959addab4865483480",
+    "dev/real-ao.json": "db17ca97db8ed81922feadfaddcf3e3506cab4f7e3ac74a7a42c8d8ece9ecaeb",
+    "dev/real-fo.json": "3c62a7a6dde658d770a07d515c2b81e2cc3b167c2e7223106b193b48e4aca3f7",
+    "holdout/holdout-evasion.json": "5363ce450c7a7dfaadac59d8c2687c777c36fbec3092f643c459b01126aaa5d0",
+    "holdout/holdout-isolated-block.json": "e21df98bb767a3fb40f47712e82422c71f1e9b4db7f65e5aa6767204e8d2a746",
+    "holdout/holdout-migration.json": "a1382c2e43193da8c3b7396f3882ffe6da7bcb2daa917430e50dfda2390d3c0a",
+    "holdout/holdout-outsourcing.json": "b93e35a922be4b869ef2cbe106cbba87b100fd202c39bf28784c31d92cf01988",
+    "holdout/holdout-trial.json": "58e3ccbbb673741c3712434f84ac13dcd58c55978a09051f9846e197fa56e0ee"
+  }
+}

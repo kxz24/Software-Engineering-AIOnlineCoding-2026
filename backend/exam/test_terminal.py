@@ -138,6 +138,8 @@ class TerminalTests(ExamBaseTestCase):
         self.assertEqual(self.client.get(url).status_code, 404)
 
     def test_project_bundle_uses_all_public_files_and_rejects_private_paths(self):
+        self.problem2.type = self.problem2.TYPE_ENGINEERING
+        self.problem2.save(update_fields=["type"])
         ProjectBundle.objects.create(problem=self.problem2, archive=b"private package",
             public_files={"src/main.c": "", "Makefile": "all:\n\ttrue\n"}, runtime="build-tools")
         url = f"/api/v1/my/exams/{self.exam_id}/problems/{self.problem2.id}/terminal"
@@ -209,6 +211,7 @@ class TerminalTests(ExamBaseTestCase):
         thread = threading.Thread(target=shell)
         thread.start()
         client = MagicMock()
+        client.containers.create.return_value.exec_run.return_value.exit_code = 0
         client.api.exec_start.return_value._sock = local
         with patch("exam.terminal._docker_client", return_value=client):
             serve_terminal.run(key, lock, "test-image", {"main.py": b"print(1)"}, time.time() + 5)

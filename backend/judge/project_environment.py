@@ -74,11 +74,11 @@ def prepare_environment(bundle):
         for name in archive.namelist():
             if name.startswith("private/selfcheck/") and not name.endswith("/"):
                 files[name[len("private/selfcheck/"):]] = archive.read(name).decode("utf-8")
-    bundle.prepared_image = image_name
+    bundle.prepared_image = client.images.get(image_name).id
     result = run_project_sandbox(bundle, files)
     if result["score"] < bundle.self_check_min_score:
         raise ValueError(
             f"参考提交仅得 {result['score']}/{bundle.max_score} 分，"
             f"低于要求的 {bundle.self_check_min_score} 分"
         )
-    return image_name, f"环境与评分器自检通过；参考提交得 {result['score']}/{bundle.max_score} 分"
+    return bundle.prepared_image, f"环境与评分器自检通过；参考提交得 {result['score']}/{bundle.max_score} 分"
