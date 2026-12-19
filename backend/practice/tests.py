@@ -7,7 +7,7 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 
 from problem.models import Problem
-from user.models import Notification, User
+from user.models import CourseClass, Notification, User
 from utils.jwt import encrypt_password
 
 from .models import PracticeSubmission, ProblemComment
@@ -383,4 +383,47 @@ class PracticeCommentLikeReportTests(PracticeBaseTestCase):
         self.auth()
         self.assertEqual(
             self.client.get("/api/v1/practice/comment-reports").status_code, 403
+        )
+
+
+class PracticeClassVisibilityTests(PracticeBaseTestCase):
+    def test_class_assignment_limits_practice_visibility(self):
+        course_class = CourseClass.objects.create(
+            name="练习班", owner=self.teacher, invite_code="PRACTICE1"
+        )
+        course_class.members.add(self.student)
+        self.problem.practice_classes.add(course_class)
+
+        self.auth()
+        self.assertEqual(
+            [item["id"] for item in self.client.get(
+                "/api/v1/practice/problems"
+            ).json()["problems"]],
+            [self.problem.id],
+        )
+        self.assertEqual(
+            self.client.get(f"/api/v1/practice/problems/{self.problem.id}").status_code,
+            200,
+        )
+
+        self.auth(self.other_token)
+        self.assertEqual(
+            self.client.get("/api/v1/practice/problems").json()["problems"], []
+        )
+        self.assertEqual(
+            self.client.get(f"/api/v1/practice/problems/{self.problem.id}").status_code,
+            404,
+        )
+
+    def test_problem_without_classes_remains_global(self):
+        global_problem = Problem.objects.create(
+            title="全局练习", type=Problem.TYPE_ALGORITHM,
+            practice_enabled=True, created_by=self.teacher,
+        )
+        self.auth(self.other_token)
+        self.assertIn(
+            global_problem.id,
+            [item["id"] for item in self.client.get(
+                "/api/v1/practice/problems"
+            ).json()["problems"]],
         )

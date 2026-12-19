@@ -5,6 +5,7 @@ from zipfile import ZipFile
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
+from django.utils import timezone
 
 from exam.models import Exam, ExamProblem, ProjectSubmission, Submission
 from exam.tests import ExamBaseTestCase
@@ -112,7 +113,8 @@ class CourseProjectTests(ExamBaseTestCase):
     @patch("judge.project_scoring.run_script_sandbox")
     def test_historical_score_uses_snapshot_and_hides_private_details(self, sandbox):
         submission = Submission.objects.create(exam_id=self.exam_id, student=self.student,
-                                               problem=self.problem2, code="", language="python")
+                                               problem=self.problem2, code="", language="python",
+                                               status=Submission.STATUS_JUDGING, judge_started_at=timezone.now())
         project = ProjectSubmission.objects.create(submission=submission, archive=self.archive,
             profile="script", public_script=self.public.decode(), hidden_script=self.hidden.decode())
         self.assertEqual(bytes(submission.project.archive), self.archive)

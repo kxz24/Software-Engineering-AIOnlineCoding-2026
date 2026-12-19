@@ -223,7 +223,8 @@ class TerminalView(APIView):
             return Response({"message": "考试不存在"}, status=404)
         if request.user.role != User.ROLE_STUDENT or not controllers.is_candidate(exam, request.user):
             return Response({"message": "仅本场考生可使用终端"}, status=403)
-        if exam.status != Exam.STATUS_PUBLISHED or controllers._student_status(exam) != "ongoing":
+        if exam.status != Exam.STATUS_PUBLISHED or controllers._student_status(exam) != "ongoing" \
+                or controllers.is_finished(exam, request.user):
             return Response({"message": "仅考试进行期间可使用终端"}, status=403)
         problem = Problem.objects.filter(pk=problem_id, problem_exams__exam=exam).first()
         if problem is None:

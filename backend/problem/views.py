@@ -9,7 +9,7 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from user.models import User
+from user.models import CourseClass, User
 from utils.jwt import role_required
 
 from . import controllers
@@ -23,6 +23,12 @@ from .models import Problem, ProjectBundle
 from .project_package import ProjectPackageError, parse_package, MAX_ARCHIVE_BYTES as MAX_PACKAGE_BYTES
 
 logger = logging.getLogger(__name__)
+
+
+def _problem_access_error(request, problem):
+    if not controllers.can_manage_problem(request.user, problem):
+        return Response({"message": "无权管理该题目"}, status=status.HTTP_403_FORBIDDEN)
+    return None
 
 
 def _enqueue_preparation(bundle_id):
@@ -111,6 +117,31 @@ def _validate_fields(content, partial=False):
         fields["difficulty"] = value
 
     return fields, None
+
+
+
+def _practice_classes(content, user):
+    """读取并校验 practiceClasses（课程 id 数组）；None 表示不修改。"""
+    if "practiceClasses" not in content:
+        return None, None
+    raw = content.get("practiceClasses") or []
+    if not isinstance(raw, list):
+        return None, "practiceClasses 需为数组"
+    ids = []
+    for value in raw:
+        try:
+            ids.append(int(value))
+        except (TypeError, ValueError):
+            return None, "practiceClasses 只能包含整数 id"
+    classes = list(CourseClass.objects.filter(id__in=ids))
+    if len(classes) != len(set(ids)):
+        return None, "课程不存在"
+    if user.role != User.ROLE_ADMIN:
+        if any(item.owner_id != user.id for item in classes):
+            return None, "只能选择自己创建的课程"
+    if any(item.status != item.STATUS_APPROVED for item in classes):
+        return None, "课程尚未通过管理员审批"
+    return classes, None
 
 
 def _problem_payload(request, existing=None):
@@ -218,6 +249,7 @@ class ProblemListView(APIView):
             keyword=request.query_params.get("keyword") or None,
             problem_type=request.query_params.get("type") or None,
             language=request.query_params.get("language") or None,
+            user=request.user,
         )
         return Response(
             {"problems": [controllers.problem_summary(p) for p in problems]},
@@ -238,6 +270,8 @@ class ProblemListView(APIView):
                     "judgeProfile": {"type": "string", "description": "仅兼容空值，请使用工程题 ZIP 导入接口"},
                     "image": {"type": "string", "description": "依赖镜像"},
                     "practiceEnabled": {"type": "boolean", "description": "是否开放自由练习"},
+                    "practiceClasses": {"type": "array", "items": {"type": "integer"},
+                                        "description": "开放练习的课程 id 列表；空数组表示全体学生"},
                     "timeLimitMs": {"type": "integer", "description": "单用例时限（毫秒）"},
                     "memoryLimitMb": {"type": "integer", "description": "内存上限（MB）"},
                     "outputLimitKb": {"type": "integer", "description": "输出上限（KB）"},
@@ -267,6 +301,9 @@ class ProblemListView(APIView):
         samples, error = _validate_samples(content)
         if error:
             return Response({"message": error}, status=status.HTTP_400_BAD_REQUEST)
+        practice_classes, error = _practice_classes(content, request.user)
+        if error:
+            return Response({"message": error}, status=status.HTTP_400_BAD_REQUEST)
         error = _validate_algorithm_content(
             fields.get("type", Problem.TYPE_ENGINEERING),
             content.get("description"),
@@ -278,6 +315,8 @@ class ProblemListView(APIView):
         problem, ok = controllers.create_problem(
             request.user, fields, samples or []
         )
+        if ok and practice_classes:
+            problem.practice_classes.set(practice_classes)
         if not ok:
             return Response(
                 {"message": "创建失败，请稍后重试"}, status=status.HTTP_400_BAD_REQUEST
@@ -330,6 +369,9 @@ class ProblemSampleImportView(APIView):
             if problem is None:
                 return Response({"message": "题目不存在"},
                                 status=status.HTTP_404_NOT_FOUND)
+            denied = _problem_access_error(request, problem)
+            if denied:
+                return denied
             existing = list(problem.samples.values("name", "input_data", "expected_output"))
         duplicates, unique_count = detect_duplicates(samples, existing)
         return Response(
@@ -365,6 +407,9 @@ class ProblemDetailView(APIView):
         problem, ok = controllers.get_problem(kwargs.get("problem_id"))
         if not ok:
             return Response({"message": "题目不存在"}, status=status.HTTP_404_NOT_FOUND)
+        denied = _problem_access_error(request, problem)
+        if denied:
+            return denied
         return Response(controllers.problem_detail(problem), status=status.HTTP_200_OK)
 
     @extend_schema(
@@ -403,12 +448,18 @@ class ProblemDetailView(APIView):
         problem, ok = controllers.get_problem(kwargs.get("problem_id"))
         if not ok:
             return Response({"message": "题目不存在"}, status=status.HTTP_404_NOT_FOUND)
+        denied = _problem_access_error(request, problem)
+        if denied:
+            return denied
 
         try:
             content, fields = _problem_payload(request, problem)
         except ValueError as exc:
             return Response({"message": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         samples, error = _validate_samples(content)
+        if error:
+            return Response({"message": error}, status=status.HTTP_400_BAD_REQUEST)
+        practice_classes, error = _practice_classes(content, request.user)
         if error:
             return Response({"message": error}, status=status.HTTP_400_BAD_REQUEST)
         error = _validate_algorithm_content(
@@ -423,6 +474,8 @@ class ProblemDetailView(APIView):
         problem, ok = controllers.update_problem(
             request.user, problem, fields, samples
         )
+        if ok and practice_classes is not None:
+            problem.practice_classes.set(practice_classes)
         if not ok:
             return Response(
                 {"message": "更新失败，请稍后重试"}, status=status.HTTP_400_BAD_REQUEST
@@ -444,6 +497,9 @@ class ProblemDetailView(APIView):
         problem, ok = controllers.get_problem(kwargs.get("problem_id"))
         if not ok:
             return Response({"message": "题目不存在"}, status=status.HTTP_404_NOT_FOUND)
+        denied = _problem_access_error(request, problem)
+        if denied:
+            return denied
         if problem.problem_exams.exists() or (problem.type == Problem.TYPE_ENGINEERING and not hasattr(problem, "project_bundle")):
             return Response({"message": "历史工程题或已加入试卷的题目不能删除"}, status=409)
         if not controllers.delete_problem(request.user, problem):
@@ -503,6 +559,9 @@ class ProjectPreparationView(APIView):
         bundle = ProjectBundle.objects.filter(problem_id=problem_id).first()
         if bundle is None or bundle.environment is None:
             return Response({"message": "此题没有自动环境配置"}, status=404)
+        denied = _problem_access_error(request, bundle.problem)
+        if denied:
+            return denied
         if controllers.frozen(bundle.problem):
             return Response({"message": "已发布的工程环境已锁定"}, status=409)
         if bundle.preparation_status == "preparing":

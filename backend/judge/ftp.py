@@ -3,7 +3,8 @@
 from django.db import transaction
 from django.utils import timezone
 
-from exam.models import ExamProblem, Submission, SubmissionCase
+from exam.models import ExamProblem, SubmissionCase
+from judge.attempt import finish_attempt
 from judge.constants import STATUS_JUDGED, VERDICT_ACCEPTED
 from judge.ftp_sandbox import run_ftp_sandbox
 from judge.project import read_project
@@ -31,7 +32,7 @@ def judge_ftp(submission, project):
     )
     with transaction.atomic():
         project.save(update_fields=["automatic_points"])
-        Submission.objects.filter(pk=submission.pk).update(**summary)
+        finish_attempt(submission, **summary)
         submission.cases.all().delete()
         SubmissionCase.objects.bulk_create([
             SubmissionCase(

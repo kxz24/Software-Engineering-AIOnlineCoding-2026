@@ -30,6 +30,10 @@ urlpatterns = [
         views.MySampleRunDetailView.as_view(),
         name="my_sample_run",
     ),
+    path("api/v1/my/exams/<int:exam_id>/finish", views.MyExamFinishView.as_view(), name="my_exam_finish"),
+    path("api/v1/my/exams/<int:exam_id>/drafts", views.MyExamDraftListView.as_view(), name="my_exam_drafts"),
+    path("api/v1/my/exams/<int:exam_id>/problems/<int:problem_id>/draft",
+         views.MyExamDraftView.as_view(), name="my_exam_draft"),
     path(
         "api/v1/my/exams/<int:exam_id>/problems/<int:problem_id>/submissions",
         views.MySubmissionView.as_view(),

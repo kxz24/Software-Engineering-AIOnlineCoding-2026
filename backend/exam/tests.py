@@ -219,6 +219,25 @@ class ExamManageTestCase(ExamBaseTestCase):
         self.assertEqual(detail["notice"], "开考 15 分钟后禁止入场")
         self.assertEqual(detail["createdBy"], "teacher1")
 
+    def test_teacher_only_manages_own_exams(self):
+        self.auth()
+        own = self.create_exam()
+        other = User.objects.create(username="second-teacher", role=User.ROLE_TEACHER)
+        foreign = Exam.objects.create(title="另一场考试", created_by=other)
+        rows = self.client.get("/api/v1/exams").json()["exams"]
+        by_id = {row["id"]: row for row in rows}
+        self.assertIn(own["id"], by_id)
+        self.assertNotIn(foreign.pk, by_id)
+        self.assertEqual(
+            self.client.get(f"/api/v1/exams/{foreign.pk}").status_code, 403
+        )
+        self.assertEqual(
+            self.client.patch(
+                f"/api/v1/exams/{foreign.pk}", {"title": "越权修改"}, format="json"
+            ).status_code,
+            403,
+        )
+
     def test_create_validation(self):
         """缺名称 / 时间格式 / 结束早于开始均 400"""
         self.auth()
@@ -447,6 +466,32 @@ class ExamManageTestCase(ExamBaseTestCase):
 
 
 class StudentExamTestCase(ExamBaseTestCase):
+    def test_batched_exam_summaries(self):
+        from user.models import CourseClass
+        from . import controllers
+
+        course = CourseClass.objects.create(owner=self.teacher, name="课程", invite_code="TEST01")
+        course.members.add(self.student)
+        exams = [Exam.objects.create(title=str(i), status=Exam.STATUS_PUBLISHED,
+                                     course_class=course if i == 0 else None) for i in range(4)]
+        exams[1].candidates.add(self.student)
+        exams[2].candidates.add(self.other_student)
+        for exam in exams:
+            ExamProblem.objects.create(exam=exam, problem=self.problem1, score=80)
+            for score in (20, 60):
+                Submission.objects.create(exam=exam, student=self.student, problem=self.problem1,
+                                          status=Submission.STATUS_JUDGED, score=score)
+        with self.assertNumQueries(6):
+            rows = controllers.exam_summaries(controllers.list_exams())
+        self.assertEqual(rows, [controllers.exam_summary(e) for e in controllers.list_exams()])
+        with self.assertNumQueries(8):
+            rows = controllers.student_exams(self.student)
+        self.assertEqual({r["title"] for r in rows}, {"0", "1", "3"})
+        for row in rows:
+            self.assertEqual((row["myBestScore"], row["maxScore"], row["mySubmissions"]), (60, 80, 2))
+        course.members.clear()
+        self.assertEqual({r["title"] for r in controllers.student_exams(self.student)}, {"1", "3"})
+
     def test_project_submission_accepts_sparse_or_empty_file_overlay(self):
         import json
 
@@ -654,3 +699,230 @@ class ExamModelTestCase(ExamBaseTestCase):
         ExamProblem.objects.create(exam=exam, problem=self.problem1, order=0, score=50)
         with self.assertRaises(Exception):
             ExamProblem.objects.create(exam=exam, problem=self.problem1, order=1, score=50)
+
+
+class ExamReliabilityTestCase(ExamBaseTestCase):
+    def setUp(self):
+        super().setUp()
+        from user.models import CourseClass
+        self.course = CourseClass.objects.create(
+            owner=self.teacher, name="软件工程（2026 秋）", invite_code="EXAMR01",
+            status=CourseClass.STATUS_APPROVED,
+        )
+        self.course.members.add(self.student)
+
+    def test_problems_hidden_before_exam_starts(self):
+        now = timezone.now()
+        self.auth()
+        exam = self.create_exam(
+            title="未开始考试",
+            classId=self.course.id,
+            startTime=local_iso(now + timedelta(hours=1)),
+            endTime=local_iso(now + timedelta(hours=2)),
+        )
+        self.assemble(exam["id"])
+        self.auth(self.student_token)
+        detail = self.client.get(f"/api/v1/my/exams/{exam['id']}").json()
+        self.assertEqual(detail["status"], "upcoming")
+        self.assertFalse(detail["problemsAvailable"])
+        self.assertEqual(detail["problems"], [])
+        self.assertEqual(detail["problemCount"], 2)
+        self.assertNotIn("两数之和", str(detail))
+
+    def test_class_roster_snapshot_after_publish(self):
+        self.auth()
+        exam = self.create_exam(title="名单快照", classId=self.course.id)
+        self.assemble(exam["id"])
+        # 发布后改动课程成员，不影响已冻结的考试名单。
+        self.course.members.remove(self.student)
+        self.course.members.add(self.other_student)
+
+        self.auth(self.student_token)
+        self.assertEqual(
+            self.client.get(f"/api/v1/my/exams/{exam['id']}").status_code, 200
+        )
+        self.auth(self.login("2023019999"))
+        self.assertEqual(
+            self.client.get(f"/api/v1/my/exams/{exam['id']}").status_code, 403
+        )
+
+    def test_rejected_course_hides_exam_consistently(self):
+        self.auth()
+        exam = self.create_exam(title="驳回课程考试", classId=self.course.id)
+        self.assemble(exam["id"])
+        self.course.status = "rejected"
+        self.course.save(update_fields=["status"])
+        self.auth(self.student_token)
+        titles = [item["title"] for item in self.client.get("/api/v1/my/exams").json()["exams"]]
+        self.assertNotIn("驳回课程考试", titles)
+        self.assertEqual(
+            self.client.get(f"/api/v1/my/exams/{exam['id']}").status_code, 403
+        )
+
+    def test_duplicate_submission_request_is_idempotent(self):
+        self.auth()
+        exam = self.create_exam(title="幂等考试")
+        self.assemble(exam["id"])
+        self.auth(self.student_token)
+        url = f"/api/v1/my/exams/{exam['id']}/problems/{self.problem1.id}/submissions"
+        body = {"code": "print(1)", "requestId": "req-same-001"}
+        first = self.client.post(url, body, format="json")
+        second = self.client.post(url, body, format="json")
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(second.status_code, 201)
+        self.assertEqual(
+            first.json()["submission"]["id"], second.json()["submission"]["id"]
+        )
+        self.assertEqual(
+            Submission.objects.filter(exam_id=exam["id"], request_id="req-same-001").count(),
+            1,
+        )
+        self.assertEqual(second.json()["used"], 1)
+        conflict = self.client.post(
+            url, {"code": "print(2)", "requestId": "req-same-001"}, format="json"
+        )
+        self.assertEqual(conflict.status_code, 409)
+        self.assertIn("内容不一致", conflict.json()["message"])
+        # 主动重复提交相同代码但使用新请求编号，仍会占用新的提交次数。
+        third = self.client.post(
+            url, {"code": "print(1)", "requestId": "req-new-002"}, format="json"
+        )
+        self.assertEqual(third.status_code, 201)
+        self.assertEqual(third.json()["used"], 2)
+
+
+class ExamDraftFinishTests(ExamBaseTestCase):
+    def setUp(self):
+        super().setUp()
+        self.auth()
+        self.exam = self.create_exam(title="草稿考试")
+        self.assemble(self.exam["id"])
+        self.auth(self.student_token)
+        self.draft_url = (
+            f"/api/v1/my/exams/{self.exam['id']}/problems/{self.problem1.id}/draft"
+        )
+
+    def test_draft_roundtrip_version_and_conflict(self):
+        saved = self.client.put(
+            self.draft_url,
+            {"code": "print(1)", "language": "python", "version": 0},
+            format="json",
+        )
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(saved.json()["draft"]["version"], 1)
+        listed = self.client.get(f"/api/v1/my/exams/{self.exam['id']}/drafts").json()
+        self.assertEqual(listed["drafts"][0]["code"], "print(1)")
+
+        conflict = self.client.put(
+            self.draft_url,
+            {"code": "print(2)", "language": "python", "version": 0},
+            format="json",
+        )
+        self.assertEqual(conflict.status_code, 409)
+        self.assertEqual(conflict.json()["draft"]["code"], "print(1)")
+
+        updated = self.client.put(
+            self.draft_url,
+            {"code": "print(2)", "language": "python", "version": 1},
+            format="json",
+        )
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(updated.json()["draft"]["version"], 2)
+
+    def test_draft_and_submission_share_byte_limit(self):
+        big = "中" * 70000
+        draft = self.client.put(
+            self.draft_url,
+            {"code": big, "language": "python", "version": 0},
+            format="json",
+        )
+        self.assertEqual(draft.status_code, 400)
+        submission = self.client.post(
+            f"/api/v1/my/exams/{self.exam['id']}/problems/{self.problem1.id}/submissions",
+            {"code": big}, format="json",
+        )
+        self.assertEqual(submission.status_code, 400)
+
+    def test_finish_exam_is_final_and_blocks_submission(self):
+        submitted = self.client.post(
+            f"/api/v1/my/exams/{self.exam['id']}/problems/{self.problem1.id}/submissions",
+            {"code": "print(1)"}, format="json",
+        )
+        self.assertEqual(submitted.status_code, 201)
+        finished = self.client.post(f"/api/v1/my/exams/{self.exam['id']}/finish")
+        self.assertEqual(finished.status_code, 200)
+        # 重复结束保持幂等
+        self.assertEqual(
+            self.client.post(f"/api/v1/my/exams/{self.exam['id']}/finish").status_code, 200
+        )
+        detail = self.client.get(f"/api/v1/my/exams/{self.exam['id']}").json()
+        self.assertEqual(detail["status"], "finished")
+        self.assertTrue(detail["studentFinished"])
+        self.assertEqual(detail["problemsAvailable"], False)
+        self.assertEqual(len(detail["problems"]), 2)
+        blocked = self.client.post(
+            f"/api/v1/my/exams/{self.exam['id']}/problems/{self.problem1.id}/submissions",
+            {"code": "print(2)"}, format="json",
+        )
+        self.assertEqual(blocked.status_code, 400)
+        self.assertIn("已结束", blocked.json()["message"])
+        # 结束后不再允许服务端草稿写入
+        self.assertEqual(
+            self.client.put(self.draft_url, {"code": "x", "version": 0}, format="json").status_code,
+            403,
+        )
+
+    def test_system_error_submission_does_not_consume_attempt(self):
+        from .models import Submission
+        self.auth()
+        exam = self.create_exam(title="故障补偿", submitLimit=1)
+        self.assemble(exam["id"])
+        self.auth(self.student_token)
+        url = f"/api/v1/my/exams/{exam['id']}/problems/{self.problem1.id}/submissions"
+        first = self.client.post(
+            url, {"code": "print(1)", "requestId": "failed-001"}, format="json"
+        )
+        self.assertEqual(first.status_code, 201)
+        Submission.objects.filter(pk=first.json()["submission"]["id"]).update(
+            status=Submission.STATUS_FAILED, verdict=Submission.VERDICT_SYSTEM_ERROR
+        )
+        retry = self.client.post(
+            url, {"code": "print(2)", "requestId": "retry-002"}, format="json"
+        )
+        self.assertEqual(retry.status_code, 201)
+        self.assertEqual(retry.json()["used"], 1)
+        self.assertEqual(retry.json()["remaining"], 0)
+
+    def test_scoring_mode_last_uses_latest_valid_submission(self):
+        from .models import Submission
+        Submission.objects.create(
+            exam_id=self.exam["id"], problem=self.problem1, student=self.student,
+            code="a", status=Submission.STATUS_JUDGED, score=80,
+        )
+        Submission.objects.create(
+            exam_id=self.exam["id"], problem=self.problem1, student=self.student,
+            code="b", status=Submission.STATUS_JUDGED, score=50,
+        )
+        self.auth()
+        exam = self.client.get(f"/api/v1/exams/{self.exam['id']}").json()
+        self.assertEqual(exam["scoringMode"], "highest")
+        self.auth(self.student_token)
+        self.assertEqual(
+            self.client.get("/api/v1/my/exams").json()["exams"][0]["myBestScore"], 80
+        )
+        # 使用最后一次有效提交计分的考试，聚合结果为 50。
+        self.auth()
+        last_exam = self.create_exam(title="最后一次计分", scoringMode="last")
+        self.assemble(last_exam["id"])
+        Submission.objects.create(
+            exam_id=last_exam["id"], problem=self.problem1, student=self.student,
+            code="a", status=Submission.STATUS_JUDGED, score=80,
+        )
+        Submission.objects.create(
+            exam_id=last_exam["id"], problem=self.problem1, student=self.student,
+            code="b", status=Submission.STATUS_JUDGED, score=50,
+        )
+        self.auth(self.student_token)
+        rows = self.client.get("/api/v1/my/exams").json()["exams"]
+        row = next(item for item in rows if item["title"] == "最后一次计分")
+        self.assertEqual(row["myBestScore"], 50)

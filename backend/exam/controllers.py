@@ -1,18 +1,24 @@
 """考试业务的底层操作：创建 / 组卷 / 名单 / 发布 / 提交。"""
 
+import hashlib
 import logging
+from uuid import uuid4
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Exists, Max, OuterRef
+from django.db.models import Count, Exists, Max, OuterRef, Q
 from django.utils import timezone
 
 from problem.project_package import bundle_options
+from judge.languages import normalize_language
 from problem.models import Problem
 from user.controllers import record_audit
-from user.models import User
+from user.models import ClassMember, CourseClass, User
 
-from .models import Exam, ExamCandidate, ExamProblem, Submission
+from .models import (
+    Exam, ExamCandidate, ExamCompletion, ExamDraft, ExamProblem,
+    Submission,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -50,24 +56,85 @@ def _student_status(exam, now=None):
     return "finished"
 
 
+def class_member_count(course_class):
+    return course_class.memberships.count() if course_class else 0
+
+
 def open_to_all(exam):
-    """名单为空表示全体学生可参加"""
-    return not exam.exam_candidates.exists()
+    """未绑定课程且名单为空时，表示全体学生可参加（兼容旧考试）。"""
+    return exam.course_class_id is None and not exam.exam_candidates.exists()
 
 
 def is_candidate(exam, user):
-    """user 是否为本场考试的考生（名单成员，或名单为空时的任意学生）"""
+    """考试名单以发布时快照为准；未冻结的旧数据兼容课程成员 / 原名单。"""
+    if user.role != User.ROLE_STUDENT:
+        return False
+    if exam.course_class_id is not None \
+            and exam.course_class.status != exam.course_class.STATUS_APPROVED:
+        return False
+    if exam.roster_frozen_at is not None:
+        return exam.exam_candidates.filter(student=user).exists()
+    if exam.course_class_id is not None:
+        return exam.course_class.members.filter(id=user.id).exists()
     if open_to_all(exam):
-        return user.role == User.ROLE_STUDENT
+        return True
     return exam.exam_candidates.filter(student=user).exists()
+
+
+def is_finished(exam, student):
+    """学生是否已经主动结束考试。"""
+    return ExamCompletion.objects.filter(exam=exam, student=student).exists()
+
+
+def finish_exam(student, exam):
+    """学生结束整场考试；重复调用保持幂等。"""
+    if exam.status != Exam.STATUS_PUBLISHED:
+        return "考试未发布或已归档", 403, False
+    if not is_candidate(exam, student):
+        return "不在本场考试的名单中", 403, False
+    phase = _student_status(exam)
+    if phase == "upcoming":
+        return "考试尚未开始", 400, False
+    if phase == "finished":
+        return "考试已结束", 400, False
+    completion, created = ExamCompletion.objects.get_or_create(exam=exam, student=student)
+    if created:
+        from agent.models import AgentHarnessJob
+        AgentHarnessJob.objects.filter(
+            session__exam=exam,
+            session__student=student,
+            status__in=(AgentHarnessJob.STATUS_QUEUED, AgentHarnessJob.STATUS_RUNNING),
+        ).update(
+            status=AgentHarnessJob.STATUS_CANCELLED,
+            result="考试已结束，任务已停止。",
+        )
+        record_audit(student, "exam.finish", f"{exam.id} {exam.title}")
+    return completion, 200, True
 
 
 # ---------------------------------------------------------------------------
 # 教师侧：增删改查与状态流转
 # ---------------------------------------------------------------------------
 
-def list_exams(status=None):
+def can_manage_exam(user, exam):
+    """教师只能管理自己创建或自己课程下的考试；管理员不受限。"""
+    if user is None:
+        return False
+    if user.role == User.ROLE_ADMIN:
+        return True
+    if user.role != User.ROLE_TEACHER:
+        return False
+    if exam.created_by_id == user.id:
+        return True
+    return bool(exam.course_class_id and exam.course_class.owner_id == user.id)
+
+
+def list_exams(status=None, user=None):
     exams = Exam.objects.all()
+    if user is not None and user.role == User.ROLE_TEACHER:
+        exams = exams.filter(
+            Q(created_by=user) | Q(course_class__owner=user)
+        ).distinct()
     if status:
         exams = exams.filter(status=status)
     return exams
@@ -99,9 +166,10 @@ def set_exam_problems(user, exam, items):
     problem_ids = [item["problemId"] for item in items]
     if len(problem_ids) != len(set(problem_ids)):
         return "题目重复", False
-    problems = {
-        p.id: p for p in Problem.objects.filter(id__in=problem_ids)
-    }
+    problem_query = Problem.objects.filter(id__in=problem_ids)
+    if user.role != User.ROLE_ADMIN:
+        problem_query = problem_query.filter(created_by=user)
+    problems = {p.id: p for p in problem_query}
     missing = [pid for pid in problem_ids if pid not in problems]
     if missing:
         return f"题目不存在：{missing}", False
@@ -121,7 +189,9 @@ def set_exam_problems(user, exam, items):
 
 
 def set_candidates(user, exam, usernames):
-    """整体替换考生名单；传空列表表示全体学生。"""
+    """整体替换考生名单；绑定课程的考试不能单独修改名单。"""
+    if exam.course_class_id is not None:
+        return "该考试按课程获取考生，不能单独修改名单", False
     students = User.objects.filter(username__in=usernames, role=User.ROLE_STUDENT)
     found = {s.username for s in students}
     missing = [name for name in usernames if name not in found]
@@ -154,11 +224,26 @@ def publish_exam(user, exam):
             return f"工程题「{item.problem.title}」请重新导入工程题 ZIP", False
         if bundle is not None and bundle.preparation_status != "ready":
             return f"工程题「{item.problem.title}」的环境尚未自检通过", False
-    if not open_to_all(exam) and not exam.exam_candidates.exists():
+    if exam.course_class_id is not None:
+        if exam.course_class.status != exam.course_class.STATUS_APPROVED:
+            return "课程尚未通过管理员审批，不能发布", False
+        if not exam.course_class.memberships.exists():
+            return "课程暂无学生，不能发布", False
+    elif not open_to_all(exam) and not exam.exam_candidates.exists():
         return "考生名单为空", False
 
-    exam.status = Exam.STATUS_PUBLISHED
-    exam.save()
+    with transaction.atomic():
+        if exam.course_class_id is not None:
+            students = list(exam.course_class.members.all())
+            exam.exam_candidates.all().delete()
+            ExamCandidate.objects.bulk_create([
+                ExamCandidate(exam=exam, student=student) for student in students
+            ])
+            exam.roster_frozen_at = timezone.now()
+        elif not open_to_all(exam):
+            exam.roster_frozen_at = exam.roster_frozen_at or timezone.now()
+        exam.status = Exam.STATUS_PUBLISHED
+        exam.save()
     record_audit(user, "exam.publish", f"{exam.id} {exam.title}")
     return True, True
 
@@ -171,6 +256,7 @@ def withdraw_exam(user, exam):
         return "考试已开始，配置已冻结", False
 
     exam.status = Exam.STATUS_DRAFT
+    exam.roster_frozen_at = None
     exam.save()
     record_audit(user, "exam.withdraw", f"{exam.id} {exam.title}")
     return True, True
@@ -202,14 +288,94 @@ def delete_exam(user, exam):
 # 序列化
 # ---------------------------------------------------------------------------
 
+def _exam_counts(query):
+    # 分别聚合，避免同时连接考生、题目和提交记录造成行数相乘。
+    return dict(query.order_by().values("exam_id").annotate(total=Count("pk"))
+                .values_list("exam_id", "total"))
+
+
+def exam_summaries(query, student=None, reviewer=None):
+    exams = list(query.select_related("course_class"))
+    if not exams:
+        return []
+    ids = [exam.pk for exam in exams]
+    class_ids = {exam.course_class_id for exam in exams if exam.course_class_id}
+    sizes = dict(ClassMember.objects.filter(course_class_id__in=class_ids).order_by()
+                 .values("course_class_id").annotate(total=Count("pk"))
+                 .values_list("course_class_id", "total"))
+    candidates = _exam_counts(ExamCandidate.objects.filter(exam_id__in=ids))
+    submissions = Submission.objects.filter(exam_id__in=ids)
+    totals = _exam_counts(submissions)
+    problems = ExamProblem.objects.filter(exam_id__in=ids)
+    if student is None:
+        problem_counts = _exam_counts(problems)
+    else:
+        mine = submissions.filter(student=student)
+        attempts = _exam_counts(mine)
+        scoring_by_id = {exam.pk: exam.scoring_mode for exam in exams}
+        best = {}
+        for exam_id, problem_id, score in (
+            mine.filter(status=Submission.STATUS_JUDGED)
+            .order_by("created", "id")
+            .values_list("exam_id", "problem_id", "score")
+        ):
+            key = (exam_id, problem_id)
+            if scoring_by_id.get(exam_id) == Exam.SCORING_LAST:
+                best[key] = score
+            else:
+                best[key] = max(best.get(key, 0), score)
+        items = {pk: [] for pk in ids}
+        for pk, problem_id, score in problems.values_list("exam_id", "problem_id", "score"):
+            items[pk].append((problem_id, score))
+
+    now = timezone.now()
+    all_students = None
+    result = []
+    for exam in exams:
+        pk = exam.pk
+        is_open = exam.course_class_id is None and pk not in candidates
+        if is_open:
+            if all_students is None:
+                all_students = User.objects.filter(role=User.ROLE_STUDENT).count()
+            count = all_students
+        elif exam.roster_frozen_at is not None:
+            count = candidates.get(pk, 0)
+        elif exam.course_class_id:
+            count = sizes.get(exam.course_class_id, 0)
+        else:
+            count = candidates[pk]
+        problem_count = problem_counts.get(pk, 0) if student is None else len(items[pk])
+        row = _summary_fields(exam, now, count, is_open, problem_count, totals.get(pk, 0))
+        if reviewer is not None:
+            row["canReview"] = (
+                reviewer.role == User.ROLE_TEACHER and exam.created_by_id == reviewer.pk
+            )
+        if student is not None:
+            row["mySubmissions"] = attempts.get(pk, 0)
+            row["myBestScore"] = sum(best.get((pk, pid), 0) for pid, _ in items[pk])
+            row["maxScore"] = sum(score for _, score in items[pk])
+            row["studentFinished"] = bool(getattr(exam, "student_finished", False))
+            if row["studentFinished"]:
+                row["studentStatus"] = "finished"
+        result.append(row)
+    return result
+
+
 def exam_summary(exam, now=None):
-    """管理端列表条目"""
-    now = now or timezone.now()
+    is_open = open_to_all(exam)
+    if exam.roster_frozen_at is not None:
+        count = exam.exam_candidates.count()
+    elif exam.course_class_id:
+        count = class_member_count(exam.course_class)
+    elif is_open:
+        count = User.objects.filter(role=User.ROLE_STUDENT).count()
+    else:
+        count = exam.exam_candidates.count()
+    return _summary_fields(exam, now, count, is_open, exam.exam_problems.count(), exam.submissions.count())
+
+
+def _summary_fields(exam, now, candidate_count, is_open, problem_count, submission_count):
     student_status = _student_status(exam, now)
-    candidate_count = (
-        User.objects.filter(role=User.ROLE_STUDENT).count()
-        if open_to_all(exam) else exam.exam_candidates.count()
-    )
     return {
         "id": exam.id,
         "title": exam.title,
@@ -221,17 +387,24 @@ def exam_summary(exam, now=None):
         "durationMinutes": exam.duration_minutes,
         "submitLimit": exam.submit_limit,
         "aiMode": exam.ai_mode,
-        "problemCount": exam.exam_problems.count(),
+        "scoringMode": exam.scoring_mode,
+        "problemCount": problem_count,
         "candidateCount": candidate_count,
-        "openToAll": open_to_all(exam),
-        "submissionCount": exam.submissions.count(),
+        "openToAll": is_open,
+        "classId": exam.course_class_id,
+        "className": exam.course_class.name if exam.course_class_id else "",
+        "submissionCount": submission_count,
         "updated": _iso(exam.updated),
     }
 
 
-def exam_detail(exam):
+def exam_detail(exam, reviewer=None):
     """管理端详情：含组卷与名单"""
     detail = exam_summary(exam)
+    if reviewer is not None:
+        detail["canReview"] = (
+            reviewer.role == User.ROLE_TEACHER and exam.created_by_id == reviewer.pk
+        )
     detail.update({
         "description": exam.description,
         "notice": exam.notice,
@@ -245,26 +418,40 @@ def exam_detail(exam):
                 "type": item.problem.type,
                 "language": item.problem.language,
                 "difficulty": item.problem.difficulty,
-                "sampleCount": item.problem.samples.filter(is_sample=True).count(),
-                "hiddenCount": item.problem.samples.filter(is_sample=False).count(),
+                "sampleCount": item.sample_count,
+                "hiddenCount": item.hidden_count,
             }
-            for item in exam.exam_problems.select_related("problem")
+            for item in exam.exam_problems.select_related("problem").only(
+                "order", "score", "problem__title", "problem__type",
+                "problem__language", "problem__difficulty",
+            ).annotate(
+                sample_count=Count("problem__samples", filter=Q(problem__samples__is_sample=True)),
+                hidden_count=Count("problem__samples", filter=Q(problem__samples__is_sample=False)),
+            ).order_by("order", "id")
         ],
-        "candidates": list(
-            exam.exam_candidates.values_list("student__username", flat=True)
+        "candidates": (
+            list(exam.exam_candidates.values_list("student__username", flat=True))
+            if exam.roster_frozen_at is not None or not exam.course_class_id
+            else list(exam.course_class.members.values_list("username", flat=True))
         ),
     })
     return detail
 
 
 def _best_scores(exam, student):
-    """某学生在每道题上的最高已判分（problem_id -> score）"""
+    """按考试计分方式取每道题的当前计分（最高分或最后一次有效提交）。"""
     rows = (
         exam.submissions.filter(student=student, status=Submission.STATUS_JUDGED)
-        .values("problem_id")
-        .annotate(best=Max("score"))
+        .order_by("created", "id")
+        .values_list("problem_id", "score")
     )
-    return {row["problem_id"]: row["best"] or 0 for row in rows}
+    result = {}
+    for problem_id, score in rows:
+        if exam.scoring_mode == Exam.SCORING_LAST:
+            result[problem_id] = score
+        else:
+            result[problem_id] = max(result.get(problem_id, 0), score)
+    return result
 
 
 def _problem_for_student(item, best_score=0):
@@ -297,20 +484,30 @@ def _problem_for_student(item, best_score=0):
 # ---------------------------------------------------------------------------
 
 def student_exams(student):
-    """学生可见的考试：已发布（含归档）且本人在名单内（或名单为空）。"""
-    exams = Exam.objects.exclude(status=Exam.STATUS_DRAFT)
-    visible = [exam for exam in exams if is_candidate(exam, student)]
-    result = []
-    for exam in visible:
-        summary = exam_summary(exam)
-        summary["mySubmissions"] = exam.submissions.filter(student=student).count()
-        best = _best_scores(exam, student)
-        summary["myBestScore"] = sum(
-            best.get(item.problem_id, 0) for item in exam.exam_problems.all()
+    """课程考试以成员为准，未绑定课程的考试按名单或全员开放。"""
+    if student.role != User.ROLE_STUDENT:
+        return []
+    candidates = ExamCandidate.objects.filter(exam_id=OuterRef("pk"))
+    frozen_mine = ExamCandidate.objects.filter(exam_id=OuterRef("pk"), student=student)
+    enrolled = ClassMember.objects.filter(
+        course_class_id=OuterRef("course_class_id"),
+        student=student,
+        course_class__status=CourseClass.STATUS_APPROVED,
+    )
+    exams = (
+        Exam.objects.exclude(status=Exam.STATUS_DRAFT)
+        .annotate(student_finished=Exists(
+            ExamCompletion.objects.filter(exam_id=OuterRef("pk"), student=student)
+        ))
+        .filter(Q(course_class__isnull=True) | Q(course_class__status=CourseClass.STATUS_APPROVED))
+        .filter(
+            (Q(roster_frozen_at__isnull=False) & Exists(frozen_mine))
+            | (Q(roster_frozen_at__isnull=True, course_class__isnull=False) & Exists(enrolled))
+            | (Q(roster_frozen_at__isnull=True, course_class__isnull=True) &
+               (~Exists(candidates) | Exists(frozen_mine)))
         )
-        summary["maxScore"] = sum(item.score for item in exam.exam_problems.all())
-        result.append(summary)
-    return result
+    )
+    return exam_summaries(exams, student=student)
 
 
 def student_exam_detail(student, exam):
@@ -320,50 +517,175 @@ def student_exam_detail(student, exam):
     if not is_candidate(exam, student):
         return "不在本场考试的名单中", False
 
+    completion = ExamCompletion.objects.filter(exam=exam, student=student).first()
     best = _best_scores(exam, student)
     items = list(exam.exam_problems.select_related("problem")
                  .defer("problem__project_starter", "problem__project_template", "problem__project_public", "problem__project_hidden")
                  .annotate(has_starter=Exists(Problem.objects.filter(
                      pk=OuterRef("problem_id"), project_starter__isnull=False
                  ))))
+    phase = "finished" if completion is not None else _student_status(exam)
+    if phase == "ongoing":
+        problems = [
+            _problem_for_student(item, best.get(item.problem_id, 0)) for item in items
+        ]
+    elif phase == "finished":
+        # 考试结束后只返回题目元数据，满足成绩页展示，不再下发题面与代码模板。
+        problems = [
+            {
+                "problemId": item.problem_id,
+                "order": item.order,
+                "score": item.score,
+                "bestScore": best.get(item.problem_id, 0),
+                "title": item.problem.title,
+                "type": item.problem.type,
+                "language": item.problem.language,
+                "difficulty": item.problem.difficulty,
+            }
+            for item in items
+        ]
+    else:
+        problems = []
     detail = {
         "id": exam.id,
         "title": exam.title,
         "course": exam.course,
         "description": exam.description,
         "notice": exam.notice,
-        "status": _student_status(exam),
+        "status": phase,
         "startTime": _iso(exam.start_time),
         "endTime": _iso(exam.end_time),
         "durationMinutes": exam.duration_minutes,
         "submitLimit": exam.submit_limit,
         "aiMode": exam.ai_mode,
-        "problems": [
-            _problem_for_student(item, best.get(item.problem_id, 0)) for item in items
-        ],
+        "scoringMode": exam.scoring_mode,
+        "studentFinished": completion is not None,
+        "finishedAt": _iso(completion.finished_at) if completion else None,
+        "problemCount": len(items),
+        "problemsAvailable": phase == "ongoing",
+        "problems": problems,
     }
     if detail["status"] == "upcoming":
         detail["problems"] = []
     return detail, True
 
 
+def _draft_problem(exam, problem_id):
+    problem = Problem.objects.filter(pk=problem_id, problem_exams__exam=exam).first()
+    if problem is None:
+        return None, "本场考试没有这道题"
+    if problem.type != Problem.TYPE_ALGORITHM:
+        return None, "工程题请使用工作区保存"
+    return problem, None
+
+
+def exam_draft_payload(draft):
+    if draft is None:
+        return None
+    return {
+        "problemId": draft.problem_id,
+        "code": draft.code,
+        "language": draft.language,
+        "version": draft.version,
+        "updated": _iso(draft.updated),
+    }
+
+
+def list_exam_drafts(exam, student):
+    return [
+        exam_draft_payload(item)
+        for item in ExamDraft.objects.filter(exam=exam, student=student)
+        .order_by("problem_id")
+    ]
+
+
+def get_exam_draft(exam, student, problem_id):
+    return ExamDraft.objects.filter(
+        exam=exam, student=student, problem_id=problem_id
+    ).first()
+
+
+def save_exam_draft(student, exam, problem_id, code, language, version):
+    """保存服务端草稿；version 不匹配时返回冲突和服务器当前版本。"""
+    problem, error = _draft_problem(exam, problem_id)
+    if error:
+        return error, 400, False
+    code = str(code or "")
+    if len(code.encode("utf-8")) > 200_000:
+        return "代码过长（上限 200 KB）", 400, False
+    try:
+        version = int(version)
+    except (TypeError, ValueError):
+        return "version 必须是整数", 400, False
+    normalized = normalize_language(str(language or ""), problem.language) or problem.language
+    with transaction.atomic():
+        draft = ExamDraft.objects.select_for_update().filter(
+            exam=exam, student=student, problem_id=problem_id
+        ).first()
+        current_version = draft.version if draft else 0
+        if version != current_version:
+            return {
+                "message": "草稿已在其他设备更新",
+                "draft": exam_draft_payload(draft),
+            }, 409, False
+        if draft is None:
+            draft = ExamDraft.objects.create(
+                exam=exam, student=student, problem=problem,
+                code=code, language=normalized, version=1,
+            )
+        else:
+            draft.code = code
+            draft.language = normalized
+            draft.version = current_version + 1
+            draft.save(update_fields=["code", "language", "version", "updated"])
+    return exam_draft_payload(draft), 200, True
+
+
 def submission_count(exam, problem_id, student):
-    """某学生某题已用的提交次数"""
-    return Submission.objects.filter(
-        exam=exam, problem_id=problem_id, student=student
-    ).count()
+    """有效提交次数；判题系统异常不计入，避免服务器故障消耗学生机会。"""
+    return (
+        Submission.objects.filter(exam=exam, problem_id=problem_id, student=student)
+        .exclude(status=Submission.STATUS_FAILED)
+        .exclude(verdict=Submission.VERDICT_SYSTEM_ERROR)
+        .count()
+    )
 
 
-def create_submission(student, exam, problem_id, code, language):
+def create_submission(student, exam, problem_id, code, language, request_id=None):
     """
     学生提交代码：校验后落库，并交给 Celery 异步判题。
 
+    request_id 用于网络重试幂等；同一学生同一题同一请求编号只生成一条提交。
     返回 (submission, True) 或 (reason, http_status, False)。
     """
     now = timezone.now()
+    request_id = str(request_id or "").strip()
+    if len(request_id) > 64:
+        return "requestId 过长", 400, False
+    if not request_id:
+        request_id = uuid4().hex
+    digest = hashlib.sha256()
+    digest.update(b"code\0")
+    digest.update(code.encode("utf-8"))
+    digest.update(b"\0")
+    digest.update(str(language or "").encode("utf-8"))
+    request_hash = digest.hexdigest()
     with transaction.atomic():
         # 锁住考试行，避免并发提交同时通过「次数上限」检查
         locked_exam = Exam.objects.select_for_update().get(pk=exam.pk)
+        # 幂等重试：在检查时间 / 次数前先返回原提交，避免重复扣次数。
+        existing = Submission.objects.filter(
+            student=student,
+            exam=locked_exam,
+            problem_id=problem_id,
+            request_id=request_id,
+        ).first()
+        if existing is not None:
+            if existing.request_hash and existing.request_hash != request_hash:
+                return "同一请求编号对应的提交内容不一致，请重新确认提交", 409, False
+            return existing, 200, True
+        if ExamCompletion.objects.filter(exam=locked_exam, student=student).exists():
+            return "考试已结束，不能再提交", 400, False
         if locked_exam.status != Exam.STATUS_PUBLISHED:
             return "考试未发布或已归档", 403, False
         if locked_exam.start_time and now < locked_exam.start_time:
@@ -396,6 +718,7 @@ def create_submission(student, exam, problem_id, code, language):
         submission = Submission.objects.create(
             exam=locked_exam, problem=item.problem, student=student,
             code=code, language=language or item.problem.language,
+            request_id=request_id, request_hash=request_hash,
         )
         # 事务提交后再入队，避免 worker 读到尚未可见的记录
         transaction.on_commit(

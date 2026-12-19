@@ -24,6 +24,7 @@ class PracticeProblemListView(APIView):
     @login_required
     def get(self, request, *args, **kwargs):
         problems = controllers.practice_problems(
+            student=request.user,
             keyword=request.query_params.get("keyword") or None,
             difficulty=request.query_params.get("difficulty") or None,
             language=request.query_params.get("language") or None,
@@ -39,7 +40,7 @@ class PracticeProblemDetailView(APIView):
 
     @login_required
     def get(self, request, problem_id, *args, **kwargs):
-        problem = controllers.get_practice_problem(problem_id)
+        problem = controllers.get_practice_problem(problem_id, request.user)
         if problem is None:
             return Response({"message": "题目不存在或未开放练习"},
                             status=status.HTTP_404_NOT_FOUND)
@@ -51,7 +52,7 @@ class PracticeSubmissionView(APIView):
 
     @login_required
     def get(self, request, problem_id, *args, **kwargs):
-        problem = controllers.get_practice_problem(problem_id)
+        problem = controllers.get_practice_problem(problem_id, request.user)
         if problem is None:
             return Response({"message": "题目不存在或未开放练习"},
                             status=status.HTTP_404_NOT_FOUND)
@@ -66,7 +67,7 @@ class PracticeSubmissionView(APIView):
 
     @login_required
     def post(self, request, problem_id, *args, **kwargs):
-        problem = controllers.get_practice_problem(problem_id)
+        problem = controllers.get_practice_problem(problem_id, request.user)
         if problem is None:
             return Response({"message": "题目不存在或未开放练习"},
                             status=status.HTTP_404_NOT_FOUND)
@@ -115,7 +116,7 @@ class PracticeCommentView(APIView):
 
     @login_required
     def get(self, request, problem_id, *args, **kwargs):
-        problem = controllers.get_practice_problem(problem_id)
+        problem = controllers.get_practice_problem(problem_id, request.user)
         if problem is None:
             return Response({"message": "题目不存在或未开放练习"},
                             status=status.HTTP_404_NOT_FOUND)
@@ -149,7 +150,7 @@ class PracticeCommentView(APIView):
     )
     @login_required
     def post(self, request, problem_id, *args, **kwargs):
-        problem = controllers.get_practice_problem(problem_id)
+        problem = controllers.get_practice_problem(problem_id, request.user)
         if problem is None:
             return Response({"message": "题目不存在或未开放练习"},
                             status=status.HTTP_404_NOT_FOUND)

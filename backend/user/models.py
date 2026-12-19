@@ -39,6 +39,97 @@ class User(models.Model):
         return f"{self.username}（{self.get_role_display()}）"
 
 
+class CourseClass(models.Model):
+    """教师创建的课程；学生通过邀请码加入，或被教师直接加入。"""
+
+    STATUS_PENDING = "pending"
+    STATUS_APPROVED = "approved"
+    STATUS_REJECTED = "rejected"
+    STATUS_CHOICES = (
+        (STATUS_PENDING, "待审批"),
+        (STATUS_APPROVED, "已通过"),
+        (STATUS_REJECTED, "已驳回"),
+    )
+
+    name = models.CharField(max_length=80, verbose_name="课程名称")
+    status = models.CharField(
+        max_length=16, choices=STATUS_CHOICES, default=STATUS_APPROVED,
+        verbose_name="审批状态",
+    )
+    owner = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="owned_classes", verbose_name="教师"
+    )
+    invite_code = models.CharField(
+        max_length=12, unique=True, db_index=True, verbose_name="邀请码"
+    )
+    members = models.ManyToManyField(
+        User, through="ClassMember", related_name="joined_classes", verbose_name="学生"
+    )
+    created = models.DateTimeField(auto_now_add=True)
+    updated = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated", "-id"]
+        verbose_name = "课程"
+        verbose_name_plural = "课程"
+
+    def __str__(self):
+        return self.name
+
+
+class ClassMember(models.Model):
+    course_class = models.ForeignKey(
+        CourseClass, on_delete=models.CASCADE, related_name="memberships"
+    )
+    student = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="class_memberships"
+    )
+    joined_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["joined_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["course_class", "student"], name="unique_class_member"
+            )
+        ]
+        verbose_name = "课程成员"
+        verbose_name_plural = "课程成员"
+
+    def __str__(self):
+        return f"{self.course_class.name} · {self.student.username}"
+
+
+class CourseMaterial(models.Model):
+    """课程资料：标题、说明与外部链接，由授课教师维护。"""
+
+    course = models.ForeignKey(
+        CourseClass, on_delete=models.CASCADE, related_name="materials",
+        verbose_name="课程",
+    )
+    title = models.CharField(max_length=120, verbose_name="资料标题")
+    description = models.TextField(blank=True, default="", verbose_name="说明")
+    url = models.CharField(max_length=500, blank=True, default="", verbose_name="资料链接")
+    file = models.BinaryField(null=True, blank=True, verbose_name="资料文件")
+    file_name = models.CharField(max_length=255, blank=True, default="", verbose_name="文件名")
+    file_type = models.CharField(max_length=128, blank=True, default="", verbose_name="文件类型")
+    file_size = models.PositiveIntegerField(default=0, verbose_name="文件大小")
+    created_by = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="course_materials", verbose_name="上传人",
+    )
+    created = models.DateTimeField(auto_now_add=True)
+    updated = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated", "-id"]
+        verbose_name = "课程资料"
+        verbose_name_plural = "课程资料"
+
+    def __str__(self):
+        return f"{self.course.name} · {self.title}"
+
+
 class Notification(models.Model):
     """站内通知：回复、点赞、举报处理等。"""
 

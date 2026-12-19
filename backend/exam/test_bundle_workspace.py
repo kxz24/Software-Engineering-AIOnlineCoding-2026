@@ -81,6 +81,24 @@ class BundleWorkspaceTests(ExamBaseTestCase):
         self.assertEqual(json.loads(Submission.objects.get().code), {"files": {"main.py": "", "src/lib.py": "x=42"}})
         self.assertEqual(UserWorkspaceEdit.objects.count(), 4)
 
+    def test_finished_exam_blocks_workspace_materials_and_sample_runs(self):
+        self.exam.completions.create(student=self.student)
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+        self.assertEqual(self.save(self.bundle.public_files).status_code, 403)
+        self.assertEqual(self.client.get(self.base + "/project-files/materials-5").status_code, 403)
+        self.assertEqual(self.client.post(self.base + "/sample-runs", {}, format="json").status_code, 400)
+
+    def test_bundle_submission_retry_counts_once(self):
+        url = self.base + "/submissions"
+        body = {"bundleSnapshot": token(self.start), "requestId": "retry"}
+        first = self.client.post(url, body, format="json")
+        self.assertEqual(first.status_code, 201)
+        retry = self.client.post(url, body, format="json")
+        self.assertEqual(retry.json()["submission"]["id"], first.json()["submission"]["id"])
+        self.assertEqual(retry.json()["used"], 1)
+        changed = {"files": {"main.py": "print(2)"}, "requestId": "retry"}
+        self.assertEqual(self.client.post(url, changed, format="json").status_code, 409)
+
     def test_file_and_resource_boundaries(self):
         self.assertEqual(self.save({}).status_code, 400)
         self.assertEqual(self.save({**self.bundle.public_files, "extra.py": None}).status_code, 400)

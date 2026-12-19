@@ -6,7 +6,7 @@ from django.utils import timezone
 from judge.languages import normalize_language
 from problem.models import Problem
 from user.controllers import notify_roles, notify_user, record_audit
-from user.models import User
+from user.models import CourseClass, User
 
 from .models import CommentLike, CommentReport, PracticeSubmission, ProblemComment
 
@@ -20,12 +20,23 @@ class PracticeError(Exception):
     """可直接返回给前端的业务错误。"""
 
 
-def practice_problems(keyword=None, difficulty=None, language=None):
-    """开放自由练习的算法题（工程题不参与自动判题）。"""
+def practice_problems(student=None, keyword=None, difficulty=None, language=None):
+    """开放自由练习的算法题；未指定课程的旧题保持全体可见。"""
     query = (
         Problem.objects.filter(type=Problem.TYPE_ALGORITHM, practice_enabled=True)
         .annotate(comment_count=Count("comments", distinct=True))
+        .prefetch_related("practice_classes")
     )
+    if student is not None and student.role == User.ROLE_STUDENT:
+        class_ids = list(
+            CourseClass.objects.filter(
+                members=student, status=CourseClass.STATUS_APPROVED
+            ).values_list("id", flat=True)
+        )
+        query = query.filter(
+            Q(practice_classes__isnull=True)
+            | Q(practice_classes__id__in=class_ids)
+        ).distinct()
     if keyword:
         query = query.filter(
             Q(title__icontains=keyword) | Q(description__icontains=keyword)
@@ -37,16 +48,24 @@ def practice_problems(keyword=None, difficulty=None, language=None):
     return query.order_by("-updated")
 
 
-def get_practice_problem(problem_id):
-    return (
+def get_practice_problem(problem_id, student=None):
+    problem = (
         Problem.objects.filter(
             id=problem_id,
             type=Problem.TYPE_ALGORITHM,
             practice_enabled=True,
         )
         .annotate(comment_count=Count("comments", distinct=True))
+        .prefetch_related("practice_classes")
         .first()
     )
+    if problem is None or student is None or student.role != User.ROLE_STUDENT:
+        return problem
+    if problem.practice_classes.exists() and not problem.practice_classes.filter(
+        members=student
+    ).exists():
+        return None
+    return problem
 
 
 def problem_summary(problem):
@@ -65,6 +84,8 @@ def problem_summary(problem):
             if getattr(problem, "comment_count", None) is not None
             else problem.comments.count()
         ),
+        "classNames": [item.name for item in problem.practice_classes.all()],
+        "classIds": [item.id for item in problem.practice_classes.all()],
         "updated": problem.updated.isoformat() if problem.updated else None,
     }
 
