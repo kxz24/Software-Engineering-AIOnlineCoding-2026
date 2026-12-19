@@ -36,10 +36,6 @@ def _split_template(archive):
     return editable, fixed
 
 
-def validate_template(archive):
-    _split_template(archive)
-
-
 def _valid_name(name):
     if not isinstance(name, str):
         return False

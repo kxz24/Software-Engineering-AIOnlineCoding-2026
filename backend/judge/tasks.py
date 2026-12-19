@@ -157,26 +157,14 @@ def _judge(submission):
         summary["needs_review"] = True
 
     status = STATUS_FAILED if summary["verdict"] == VERDICT_SYSTEM_ERROR else STATUS_JUDGED
-    judged_at = timezone.now()
-
     with transaction.atomic():
         finish_attempt(
             submission,
             status=status,
-            verdict=summary["verdict"],
-            score=summary["score"],
-            passed_count=summary["passed_count"],
-            total_count=summary["total_count"],
-            sample_passed=summary["sample_passed"],
-            sample_total=summary["sample_total"],
-            hidden_passed=summary["hidden_passed"],
-            hidden_total=summary["hidden_total"],
-            time_ms=summary["time_ms"],
-            memory_kb=summary["memory_kb"],
+            **summary,
             compile_output=_truncate(result.compile_output, COMPILE_OUTPUT_LIMIT),
             judge_error="",
-            needs_review=summary["needs_review"],
-            judged_at=judged_at,
+            judged_at=timezone.now(),
         )
         SubmissionCase.objects.filter(submission_id=submission.id).delete()
         SubmissionCase.objects.bulk_create([
@@ -238,15 +226,14 @@ def _judge_project(submission):
         verdict = "wrong_answer"
     passed = sum(1 for item in items if item.get("score") == item.get("maxScore"))
     visible = [item for item in items if item.get("visible")]
+    sample_passed = sum(item.get("score") == item.get("maxScore") for item in visible)
     with transaction.atomic():
         finish_attempt(
             submission,
             status=STATUS_JUDGED, verdict=verdict, score=score,
             passed_count=passed, total_count=len(items),
-            sample_passed=sum(1 for item in visible if item.get("score") == item.get("maxScore")),
-            sample_total=len(visible), hidden_passed=passed - sum(
-                1 for item in visible if item.get("score") == item.get("maxScore")
-            ), hidden_total=len(items) - len(visible),
+            sample_passed=sample_passed, sample_total=len(visible),
+            hidden_passed=passed - sample_passed, hidden_total=len(items) - len(visible),
             needs_review=pending, judge_error="", compile_output="",
             judged_at=timezone.now(),
         )

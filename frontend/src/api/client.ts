@@ -261,19 +261,15 @@ export class ApiError extends Error {
 export const NetworkErrorMessage =
     "无法连接后端服务，请确认已启动后端（默认 127.0.0.1:8000）。";
 
-/**
- * 管理端请求入口：自动带 Authorization 头与 JSON 序列化，
- * 非 2xx 一律抛 ApiError（async 函数保证不会同步抛出，页面 catch 即可）。
- */
-async function request<T>(
-    url: string,
-    options: {
-        method?: string;
-        body?: unknown;
-        query?: Record<string, string | undefined>;
-        signal?: AbortSignal;
-    } = {}
-): Promise<T> {
+export interface RequestOptions {
+    method?: string;
+    body?: unknown;
+    query?: Record<string, string | number | undefined>;
+    signal?: AbortSignal;
+    errorMessage?: string;
+}
+
+export async function request<T>(url: string, options: RequestOptions = {}): Promise<T> {
     if (typeof fetch !== "function") {
         // 测试环境（jsdom）没有 fetch，统一走错误分支
         throw new ApiError(NetworkErrorMessage, 0);
@@ -281,12 +277,9 @@ async function request<T>(
     let fullUrl = url;
     if (options.query) {
         const search = new URLSearchParams();
-        Object.keys(options.query).forEach(key => {
-            const value = options.query ? options.query[key] : undefined;
-            if (value) {
-                search.append(key, value);
-            }
-        });
+        for (const [key, value] of Object.entries(options.query)) {
+            if (value !== undefined && value !== "") search.append(key, String(value));
+        }
         const queryString = search.toString();
         if (queryString) {
             fullUrl += (url.indexOf("?") >= 0 ? "&" : "?") + queryString;
@@ -310,7 +303,7 @@ async function request<T>(
     }
     const json = await readJson(response);
     if (!response.ok) {
-        throw new ApiError(json.message || "请求失败。", response.status);
+        throw new ApiError(json.message || options.errorMessage || "请求失败。", response.status);
     }
     return json as T;
 }
@@ -422,7 +415,6 @@ export interface SamplePayload {
 
 /** 题目详情：题面 + 初始代码 + 全部用例（教师 / 管理员可见） */
 export interface ProblemDetail extends ProblemSummary {
-    projectFiles?: Partial<Record<"starterArchive" | "workspaceTemplate" | "publicScript" | "hiddenScript", boolean>>;
     description: string;
     starterCode: string;
     publicFiles?: Record<string, string> | null;
@@ -452,19 +444,7 @@ export function fetchProblem(problemId: number): Promise<ProblemDetail> {
 export async function importProject(file: File): Promise<ProblemDetail> {
     const body = new FormData();
     body.append("file", file);
-    let response: Response;
-    try {
-        response = await fetch(Urls.projectImport, {
-            method: "POST", headers: { Authorization: getToken() || "" }, body,
-        });
-    } catch (e) {
-        throw new ApiError(NetworkErrorMessage, 0);
-    }
-    const json = await readJson(response);
-    if (!response.ok) {
-        throw new ApiError(json.message || "导入失败", response.status);
-    }
-    return json as ProblemDetail;
+    return request(Urls.projectImport, { method: "POST", body, errorMessage: "导入失败" });
 }
 
 export function retryProjectPreparation(problemId: number): Promise<{ status: string; message: string }> {
@@ -538,28 +518,7 @@ export async function importProblemSamples(file: File, problemId?: number | null
     if (problemId != null) {
         form.append("problemId", String(problemId));
     }
-    let response: Response;
-    try {
-        response = await fetch(Urls.problemSampleImport, {
-            method: "POST",
-            headers: { "Authorization": getToken() || "" },
-            body: form,
-        });
-    } catch (e) {
-        throw new ApiError(NetworkErrorMessage, 0);
-    }
-    const json = await readJson(response);
-    if (!response.ok) {
-        throw new ApiError(json.message || "用例文件导入失败。", response.status);
-    }
-    return json as {
-        samples: SamplePayload[];
-        count: number;
-        format: string;
-        duplicates: SampleImportDuplicate[];
-        duplicateCount: number;
-        uniqueCount: number;
-    };
+    return request(Urls.problemSampleImport, { method: "POST", body: form, errorMessage: "用例文件导入失败。" });
 }
 
 // ---------------------------------------------------------------------------
@@ -708,8 +667,10 @@ export function fetchExamSubmissions(
 // 考试作答（学生侧）
 // ---------------------------------------------------------------------------
 
-/** 学生侧考试列表条目（在管理端字段之上多一个我的提交数） */
+export type AnswerState = "unsubmitted" | "judging" | "submitted" | "full" | "exhausted" | "review";
+
 export interface MyExamSummary extends ExamSummary {
+    answerStates?: AnswerState[];
     mySubmissions: number;
     myBestScore: number;
     maxScore: number;
@@ -726,6 +687,7 @@ export interface StudentSample {
 export interface BundleAsset { name: string; size: number; id: number }
 
 export interface StudentProblem {
+    progress?: { state: AnswerState; used: number; score: number | null; passed?: number; total?: number };
     bundleOptions?: { allowNewFiles: boolean; publicTests: boolean;
                       materials: BundleAsset[]; fixtures: BundleAsset[] };
     problemId: number;
@@ -739,7 +701,6 @@ export interface StudentProblem {
     description: string;
     starterCode: string;
     judgeProfile?: string;
-    hasStarterArchive?: boolean;
     publicFiles?: Record<string, string> | null;
     samples: StudentSample[];
 }
@@ -797,15 +758,15 @@ export interface WorkspaceSource {
     workspaceVersion: number;
 }
 
-export type SubmissionSource = string | File | WorkspaceSource | { bundleSnapshot: WorkspaceSource };
+export type SubmissionSource = string | { bundleSnapshot: WorkspaceSource };
 
 export function fetchProjectWorkspace(examId: number, problemId: number): Promise<ProjectWorkspace> {
     return request(Urls.projectWorkspace(examId, problemId));
 }
 
 export function saveProjectWorkspace(examId: number, problemId: number, files: Record<string, string>,
-                                     source: WorkspaceSource, bundle = false): Promise<ProjectWorkspace> {
-    return request(Urls.projectWorkspace(examId, problemId), { method: "PUT", body: bundle ? { bundleChanges: files, ...source } : { files, ...source } });
+                                     source: WorkspaceSource): Promise<ProjectWorkspace> {
+    return request(Urls.projectWorkspace(examId, problemId), { method: "PUT", body: { bundleChanges: files, ...source } });
 }
 
 export interface SampleRunCase {
@@ -838,7 +799,7 @@ export function fetchSampleRun(
 }
 
 export function terminalRequest(url: string, method: string, body?: SubmissionSource | object): Promise<any> {
-    return request(url, { method, body: body instanceof File || typeof body === "string" ? submissionBody(body) : body });
+    return request(url, { method, body: typeof body === "string" ? submissionBody(body) : body });
 }
 
 /** 单条提交详情（含用例结果） */
@@ -886,11 +847,7 @@ export function fetchMyProblemSubmissions(
 }
 
 function submissionBody(code: SubmissionSource, language?: string) {
-    if (typeof code === "string") return { code, language };
-    if (!(code instanceof File)) return code;
-    const form = new FormData();
-    form.append("archive", code);
-    return form;
+    return typeof code === "string" ? { code, language } : code;
 }
 
 /** 提交代码（立即返回 pending，判题结果通过 fetchSubmission 轮询） */
@@ -929,10 +886,6 @@ export function removeToken() {
 
 export function downloadProjectArchive(submissionId: number): Promise<void> {
     return downloadFile(Urls.submissionDetail(submissionId) + "/archive", `submission-${submissionId}.zip`);
-}
-
-export function downloadProjectAsset(examId: number, problemId: number, asset: "starter.zip" | "public.py"): Promise<void> {
-    return downloadFile(Urls.projectAsset(examId, problemId, asset), asset);
 }
 
 export function bundleAsset(examId: number, problemId: number, group: string, item: BundleAsset, preview: boolean) {

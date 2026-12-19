@@ -82,7 +82,7 @@ export function useBundleWorkspace(exam: number, id: number, draft: string, fini
             const sent = state.files;
             state.error = "";
             const changes = Object.fromEntries(Object.entries(sent).filter(([path, text]) => state.initial[path] !== text));
-            state.writing = saveProjectWorkspace(exam, id, changes, state.token, true);
+            state.writing = saveProjectWorkspace(exam, id, changes, state.token);
             notify();
             try {
                 const data = await state.writing;

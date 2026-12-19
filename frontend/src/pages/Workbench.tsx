@@ -8,7 +8,7 @@ import { SampleRun } from "../workspace/SampleRun";
 import { useBundleWorkspace } from "../components/useBundleWorkspace";
 import { fetchAgentWorkspace } from "../api/agent";
 import { formatCountdown, formatDateTime, secondsUntil } from "../api/format";
-import { submissionLabel } from "../api/judge";
+import { isPending, submissionLabel } from "../api/judge";
 import { Field, Modal, Status, Table, useAction, useResource, UserContext, value } from "../ui";
 import { DocumentText, Samples } from "../workspace/DocumentText";
 import { FileTree } from "../workspace/FileTree";
@@ -57,6 +57,7 @@ function ExamWorkspace({ exam, account }: { exam: StudentExamDetail; account: nu
             <Link to="/exams" className="work-back" aria-label="返回考试列表">‹</Link>
             <h1>{exam.title}</h1>
             {exam.notice && <button className="text-button" onClick={() => setNotice(true)}>考试须知</button>}
+            {!finished && <Link to={"/exams/" + exam.id + "/precheck"}>答题情况</Link>}
             <Link to={"/exams/" + exam.id + "/result"}>提交记录</Link>
             <time>{finished ? "考试已结束" : "剩余 " + formatCountdown(remainingTime)}</time>
             <button className="primary" onClick={() => setConfirmation(true)} disabled={finished || !problem}>提交本题</button>
@@ -89,13 +90,21 @@ function ProblemWorkspace({ exam, problem, account, finished, select, closeSubmi
     const saveAction = useAction();
     const submitAction = useAction();
     const newFile = useAction();
-    const [confirmedRemaining, setConfirmedRemaining] = useState<number>();
+    const [confirmed, setConfirmed] = useState<{ id: number; remaining: number }>();
     const contents = bundle ? project.files : local;
     const currentFiles = useRef(contents);
     currentFiles.current = contents;
     const paths = Object.keys(contents).sort();
     const active = file && Object.prototype.hasOwnProperty.call(contents, file) ? file : paths[0] || base;
-    const remaining = confirmedRemaining ?? (submissions.data ? Math.max(0, exam.submitLimit - submissions.data.submissions.length) : undefined);
+    const records = submissions.data?.submissions;
+    const used = records?.filter(item => item.status !== "failed" && item.verdict !== "system_error").length;
+    const remaining = confirmed && !records?.some(item => item.id === confirmed.id)
+        ? confirmed.remaining : used === undefined ? undefined : Math.max(0, exam.submitLimit - used);
+    useEffect(() => {
+        if (!records?.some(item => isPending(item.status))) return;
+        const timer = window.setTimeout(submissions.reload, 3500);
+        return () => window.clearTimeout(timer);
+    }, [records, submissions.reload]);
 
     function edit(text: string) {
         if (finished) return;
@@ -114,7 +123,7 @@ function ProblemWorkspace({ exam, problem, account, finished, select, closeSubmi
     async function submit() {
         if (finished) throw new Error("考试已结束");
         const response = await submitCode(exam.id, id, await terminalSource(), problem.language);
-        setConfirmedRemaining(response.remaining);
+        setConfirmed({ id: response.submission.id, remaining: response.remaining });
         setResultId(response.submission.id);
         setTab("results");
         submissions.reload();

@@ -69,7 +69,7 @@
 .replay-payload pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font: inherit; }
 .replay-payload section + section { margin-top: 18px; padding-top: 16px; border-top: 1px solid #dbe3ed; }
 .replay-payload { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 18px; border: 1px solid #d9e1ea; background: #f7f9fc; color: #27364a; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.7 Consolas, monospace; }
-.replay-record-error, .replay-record-issues { color: #944b26; font-size: 12px; overflow-wrap: anywhere; }
+
 @media (max-width: 640px) { .replay-turn { padding: 16px 0; } .replay-calls li button { flex-wrap: wrap; gap: 6px; } .replay-call-link { margin-left: 0; } .replay-drawer { padding: 14px; } }
 .replay-turn details:not([open]) > summary .replay-open-label,
 .replay-turn details[open] > summary .replay-closed-label { display: none; }

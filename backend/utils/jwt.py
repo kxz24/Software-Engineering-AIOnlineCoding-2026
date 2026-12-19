@@ -20,24 +20,13 @@ def generate_jwt(payload, expiry=None):
     :return: 生成jwt
     """
     if expiry is None:
-        now = datetime.datetime.now()
-        expire_hours = (
-            int(settings.JWT_EXPIRE_HOURS)
-            if int(settings.JWT_EXPIRE_HOURS) > 0
-            else 1
-        )
-        expiry = now + datetime.timedelta(hours=expire_hours)
-        print("now:", now)
-        print("expiry:", expiry)
+        hours = max(1, int(settings.JWT_EXPIRE_HOURS))
+        expiry = datetime.datetime.now() + datetime.timedelta(hours=hours)
 
     _payload = {"exp": expiry}
     _payload.update(payload)
 
-    secret = settings.JWT_SECRET
-
-    token = jwt.encode(_payload, secret, algorithm="HS256")
-
-    return token
+    return jwt.encode(_payload, settings.JWT_SECRET, algorithm="HS256")
 
 
 def verify_jwt(token):
@@ -77,30 +66,6 @@ def jwt_authentication(request):
                 request.user = user
 
 
-def login_required(func):
-    """
-    用户必须登录装饰器
-    使用方法：放在 method_decorators 中
-    """
-
-    # @wraps(func)
-    def wrapper(*args, **kwargs):
-        if isinstance(args[0], APIView):
-            request = args[1]
-        else:
-            request = args[0]
-
-        jwt_authentication(request)
-        if not request.user:
-            return Response(
-                {"message": "User must be authorized."}, status=status.HTTP_401_UNAUTHORIZED
-            )
-        else:
-            return func(*args, **kwargs)
-
-    return wrapper
-
-
 def role_required(*allowed_roles):
     """
     角色校验装饰器（RBAC）：先做登录校验，再比对当前用户角色。
@@ -134,3 +99,6 @@ def role_required(*allowed_roles):
         return wrapper
 
     return decorator
+
+
+login_required = role_required()

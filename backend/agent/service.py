@@ -20,11 +20,10 @@ from . import tools
 from .guard import GuardError, SCOPE_EXAMPLES, configured_reviewer
 from .harness_scope import (ScopeReviewError, configured_scope_provider,
                             review_edit_scope, review_command_scope, authorization)
-from .levels import LEVEL_LABELS, can_edit_code, level_for_exam, tools_for_level, tools_for_turn
+from .levels import LEVEL_LABELS, can_edit_code, level_for_exam, tools_for_turn
 from .models import TeacherAgentConfig, AgentMessage, AgentSession, AgentToolCall, WorkspaceFile
-from .policy import (asks_for_check_targets_only, existing_code_explanation, extract_scope_targets, localized_request,
-                     scoped_violation, sanitize_scoped_text, single_file_status_request,
-                     trim_unrequested_list_tail, unverified_file_status_claim)
+from .policy import (asks_for_check_targets_only, extract_scope_targets, localized_request,
+                     sanitize_scoped_text, single_file_status_request, trim_unrequested_list_tail)
 from .providers import ProviderError, get_provider, provider_info
 from .invocation_recording import capture_chat
 from .turn_context import CONTEXT_RULES, context_message, known_fragments, operation_record, past_turn_context
@@ -99,15 +98,6 @@ def get_or_create_session(exam, student, problem):
                 defaults={"content": content, "revision": 1},
             )
     return session
-
-
-def level_capabilities(session):
-    return {
-        "level": session.level,
-        "levelLabel": LEVEL_LABELS.get(session.level, session.level),
-        "canEditCode": can_edit_code(session.level),
-        "tools": list(tools_for_level(session.level)),
-    }
 
 
 # ---------------------------------------------------------------------------
@@ -965,7 +955,6 @@ def exam_sessions(exam):
         )
         .order_by("-last_active_at")
     )
-    from .levels import LEVEL_LABELS
 
     return [
         {

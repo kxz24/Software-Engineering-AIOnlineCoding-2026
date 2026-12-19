@@ -27,8 +27,7 @@ def page_params(query_params, default_page_size=DEFAULT_PAGE_SIZE,
 
 
 def pagination_payload(page, page_size, total):
-    """与前端 Pagination 组件一致的 camelCase 分页信息。"""
-    page_count = max(1, math.ceil(total / page_size)) if total else 1
+    page_count = max(1, math.ceil(total / page_size))
     return {
         "page": page,
         "pageSize": page_size,

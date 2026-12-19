@@ -10,7 +10,7 @@ export function useResource<T>(load: () => Promise<T>, dependencies: React.Depen
     const [data, setData] = useState<T>();
     const [error, setError] = useState("");
     const [revision, setRevision] = useState(0);
-    const reload = () => setRevision(value => value + 1);
+    const reload = React.useCallback(() => setRevision(value => value + 1), []);
     useEffect(() => {
         let active = true;
         let timer: number;

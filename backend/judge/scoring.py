@@ -10,12 +10,6 @@ from judge.constants import (
 )
 
 
-def _group_stats(cases, is_sample):
-    group = [case for case in cases if bool(case.get("is_sample")) is is_sample]
-    passed = sum(1 for case in group if case.get("verdict") == VERDICT_ACCEPTED)
-    return len(group), passed
-
-
 def summarize(case_results, problem_score):
     """
     汇总用例结果。
@@ -25,26 +19,14 @@ def summarize(case_results, problem_score):
     返回可直接写入 Submission 的字段 dict。
     """
     total = len(case_results)
-    passed = sum(1 for case in case_results if case.get("verdict") == VERDICT_ACCEPTED)
-    sample_total, sample_passed = _group_stats(case_results, True)
-    hidden_total, hidden_passed = _group_stats(case_results, False)
+    passed = sum(case.get("verdict") == VERDICT_ACCEPTED for case in case_results)
+    sample_total = sum(bool(case.get("is_sample")) for case in case_results)
+    sample_passed = sum(1 for case in case_results
+                        if case.get("is_sample") and case.get("verdict") == VERDICT_ACCEPTED)
 
-    if total == 0:
-        return {
-            "verdict": VERDICT_SYSTEM_ERROR,
-            "score": 0,
-            "passed_count": 0,
-            "total_count": 0,
-            "sample_passed": 0,
-            "sample_total": 0,
-            "hidden_passed": 0,
-            "hidden_total": 0,
-            "time_ms": 0,
-            "memory_kb": 0,
-            "needs_review": True,
-        }
-
-    if passed == total:
+    if not total:
+        verdict = VERDICT_SYSTEM_ERROR
+    elif passed == total:
         verdict = VERDICT_ACCEPTED
     elif passed > 0:
         verdict = VERDICT_PARTIAL
@@ -62,9 +44,9 @@ def summarize(case_results, problem_score):
         "total_count": total,
         "sample_passed": sample_passed,
         "sample_total": sample_total,
-        "hidden_passed": hidden_passed,
-        "hidden_total": hidden_total,
+        "hidden_passed": passed - sample_passed,
+        "hidden_total": total - sample_total,
         "time_ms": max((int(case.get("time_ms") or 0) for case in case_results), default=0),
         "memory_kb": max((int(case.get("memory_kb") or 0) for case in case_results), default=0),
-        "needs_review": False,
+        "needs_review": not total,
     }

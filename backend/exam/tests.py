@@ -792,6 +792,37 @@ class ExamReliabilityTestCase(ExamBaseTestCase):
 
 
 class ExamDraftFinishTests(ExamBaseTestCase):
+    def test_answer_progress_is_personal_and_counts_only_valid_attempts(self):
+        exam_id = self.exam["id"]
+        def states():
+            row = self.client.get("/api/v1/my/exams").json()["exams"][0]
+            detail = self.client.get(f"/api/v1/my/exams/{exam_id}").json()
+            answers = [problem["progress"] for problem in detail["problems"]]
+            self.assertCountEqual(row["answerStates"], [a["state"] for a in answers])
+            return answers
+
+        Submission.objects.create(exam_id=exam_id, student=self.other_student, problem=self.problem1,
+                                  status="judged", score=60, verdict="accepted")
+        Submission.objects.create(exam_id=exam_id, student=self.student, problem=self.problem1,
+                                  status="failed", verdict="system_error")
+        self.assertEqual(states()[0]["used"], 0)
+        for problem, score in [(self.problem1, 60), (self.problem2, 20)]:
+            Submission.objects.create(exam_id=exam_id, student=self.student, problem=problem,
+                                      status="judged", score=score, verdict="accepted" if score == 60 else "partial",
+                                      passed_count=2 if score == 60 else 1, total_count=2)
+        first, second = states()
+        self.assertEqual((first["state"], first["used"]), ("full", 1))
+        self.assertEqual((second["state"], second["passed"], second["total"]), ("submitted", 1, 2))
+        last = Submission.objects.create(exam_id=exam_id, student=self.student, problem=self.problem2)
+        self.assertEqual(states()[1]["state"], "judging")
+        Submission.objects.filter(pk=last.pk).update(status="judged", score=10, verdict="partial")
+        self.assertEqual(states()[1]["state"], "exhausted")
+        self.assertEqual(states()[1]["score"], 20)
+        Exam.objects.filter(pk=exam_id).update(scoring_mode=Exam.SCORING_LAST)
+        self.assertEqual(states()[1]["score"], 10)
+        Submission.objects.filter(pk=last.pk).update(score=40, verdict="accepted", passed_count=2, total_count=2)
+        self.assertEqual(states()[1]["state"], "full")
+
     def setUp(self):
         super().setUp()
         self.auth()

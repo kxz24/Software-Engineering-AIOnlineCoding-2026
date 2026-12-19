@@ -9,7 +9,7 @@
  *   POST /api/v1/agent/changes/:id/revert
  *   GET/PUT /api/v1/agent/workspace
  */
-import { ApiError, getToken } from "./client";
+import { ApiError, getToken, request as apiRequest, RequestOptions } from "./client";
 import { ReplayData, CallDetail } from "../components/AgentReplay";
 import { AssessmentResponse } from "../components/ExaminerSettlement";
 
@@ -155,30 +155,8 @@ export function cancelAgentHarnessJob(sessionId: number, jobId: number): Promise
     });
 }
 
-async function request<T>(path: string, options: {
-    method?: string;
-    body?: unknown;
-} = {}): Promise<T> {
-    let response: Response;
-    try {
-        // 以 /api 开头的绝对路径（教师端按考试查询）不拼接前缀
-        const url = path.startsWith("/api") ? path : AgentBase + path;
-        response = await fetch(url, {
-            method: options.method || "GET",
-            headers: {
-                "Content-Type": "application/json",
-                "Authorization": getToken() || "",
-            },
-            body: options.body === undefined ? undefined : JSON.stringify(options.body),
-        });
-    } catch (e) {
-        throw new ApiError("无法连接后端服务，请确认已启动后端。", 0);
-    }
-    const json = await response.json().catch(() => ({}));
-    if (!response.ok) {
-        throw new ApiError((json as { message?: string }).message || "请求失败。", response.status);
-    }
-    return json as T;
+function request<T>(path: string, options?: RequestOptions): Promise<T> {
+    return apiRequest(path.startsWith("/api/") ? path : AgentBase + path, options);
 }
 
 /** 当前考试的 AI 级别与可用工具；未开启 AI 时后端返回 403 */

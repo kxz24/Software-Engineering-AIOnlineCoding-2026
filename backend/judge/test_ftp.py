@@ -5,12 +5,10 @@ from zipfile import ZipFile
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
-from django.utils import timezone
 
-from exam.models import Exam, ExamProblem, ProjectSubmission, Submission
+from exam.models import Exam, ExamProblem, ProjectSubmission, Submission, SubmissionCase
 from exam.tests import ExamBaseTestCase
-from judge.sandbox import SandboxResult
-from judge.project_scoring import judge_project
+from judge.tasks import _judge
 
 
 def project_zip(entries):
@@ -110,22 +108,22 @@ class CourseProjectTests(ExamBaseTestCase):
         self.assertFalse(Submission.objects.filter(exam_id=self.exam_id).exists())
         enqueue.assert_not_called()
 
-    @patch("judge.project_scoring.run_script_sandbox")
-    def test_historical_score_uses_snapshot_and_hides_private_details(self, sandbox):
+    def test_historical_score_is_read_only_and_hides_private_details(self):
         submission = Submission.objects.create(exam_id=self.exam_id, student=self.student,
                                                problem=self.problem2, code="", language="python",
-                                               status=Submission.STATUS_JUDGING, judge_started_at=timezone.now())
+                                               status=Submission.STATUS_JUDGED, score=80)
         project = ProjectSubmission.objects.create(submission=submission, archive=self.archive,
             profile="script", public_script=self.public.decode(), hidden_script=self.hidden.decode())
         self.assertEqual(bytes(submission.project.archive), self.archive)
         self.problem2.project_hidden = "replaced later"
         self.problem2.save(update_fields=["project_hidden"])
-        sandbox.side_effect = [
-            SandboxResult("", [{"name": "public", "points": 10, "max_points": 20}]),
-            SandboxResult("", [{"name": "secret", "points": 30, "max_points": 30, "feedback": "private detail"}]),
-        ]
-        judge_project(submission, project)
-        self.assertEqual(sandbox.call_args.args[1], self.hidden.decode())
+        project.refresh_from_db()
+        self.assertEqual(project.hidden_script, self.hidden.decode())
+        SubmissionCase.objects.create(submission=submission, case_index=1, name="public", verdict="accepted")
+        SubmissionCase.objects.create(submission=submission, case_index=2, name="secret",
+                                      is_sample=False, verdict="accepted", error_excerpt="private detail")
+        with self.assertRaisesRegex(RuntimeError, "历史分附件提交已停用"):
+            _judge(submission)
         detail_url = f"/api/v1/submissions/{submission.id}"
         student = self.client.get(detail_url).json()
         self.assertEqual(student["score"], 80)

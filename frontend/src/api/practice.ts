@@ -3,7 +3,7 @@
  *
  * 后端见 backend/practice/：开放练习的算法题、练习判题与题目评论区。
  */
-import { ApiError, getToken } from "./client";
+import { request as apiRequest, RequestOptions } from "./client";
 
 const PracticeBase = "/api/v1/practice";
 
@@ -111,43 +111,8 @@ export interface CommentReport {
     resolutionNote: string;
 }
 
-async function request<T>(path: string, options: {
-    method?: string;
-    body?: unknown;
-    query?: Record<string, string | number | undefined>;
-} = {}): Promise<T> {
-    let url = PracticeBase + path;
-    if (options.query) {
-        const search = new URLSearchParams();
-        Object.keys(options.query).forEach(key => {
-            const value = options.query ? options.query[key] : undefined;
-            if (value !== undefined && value !== "") {
-                search.append(key, String(value));
-            }
-        });
-        const suffix = search.toString();
-        if (suffix) {
-            url += (url.indexOf("?") >= 0 ? "&" : "?") + suffix;
-        }
-    }
-    let response: Response;
-    try {
-        response = await fetch(url, {
-            method: options.method || "GET",
-            headers: {
-                "Content-Type": "application/json",
-                "Authorization": getToken() || "",
-            },
-            body: options.body === undefined ? undefined : JSON.stringify(options.body),
-        });
-    } catch (e) {
-        throw new ApiError("无法连接后端服务，请确认已启动后端。", 0);
-    }
-    const json = await response.json().catch(() => ({}));
-    if (!response.ok) {
-        throw new ApiError((json as { message?: string }).message || "请求失败。", response.status);
-    }
-    return json as T;
+function request<T>(path: string, options?: RequestOptions): Promise<T> {
+    return apiRequest(PracticeBase + path, options);
 }
 
 export function fetchPracticeProblems(query: {

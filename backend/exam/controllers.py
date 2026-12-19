@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Count, Exists, Max, OuterRef, Q
+from django.db.models import Count, Exists, OuterRef, Q
 from django.utils import timezone
 
 from problem.project_package import bundle_options
@@ -33,10 +33,6 @@ def _enqueue_judge(submission_id):
         judge_submission.delay(submission_id)
     except Exception:  # noqa: BLE001 - 入队失败不能影响提交本身
         logger.exception("判题任务入队失败 submission=%s", submission_id)
-
-
-def _to_bool(value):
-    return str(value).lower() in ("1", "true", "yes")
 
 
 def _iso(value):
@@ -294,6 +290,49 @@ def _exam_counts(query):
                 .values_list("exam_id", "total"))
 
 
+def _effective_submissions(query):
+    return query.exclude(status=Submission.STATUS_FAILED).exclude(verdict=Submission.VERDICT_SYSTEM_ERROR)
+
+
+def _answer_progress(mine, exams, items):
+    """列表和详情共用计分规则，只读取当前考生的判题摘要。"""
+    progress = {
+        (exam.pk, pid): {"used": 0, "score": None, "state": "unsubmitted"}
+        for exam in exams for pid, _ in items[exam.pk]
+    }
+    modes = {exam.pk: exam.scoring_mode for exam in exams}
+    pending = set()
+    rows = _effective_submissions(mine).order_by("created", "id").values_list(
+        "exam_id", "problem_id", "status", "score", "verdict", "passed_count", "total_count", "needs_review"
+    )
+    for eid, pid, status, score, verdict, passed, total, review in rows:
+        key = (eid, pid)
+        if key not in progress:
+            continue
+        entry = progress[key]
+        entry["used"] += 1
+        if status != Submission.STATUS_JUDGED:
+            pending.add(key)
+            continue
+        if modes[eid] == Exam.SCORING_LAST or entry["score"] is None or score >= entry["score"]:
+            entry.update(score=score, passed=passed, total=total, verdict=verdict, needsReview=review)
+
+    for exam in exams:
+        for pid, maximum in items[exam.pk]:
+            key = (exam.pk, pid)
+            entry = progress[key]
+            if key in pending:
+                entry["state"] = "judging"
+            elif entry.get("needsReview"):
+                entry["state"] = "review"
+            elif (entry["score"] == maximum and entry.get("verdict") in ("", Submission.VERDICT_ACCEPTED)
+                  and entry["passed"] == entry["total"]):
+                entry["state"] = "full"
+            elif entry["used"]:
+                entry["state"] = "exhausted" if entry["used"] >= exam.submit_limit else "submitted"
+    return progress
+
+
 def exam_summaries(query, student=None, reviewer=None):
     exams = list(query.select_related("course_class"))
     if not exams:
@@ -312,21 +351,10 @@ def exam_summaries(query, student=None, reviewer=None):
     else:
         mine = submissions.filter(student=student)
         attempts = _exam_counts(mine)
-        scoring_by_id = {exam.pk: exam.scoring_mode for exam in exams}
-        best = {}
-        for exam_id, problem_id, score in (
-            mine.filter(status=Submission.STATUS_JUDGED)
-            .order_by("created", "id")
-            .values_list("exam_id", "problem_id", "score")
-        ):
-            key = (exam_id, problem_id)
-            if scoring_by_id.get(exam_id) == Exam.SCORING_LAST:
-                best[key] = score
-            else:
-                best[key] = max(best.get(key, 0), score)
         items = {pk: [] for pk in ids}
         for pk, problem_id, score in problems.values_list("exam_id", "problem_id", "score"):
             items[pk].append((problem_id, score))
+        progress = _answer_progress(mine, exams, items)
 
     now = timezone.now()
     all_students = None
@@ -352,11 +380,14 @@ def exam_summaries(query, student=None, reviewer=None):
             )
         if student is not None:
             row["mySubmissions"] = attempts.get(pk, 0)
-            row["myBestScore"] = sum(best.get((pk, pid), 0) for pid, _ in items[pk])
+            answers = [progress[pk, pid] for pid, _ in items[pk]]
+            row["myBestScore"] = sum(answer["score"] or 0 for answer in answers)
             row["maxScore"] = sum(score for _, score in items[pk])
             row["studentFinished"] = bool(getattr(exam, "student_finished", False))
             if row["studentFinished"]:
                 row["studentStatus"] = "finished"
+            if row["studentStatus"] == "ongoing":
+                row["answerStates"] = [answer["state"] for answer in answers]
         result.append(row)
     return result
 
@@ -438,22 +469,6 @@ def exam_detail(exam, reviewer=None):
     return detail
 
 
-def _best_scores(exam, student):
-    """按考试计分方式取每道题的当前计分（最高分或最后一次有效提交）。"""
-    rows = (
-        exam.submissions.filter(student=student, status=Submission.STATUS_JUDGED)
-        .order_by("created", "id")
-        .values_list("problem_id", "score")
-    )
-    result = {}
-    for problem_id, score in rows:
-        if exam.scoring_mode == Exam.SCORING_LAST:
-            result[problem_id] = score
-        else:
-            result[problem_id] = max(result.get(problem_id, 0), score)
-    return result
-
-
 def _problem_for_student(item, best_score=0):
     """学生视角的题目：题面、初始代码、样例测试；隐藏测试不下发。"""
     problem = item.problem
@@ -518,17 +533,21 @@ def student_exam_detail(student, exam):
         return "不在本场考试的名单中", False
 
     completion = ExamCompletion.objects.filter(exam=exam, student=student).first()
-    best = _best_scores(exam, student)
     items = list(exam.exam_problems.select_related("problem")
                  .defer("problem__project_starter", "problem__project_template", "problem__project_public", "problem__project_hidden")
                  .annotate(has_starter=Exists(Problem.objects.filter(
                      pk=OuterRef("problem_id"), project_starter__isnull=False
                  ))))
     phase = "finished" if completion is not None else _student_status(exam)
+    progress = _answer_progress(
+        exam.submissions.filter(student=student), [exam],
+        {exam.pk: [(item.problem_id, item.score) for item in items]},
+    )
     if phase == "ongoing":
-        problems = [
-            _problem_for_student(item, best.get(item.problem_id, 0)) for item in items
-        ]
+        problems = []
+        for item in items:
+            answer = progress[exam.pk, item.problem_id]
+            problems.append({**_problem_for_student(item, answer["score"] or 0), "progress": answer})
     elif phase == "finished":
         # 考试结束后只返回题目元数据，满足成绩页展示，不再下发题面与代码模板。
         problems = [
@@ -536,7 +555,7 @@ def student_exam_detail(student, exam):
                 "problemId": item.problem_id,
                 "order": item.order,
                 "score": item.score,
-                "bestScore": best.get(item.problem_id, 0),
+                "bestScore": progress[exam.pk, item.problem_id]["score"] or 0,
                 "title": item.problem.title,
                 "type": item.problem.type,
                 "language": item.problem.language,
@@ -643,12 +662,9 @@ def save_exam_draft(student, exam, problem_id, code, language, version):
 
 def submission_count(exam, problem_id, student):
     """有效提交次数；判题系统异常不计入，避免服务器故障消耗学生机会。"""
-    return (
+    return _effective_submissions(
         Submission.objects.filter(exam=exam, problem_id=problem_id, student=student)
-        .exclude(status=Submission.STATUS_FAILED)
-        .exclude(verdict=Submission.VERDICT_SYSTEM_ERROR)
-        .count()
-    )
+    ).count()
 
 
 def create_submission(student, exam, problem_id, code, language, request_id=None):

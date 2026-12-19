@@ -1,7 +1,6 @@
 import mimetypes
 import os
 import secrets
-import string
 from datetime import timedelta
 
 from django.conf import settings
