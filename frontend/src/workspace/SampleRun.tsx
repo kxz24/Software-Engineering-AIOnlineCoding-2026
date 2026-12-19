@@ -100,8 +100,8 @@ export function SampleRun({ examId, problem, code, prepareSource, finished }: Pr
                 "通过 " + result.cases.filter(item => item.verdict === "accepted").length + " / " + result.cases.length}</strong>
             {result.compileOutput && <pre>{result.compileOutput}</pre>}
             {result.cases.map(item => <details key={item.index} open={item.verdict !== "accepted"}>
-                <summary>{item.name || "用例 " + item.index} · {verdictMeta(item.verdict).label}
-                    {item.maxPoints !== undefined ? ` · ${item.earnedPoints} / ${item.maxPoints} 分` : ` · ${item.timeMs} ms`}</summary>
+                <summary>{item.name || "用例 " + item.index}，{verdictMeta(item.verdict).label}
+                    {item.maxPoints !== undefined ? `，${item.earnedPoints} / ${item.maxPoints} 分` : `，${item.timeMs} ms`}</summary>
                 {!project && <>期望输出<pre>{item.expectedOutput}</pre>实际输出<pre>{item.outputExcerpt}</pre></>}
                 {item.errorExcerpt && <pre>{item.errorExcerpt}</pre>}
             </details>)}

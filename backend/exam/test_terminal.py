@@ -186,6 +186,13 @@ class TerminalTests(ExamBaseTestCase):
         self.assertEqual(self.client.post(self.url, {"code": "print(1)"}, format="json").status_code, 403)
         self.enqueue.assert_not_called()
 
+    def test_finish_blocks_existing_terminal_and_new_connections(self):
+        url = self.start()
+        self.assertEqual(self.client.post(f"/api/v1/my/exams/{self.exam_id}/finish").status_code, 200)
+        self.assertEqual(self.client.post(url, {"data": "pwd"}, format="json").status_code, 403)
+        self.assertEqual(self.client.post(self.url, {"code": "print(2)"}, format="json").status_code, 403)
+        self.enqueue.assert_called_once()
+
     def test_queue_failure_releases_session(self):
         self.enqueue.side_effect = RuntimeError("broker unavailable")
         self.assertEqual(self.client.post(self.url, {"code": "print(1)"}, format="json").status_code, 503)
@@ -196,7 +203,7 @@ class TerminalTests(ExamBaseTestCase):
         self.addCleanup(local.close)
         self.addCleanup(peer.close)
         peer.settimeout(3)
-        key, lock = "test-terminal", "test-lock"
+        key, lock = f"terminal:{self.student.pk}:{self.exam_id}:{self.problem1.pk}:test", "test-lock"
         self.store.set(key, "queued")
         self.store.set(key + ":alive", "1")
         self.store.set(lock, key)

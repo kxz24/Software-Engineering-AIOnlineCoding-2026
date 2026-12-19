@@ -34,7 +34,11 @@ export function Access({ onUser }: { onUser: (user: UserSelf) => void }) {
             const result = signup ? await register(username, password, value(form, "nickname").trim(), "student", value(form, "email").trim()) :
                 await login(username, password);
             if (!result.success) throw new Error(result.message);
-            onUser({ id: result.userId, role: result.role, nickname: result.nickname, username: result.username, created: "" });
+            const user = { id: result.userId, role: result.role, nickname: result.nickname, username: result.username, created: "" };
+            if (user.role === "student") {
+                try { localStorage.setItem("offlineStudent", JSON.stringify(user)); } catch { /* 本地空间不足 */ }
+            }
+            onUser(user);
         });
     }
     const title = signup ? "注册学生账号" : recovery ? "找回密码" : "登录";

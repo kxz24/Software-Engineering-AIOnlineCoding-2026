@@ -3,7 +3,7 @@ import { AgentStreamEvent, cancelAgentHarnessJob, createAgentSession, fetchAgent
 import { DocumentText } from "./DocumentText";
 import { errorText, Modal, Status, useAction, useResource } from "../ui";
 
-type Context = { activeFile: string; code: string; workspaceFiles?: Record<string, string>; workspaceRevisions?: Record<string, number>; workspaceRevision?: number };
+type Context = { activeFile: string; code?: string; workspaceFiles?: Record<string, string>; workspaceRevisions?: Record<string, number>; workspaceRevision?: number };
 type Message = { role: string; content: string };
 
 export function Assistant({ exam, problem, context, sync, disabled }: {
@@ -127,7 +127,7 @@ function Changes({ session, close, sync, disabled }: { session: number; close: (
             {resource.data.changes.some(change => change.status === "applied") && !disabled &&
                 <button className="primary" disabled={action.busy} onClick={() => action.run(sync, "已同步到编辑器")}>同步到编辑器</button>}
             {resource.data.changes.map(change => <details key={change.changeId}>
-                <summary>{change.path} · {change.status === "applied" ? "已修改" : "已撤销"}</summary>
+                <summary>{change.path}，{change.status === "applied" ? "已修改" : "已撤销"}</summary>
                 <pre>{change.diff}</pre>
                 {change.status === "applied" && !disabled && <button disabled={action.busy} onClick={() => action.run(async () => {
                     await revertAgentChange(change.changeId); resource.reload(); await sync();

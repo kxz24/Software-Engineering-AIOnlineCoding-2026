@@ -1,5 +1,8 @@
 """教师回放中，代码保存独立于消息、工具和 AI 直接写入。"""
 import json
+from datetime import timedelta
+from itertools import count
+from django.utils import timezone
 from unittest.mock import patch
 
 from .assessment import assessment_material, session_assessment_input
@@ -14,6 +17,11 @@ from .tests import AgentBaseTestCase
 class EditReplayTests(AgentBaseTestCase):
     def setUp(self):
         super().setUp()
+        # 按事件顺序模拟毫秒级时钟，避免多条消息与保存命中同一系统时间。
+        start, ticks = timezone.now(), count()
+        clock = patch("django.utils.timezone.now", side_effect=lambda: start + timedelta(milliseconds=next(ticks)))
+        clock.start()
+        self.addCleanup(clock.stop)
         self.session = self.create_session()
         self.url = f"/api/v1/agent/sessions/{self.session.pk}/replay"
         self.auth(self.teacher_token)

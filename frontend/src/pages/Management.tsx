@@ -6,7 +6,7 @@ import {
 } from "../api/client";
 import { fetchAgentExamSessions, fetchAgentTranscript } from "../api/agent";
 import { formatDateTime, toInputValue } from "../api/format";
-import { submissionLabel } from "../api/judge";
+import { isPending, submissionLabel } from "../api/judge";
 import { Dates, examStates, Field, Modal, PageHead, Status, Table, useAction, useResource, value } from "../ui";
 import { DocumentText } from "../workspace/DocumentText";
 import { SubmissionView } from "./Student";
@@ -90,6 +90,7 @@ function ExamForm({ exam, saved }: { exam?: ExamDetail; saved: (exam: ExamDetail
         const start = value(form, "startTime");
         const end = value(form, "endTime");
         const payload = {
+            scoringMode: value(form, "scoringMode"),
             title: value(form, "title").trim(), course: value(form, "course"), description: value(form, "description"), notice: value(form, "notice"),
             startTime: start ? new Date(start).toISOString() : "", endTime: end ? new Date(end).toISOString() : "",
             durationMinutes: Number(value(form, "durationMinutes")), submitLimit: Number(value(form, "submitLimit")), aiMode: value(form, "aiMode"),
@@ -102,6 +103,8 @@ function ExamForm({ exam, saved }: { exam?: ExamDetail; saved: (exam: ExamDetail
             <Field label="结束时间"><input type="datetime-local" name="endTime" defaultValue={toInputValue(exam?.endTime)}/></Field>
             <Field label="考试时长（分钟）"><input type="number" name="durationMinutes" min={1} max={1440} defaultValue={exam?.durationMinutes || 90} required/></Field>
             <Field label="每题提交次数"><input type="number" name="submitLimit" min={1} max={99} defaultValue={exam?.submitLimit || 3} required/></Field></div>
+        <Field label="计分方式"><select name="scoringMode" defaultValue={exam?.scoringMode || "highest"}>
+            <option value="highest">最高分</option><option value="last">最后一次有效提交</option></select></Field>
         <Field label="助教策略"><select name="aiMode" defaultValue={exam?.aiMode || "limited"}>
             <option value="limited">受限</option><option value="open">开放</option><option value="closed">关闭</option></select></Field>
         <Field label="考试说明"><textarea name="description" defaultValue={exam?.description}/></Field>
@@ -170,7 +173,7 @@ export function Monitor() {
 }
 
 function MonitorList() {
-    const exams = useResource(fetchExams, []);
+    const exams = useResource(() => fetchExams(), []);
     return <><PageHead title="监考"/>
         {exams.data ? <Table headings={["考试", "时间", "状态", ""]}>
             {exams.data.exams.filter(exam => exam.status !== "draft").map(exam => <tr key={exam.id}><td>{exam.title}</td>
@@ -182,7 +185,7 @@ function MonitorList() {
 
 function MonitorExam({ id }: { id: number }) {
     const exam = useResource(() => fetchExam(id), [id], 15000);
-    const activity = useResource(() => fetchExamSubmissions(id), [id], 6000);
+    const activity = useResource(() => fetchExamSubmissions(id), [id], 30000, data => data.submissions.some(s => isPending(s.status)));
     const [filter, setFilter] = useState("");
     const [keyword, setKeyword] = useState("");
     const [submission, setSubmission] = useState<number>();
@@ -201,6 +204,7 @@ function MonitorExam({ id }: { id: number }) {
     return <>
         <PageHead title={exam.data?.title || "监考"}><button onClick={() => setAgentOpen(true)}>助教记录</button><Link to="/manage/proctor">返回监考列表</Link></PageHead>
         {exam.error && <Status error={exam.error} retry={exam.reload}/>}
+        {activity.timedOut && <button onClick={activity.reload}>刷新判题</button>}
         {activity.error && <Status error={activity.error} retry={activity.reload}/>}
         {exam.data && activity.data ? <>
             <div className="metrics"><span>考生<strong>{exam.data.candidateCount}</strong></span>
@@ -225,20 +229,20 @@ function MonitorExam({ id }: { id: number }) {
                 </section>
                 <section className="monitor-activity"><h2>提交动态</h2>
                     <ul className="record-list">{rows.slice(0, 40).map(item => <li key={item.id}>
-                        <button className="text-button" onClick={() => setSubmission(item.id)}>{item.nickname || item.username} · {item.problemTitle}</button>
-                        <p>{submissionLabel(item).label} · {formatDateTime(item.created)}</p>
+                        <button className="text-button" onClick={() => setSubmission(item.id)}>{item.nickname || item.username}，{item.problemTitle}</button>
+                        <p>{submissionLabel(item).label}，本题计分 {item.countedScore ?? "—"}，{formatDateTime(item.created)}</p>
                     </li>)}</ul>
                     {!rows.length && <Status>暂无提交</Status>}
                 </section>
             </div>
         </> : !(exam.error || activity.error) && <Status/>}
-        {submission !== undefined && <StaffSubmission key={submission} id={submission} close={() => setSubmission(undefined)}/>}
+        {submission !== undefined && <StaffSubmission state={rows.find(row => row.id === submission)?.status} key={submission} id={submission} close={() => setSubmission(undefined)}/>}
         {agentOpen && <AgentRecords id={id} close={() => setAgentOpen(false)}/>}
     </>;
 }
 
-function StaffSubmission({ id, close }: { id: number; close: () => void }) {
-    const result = useResource(() => fetchSubmission(id), [id], 4000);
+function StaffSubmission({ id, close, state }: { state?: string; id: number; close: () => void }) {
+    const result = useResource(signal => fetchSubmission(id, signal), [id, state]);
     const action = useAction();
     return <Modal title="提交详情" close={close}>
         {result.error && <Status error={result.error} retry={result.reload}/>}

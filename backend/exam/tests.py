@@ -924,7 +924,74 @@ class ExamDraftFinishTests(ExamBaseTestCase):
         self.assertEqual(retry.json()["used"], 1)
         self.assertEqual(retry.json()["remaining"], 0)
 
+    def test_scoring_sequences_and_out_of_order_results(self):
+        exam = Exam.objects.get(pk=self.exam["id"])
+        url = f"/api/v1/my/exams/{exam.pk}"
+        ExamProblem.objects.filter(exam=exam, problem=self.problem1).update(score=100)
+        for seq, highest, last in [
+            ([60, 80, 50], 80, 50), ([100, 60], 100, 60), ([80, "failed"], 80, 80),
+            ([80, 0], 80, 0), ([60, "judging"], 60, 60), ([120], 100, 100),
+        ]:
+            exam.submissions.all().delete()
+            rows = [Submission.objects.create(exam=exam, problem=self.problem1, student=self.student)
+                    for _ in seq]
+            for row, value in reversed(list(zip(rows, seq))):
+                if isinstance(value, int):
+                    row.status, row.score = "judged", value
+                    row.verdict = "compile_error" if not value else "partial"
+                    row.judged_at = timezone.now()
+                else:
+                    row.status = value
+                    if value == "failed":
+                        row.verdict = "system_error"
+                row.save()
+            for mode, expected in [("highest", highest), ("last", last)]:
+                with self.subTest(seq=seq, mode=mode):
+                    Exam.objects.filter(pk=exam.pk).update(scoring_mode=mode)
+                    detail = self.client.get(url).json()["problems"][0]["progress"]
+                    summary = self.client.get(url + "/submissions?summary=1").json()
+                    self.assertEqual(detail["score"], expected)
+                    self.assertEqual(summary["answers"][str(self.problem1.pk)], detail)
+                    self.assertEqual(self.client.get("/api/v1/my/exams").json()["exams"][0]["myBestScore"], expected)
+                    self.auth()
+                    staff = self.client.get(f"/api/v1/exams/{exam.pk}/submissions").json()["submissions"]
+                    self.auth(self.student_token)
+                    self.assertEqual({s["countedScore"] for s in staff}, {expected})
+
+    @override_settings(JUDGE_ENQUEUE_ENABLED=True)
+    @patch("judge.tasks.judge_submission.delay", side_effect=RuntimeError("unavailable"))
+    def test_queue_failure_refunds_only_pending_attempt(self, enqueue):
+        url = self.draft_url.replace("/draft", "/submissions")
+        body = {"code": "print(42)", "requestId": "queue-test"}
+        with self.captureOnCommitCallbacks(execute=True):
+            first = self.client.post(url, body, format="json").json()
+            second = self.client.post(url, body, format="json").json()
+        enqueue.assert_called_once()
+        self.assertEqual(first["submission"]["id"], second["submission"]["id"])
+        self.assertEqual(Submission.objects.get().status, "failed")
+        self.assertEqual(self.client.post(url, body, format="json").json()["used"], 0)
+
+    def test_position_preview_and_personal_finish(self):
+        url = f"/api/v1/my/exams/{self.exam['id']}"
+        position = {"problemId": self.problem1.id, "path": "main.py"}
+        self.assertEqual(self.client.patch(url, position, format="json").status_code, 200)
+        self.assertEqual(self.client.get(url).json()["position"]["path"], "main.py")
+        self.client.put(self.draft_url, {"code": "mine", "version": 0}, format="json")
+        preview = self.client.get(url + "/submissions?summary=preview").json()
+        self.assertTrue(preview["answers"][str(self.problem1.id)]["changed"])
+        self.assertFalse(preview["submissions"])
+        self.assertEqual(self.client.post(url + "/finish").status_code, 200)
+        self.assertEqual(self.client.patch(url, position, format="json").status_code, 403)
+        self.assertEqual(self.client.post("/api/v1/agent/sessions", {
+            "examId": self.exam["id"], "problemId": self.problem1.id}, format="json").status_code, 403)
+        self.assertFalse(Submission.objects.exists())
+        self.auth(self.login(self.other_student.username))
+        other = self.client.get(url).json()
+        self.assertEqual(other["status"], "ongoing")
+        self.assertIsNone(other["position"])
+
     def test_scoring_mode_last_uses_latest_valid_submission(self):
+        ExamProblem.objects.filter(exam_id=self.exam["id"], problem=self.problem1).update(score=100)
         from .models import Submission
         Submission.objects.create(
             exam_id=self.exam["id"], problem=self.problem1, student=self.student,

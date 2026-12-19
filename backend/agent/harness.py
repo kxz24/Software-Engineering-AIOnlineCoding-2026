@@ -642,6 +642,9 @@ def execute_project_job(job, token=None):
             outcome["submission"] = "本轮操作已结束；文件保存情况见下方。此摘要不表示测试全部通过。"
 
     with transaction.atomic():
+        from exam.controllers import is_finished, lock_exam
+        if is_finished(lock_exam(session.exam_id), session.student):
+            raise RuntimeError("考试已结束")
         current_job = AgentHarnessJob.objects.select_for_update().get(pk=job.pk)
         if current_job.status == AgentHarnessJob.STATUS_CANCELLED:
             raise RuntimeError("任务已由考生停止")

@@ -140,6 +140,9 @@ def workspace_files(session):
 @transaction.atomic
 def ensure_workspace(session, path, content, expected_revision=None):
     """把前端当前代码同步到服务端工作区（仅在没有更新写入时）。"""
+    from exam.controllers import is_finished, lock_exam
+    if is_finished(lock_exam(session.exam_id), session.student):
+        raise ValueError("考试已结束")
     path = _safe_path(path or "main.py")
     file = WorkspaceFile.objects.select_for_update().filter(
         exam=session.exam, student=session.student, problem=session.problem, path=path
@@ -315,6 +318,9 @@ def _execute_run_sample_tests(ctx, arguments):
     from judge.languages import normalize_language
     from judge.sandbox import CaseSpec, SandboxError, run_sandbox
 
+    from exam.controllers import is_finished
+    if is_finished(ctx.session.exam, ctx.session.student):
+        return _tool_error("考试已结束")
     problem = ctx.session.problem
     files = workspace_files(ctx.session)
     path = arguments.get("path")
@@ -380,6 +386,9 @@ def _execute_run_sample_tests(ctx, arguments):
 def _execute_write_file(ctx, arguments):
     """三级会话专用：写入工作区并记录 CodeChange。"""
     session = ctx.session
+    from exam.controllers import is_finished, lock_exam
+    if is_finished(lock_exam(session.exam_id), session.student):
+        return _tool_error("考试已结束")
     if not can_edit_code(session.level):
         # 理论上工具列表已经过滤掉，这里是第二道防线
         return _tool_error("当前级别不允许修改代码")

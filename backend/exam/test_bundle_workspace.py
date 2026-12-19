@@ -93,6 +93,10 @@ class BundleWorkspaceTests(ExamBaseTestCase):
         body = {"bundleSnapshot": token(self.start), "requestId": "retry"}
         first = self.client.post(url, body, format="json")
         self.assertEqual(first.status_code, 201)
+        changed = self.save({**self.bundle.public_files, "main.py": "print(2)"})
+        self.assertEqual(changed.status_code, 200)
+        self.assertEqual(self.client.post(url, {**body, "bundleSnapshot": token(changed.json())},
+                                          format="json").status_code, 409)
         retry = self.client.post(url, body, format="json")
         self.assertEqual(retry.json()["submission"]["id"], first.json()["submission"]["id"])
         self.assertEqual(retry.json()["used"], 1)

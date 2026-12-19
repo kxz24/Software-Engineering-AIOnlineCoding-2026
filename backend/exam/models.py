@@ -107,6 +107,16 @@ class ExamCandidate(models.Model):
         verbose_name_plural = "考生"
 
 
+class ExamPosition(models.Model):
+    exam = models.ForeignKey(Exam, on_delete=models.CASCADE)
+    student = models.ForeignKey(User, on_delete=models.CASCADE)
+    problem = models.ForeignKey(Problem, on_delete=models.CASCADE)
+    path = models.CharField(max_length=512, blank=True)
+
+    class Meta:
+        unique_together = ("exam", "student")
+
+
 class ExamDraft(models.Model):
     """服务端答题草稿：用于断线恢复和更换设备后继续作答。"""
 

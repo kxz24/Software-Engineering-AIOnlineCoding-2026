@@ -132,6 +132,8 @@ class OriginAndTransportTests(AgentBaseTestCase):
             name='read_workspace', arguments={'path':'lexer.txt'}, ok=True, result_excerpt=result[:2000])
         service._add_message(session, AgentMessage.ROLE_TOOL, result, tool_call_id=call.call_id, name=call.name)
         now = service.add_user_message(session, '解释末行')
+        # Windows 时钟可能将连续事件记在同一刻，明确构造下一轮的时间边界。
+        now.created += timedelta(seconds=1)
         context = past_turn_context(session, now)
         self.assertEqual(context['operations'][0]['originUserSeq'], old.seq)
         self.assertTrue(any(p['text'] == body for p in known_fragments(context)))
@@ -143,6 +145,7 @@ class OriginAndTransportTests(AgentBaseTestCase):
         AgentToolCall.objects.create(session=session, call_id=f'harness-{job.pk}-sample',
             name='harness_command', arguments={'command':'make test'}, result_excerpt='ok')
         current = service.add_user_message(session, '仅说明上一轮结果')
+        current.created += timedelta(seconds=1)
         record = past_turn_context(session, current)['operations'][0]
         self.assertEqual((record['originUserSeq'], record['jobId']), (old.seq, job.pk))
 

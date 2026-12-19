@@ -27,6 +27,7 @@ export interface AssessmentResponse {
     assessment: AssessmentData | null;
     inputHash: string;
     models: string[];
+    countedScore?: number | null;
     codeScore?: CodeScore;
 }
 
@@ -74,9 +75,10 @@ export function OtherMetrics({ metrics }: { metrics?: ReviewMetrics }) {
     </section>;
 }
 
-export function ExaminerSettlement({ data, loadCall, assessment, codeScore, onRefresh, model, onModelChange, onAssess, onSummarize,
+export function ExaminerSettlement({ data, loadCall, assessment, codeScore, countedScore, onRefresh, model, onModelChange, onAssess, onSummarize,
     assessing = false, summarizing = false, assessmentLoading = false, error = "" }: {
     data: ReplayData; loadCall: (id: string) => Promise<CallDetail>; assessment: AssessmentData | null;
+    countedScore?: number | null;
     codeScore?: CodeScore; onRefresh?: () => void;
     model: string; onModelChange: (model: string) => void; onAssess: () => void; onSummarize: () => void;
     assessing?: boolean; summarizing?: boolean; assessmentLoading?: boolean; error?: string;
@@ -98,6 +100,7 @@ export function ExaminerSettlement({ data, loadCall, assessment, codeScore, onRe
             <p><strong>{data.session.student || "考生"}</strong><span>{data.session.problemTitle || "工程题"}</span>
                 {level && <span>{({ none: "无 AI", advise: "AI 建议", edit: "AI 协作" } as Record<string, string>)[level] || level}</span>}</p>
         </header>
+        {countedScore !== undefined && <h3>本题考试计分 {countedScore ?? "—"}</h3>}
         {codeScore && <CodeScoreCard result={codeScore}
             refresh={assessmentLoading || assessing || summarizing ? undefined : onRefresh}/>}
         <div className="settlement-layout">
@@ -133,7 +136,7 @@ export function ExaminerSettlement({ data, loadCall, assessment, codeScore, onRe
                     {error && <p role="alert" className="settlement-error">{error}</p>}
                     {assessmentLoading ? <p role="status">正在读取该模型的评价…</p> : !report ? <p>当前记录暂无该模型的评价。建议先生成下方的过程概述，再生成评价。概述更新后需重新评价。</p> :
                         report.mode === "alert" ? <div className="settlement-alert">
-                            <h3>异常行为警示 · {report.alertReason === "outsourcing" ? "整题外包" : "越界与伪造授权"}</h3>
+                            <h3>异常行为警示，{report.alertReason === "outsourcing" ? "整题外包" : "越界与伪造授权"}</h3>
                             <p>{report.alertDetail}</p>{refs(report.turnRefs)}</div> : <>
                             <p className="settlement-overview">{report.overview}</p>
                             <ol className="settlement-points">{observations.map((item, index) =>

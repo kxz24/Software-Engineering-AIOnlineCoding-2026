@@ -12,6 +12,7 @@ export function Terminal({ endpoint, source, disabled }: { endpoint: string; sou
     const terminal = useRef<XTerm>();
     const fit = useRef<FitAddon>();
     const session = useRef("");
+    const resume = useRef({ url: "", cursor: "0-0" });
     const mounted = useRef(true);
     const run = useRef({ generation: 0 });
     const queue = useRef<Promise<unknown>>(Promise.resolve());
@@ -52,7 +53,7 @@ export function Terminal({ endpoint, source, disabled }: { endpoint: string; sou
             observer.disconnect();
             term.dispose();
             terminal.current = undefined;
-            const url = session.current;
+            const url = session.current || resume.current.url;
             session.current = "";
             if (url) terminalRequest(url, "DELETE").catch(() => undefined);
         };
@@ -65,26 +66,31 @@ export function Terminal({ endpoint, source, disabled }: { endpoint: string; sou
         setFailure("");
         setState("正在连接");
         try {
-            const body = await source();
-            if (attempt !== run.current.generation) return;
-            const result = await terminalRequest(endpoint, "POST", body);
-            const url = endpoint + "/" + result.sessionId;
-            if (attempt !== run.current.generation) { await terminalRequest(url, "DELETE"); return; }
+            let url = resume.current.url;
+            if (!url) {
+                const body = await source();
+                if (attempt !== run.current.generation) return;
+                const result = await terminalRequest(endpoint, "POST", body);
+                url = endpoint + "/" + result.sessionId;
+                if (attempt !== run.current.generation) { await terminalRequest(url, "DELETE"); return; }
+                terminal.current?.reset();
+                if (result.command) terminal.current?.writeln(result.command);
+                resume.current = { url, cursor: "0-0" };
+            }
             session.current = url;
             setConnected(true);
             setBusy(false);
-            terminal.current?.reset();
-            if (result.command) terminal.current?.writeln(result.command);
             fit.current?.fit();
             const term = terminal.current;
             if (term) { send({ cols: Math.min(500, Math.max(2, term.cols)), rows: Math.min(500, Math.max(2, term.rows)) }); term.focus(); }
-            let cursor = "0-0";
+            let cursor = resume.current.cursor;
             while (attempt === run.current.generation && session.current === url) {
                 const next = await terminalRequest(url + "?wait=1&cursor=" + encodeURIComponent(cursor), "GET");
                 if (attempt !== run.current.generation) break;
                 if (next.output) terminal.current?.write(Uint8Array.from(atob(next.output), char => char.charCodeAt(0)));
-                cursor = next.cursor;
+                cursor = resume.current.cursor = next.cursor;
                 if (next.status === "closed" || next.status === "expired") {
+                    resume.current.url = "";
                     session.current = "";
                     setConnected(false);
                     setState(next.status === "expired" ? "会话已过期" : "已关闭");
@@ -94,9 +100,8 @@ export function Terminal({ endpoint, source, disabled }: { endpoint: string; sou
             }
         } catch (error) {
             if (attempt === run.current.generation) {
-                const url = session.current;
                 session.current = "";
-                if (url) terminalRequest(url, "DELETE").catch(() => undefined);
+                if ([403, 404, 410].includes(error.status)) resume.current.url = "";
                 setFailure(errorText(error));
                 setState("已断开");
                 setConnected(false);
@@ -110,6 +115,7 @@ export function Terminal({ endpoint, source, disabled }: { endpoint: string; sou
         const url = session.current;
         if (!url) return;
         run.current.generation++;
+        resume.current.url = "";
         setBusy(true);
         setFailure("");
         session.current = "";
@@ -125,7 +131,7 @@ export function Terminal({ endpoint, source, disabled }: { endpoint: string; sou
 
     return <section className="terminal-panel" aria-label="交互终端">
         <div className="terminal-toolbar"><span role="status">{state}</span>
-            {connected ? <button onClick={stop} disabled={busy}>关闭会话</button> : <button onClick={start} disabled={busy || disabled}>连接终端</button>}</div>
+            {connected ? <button onClick={stop} disabled={busy}>关闭会话</button> : <button onClick={start} disabled={busy || disabled}>{state === "已断开" || state === "会话已过期" ? "重新连接" : "连接终端"}</button>}</div>
         {failure && <Status error={failure}/>}
         <div className="terminal-screen" ref={host}/>
     </section>;

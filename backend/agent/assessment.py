@@ -168,6 +168,8 @@ def latest_code_score(session):
         return {**result, "status": "review"}
     maximum = (ExamProblem.objects.filter(exam_id=session.exam_id, problem_id=session.problem_id)
                .values_list("score", flat=True).first())
+    if maximum is not None:
+        latest["score"] = min(latest["score"], maximum)
     return {**result, "score": latest["score"], "maxScore": maximum, "verdict": latest["verdict"],
             "low": bool(maximum and 100 * latest["score"] < 60 * maximum)}
 

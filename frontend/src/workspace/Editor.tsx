@@ -62,14 +62,18 @@ export function Editor({ filename, language, text, onChange, readOnly = false }:
                 accessibilitySupport: "auto",
             });
             editor.current = view;
-            view.onDidChangeModelContent(() => { if (!applying.current) latest.current.onChange(view.getValue()); });
+            view.onDidChangeModelContent(() => { if (active && !applying.current) latest.current.onChange(view.getValue()); });
             setReady(true);
         }).catch(() => { /* 加载期间及失败时保留普通文本编辑入口。 */ });
         return () => {
             active = false;
-            editor.current?.dispose();
-            models.forEach(model => model.dispose());
+            const view = editor.current;
             editor.current = undefined;
+            // Monaco 的单词高亮在光标移动后延迟50毫秒执行，等它完成再释放已脱离页面的编辑器。
+            if (view) window.setTimeout(() => {
+                view.dispose();
+                models.forEach(model => model.dispose());
+            }, 70);
         };
     }, []);
     useEffect(() => {

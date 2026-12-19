@@ -262,6 +262,7 @@ export const NetworkErrorMessage =
     "无法连接后端服务，请确认已启动后端（默认 127.0.0.1:8000）。";
 
 export interface RequestOptions {
+    timeout?: number;
     method?: string;
     body?: unknown;
     query?: Record<string, string | number | undefined>;
@@ -287,6 +288,12 @@ export async function request<T>(url: string, options: RequestOptions = {}): Pro
     }
     const form = options.body instanceof FormData ? options.body : undefined;
     let response: Response;
+    const controller = options.timeout ? new AbortController() : undefined;
+    const timer = controller && window.setTimeout(() => controller.abort(), options.timeout);
+    const cancel = () => controller?.abort();
+    if (options.signal?.aborted) cancel();
+    else if (controller) options.signal?.addEventListener("abort", cancel);
+    let json;
     try {
         response = await fetch(fullUrl, {
             method: options.method || "GET",
@@ -296,12 +303,15 @@ export async function request<T>(url: string, options: RequestOptions = {}): Pro
                 "Authorization": getToken() || "",
             },
             body: form || (options.body === undefined ? undefined : JSON.stringify(options.body)),
-            signal: options.signal,
+            signal: controller?.signal || options.signal,
         });
+        json = response.ok && options.timeout && response.status !== 204 ? await response.json() : await readJson(response);
     } catch (e) {
         throw new ApiError(NetworkErrorMessage, 0);
+    } finally {
+        window.clearTimeout(timer);
+        options.signal?.removeEventListener("abort", cancel);
     }
-    const json = await readJson(response);
     if (!response.ok) {
         throw new ApiError(json.message || options.errorMessage || "请求失败。", response.status);
     }
@@ -527,6 +537,8 @@ export async function importProblemSamples(file: File, problemId?: number | null
 
 /** 管理端考试列表条目 */
 export interface ExamSummary {
+    scoringMode?: "highest" | "last";
+    studentFinished?: boolean;
     canReview?: boolean;
     id: number;
     title: string;
@@ -571,6 +583,7 @@ export interface ExamDetail extends ExamSummary {
 
 /** 创建 / 编辑考试的载荷 */
 export interface ExamPayload {
+    scoringMode?: string;
     title: string;
     course: string;
     description: string;
@@ -641,6 +654,7 @@ export interface SubmissionResultFields {
 }
 
 export interface ExamSubmissionEntry extends SubmissionResultFields {
+    countedScore?: number | null;
     hasProject?: boolean;
     id: number;
     examId: number;
@@ -667,7 +681,7 @@ export function fetchExamSubmissions(
 // 考试作答（学生侧）
 // ---------------------------------------------------------------------------
 
-export type AnswerState = "unsubmitted" | "judging" | "submitted" | "full" | "exhausted" | "review";
+export type AnswerState = "failed" | "unsubmitted" | "judging" | "submitted" | "full" | "exhausted" | "review";
 
 export interface MyExamSummary extends ExamSummary {
     answerStates?: AnswerState[];
@@ -687,7 +701,7 @@ export interface StudentSample {
 export interface BundleAsset { name: string; size: number; id: number }
 
 export interface StudentProblem {
-    progress?: { state: AnswerState; used: number; score: number | null; passed?: number; total?: number };
+    progress?: { changed?: boolean; state: AnswerState; used: number; score: number | null; passed?: number; total?: number };
     bundleOptions?: { allowNewFiles: boolean; publicTests: boolean;
                       materials: BundleAsset[]; fixtures: BundleAsset[] };
     problemId: number;
@@ -707,6 +721,10 @@ export interface StudentProblem {
 
 /** 学生侧考试详情 */
 export interface StudentExamDetail {
+    position?: { problem_id: number; path: string };
+    scoringMode?: "highest" | "last";
+    studentFinished?: boolean;
+    serverTime?: string;
     id: number;
     title: string;
     course: string;
@@ -723,6 +741,7 @@ export interface StudentExamDetail {
 
 /** 学生侧提交记录（含代码正文） */
 export interface MySubmission extends SubmissionResultFields {
+    requestId?: string;
     hasProject?: boolean;
     id: number;
     examId: number;
@@ -761,12 +780,12 @@ export interface WorkspaceSource {
 export type SubmissionSource = string | { bundleSnapshot: WorkspaceSource };
 
 export function fetchProjectWorkspace(examId: number, problemId: number): Promise<ProjectWorkspace> {
-    return request(Urls.projectWorkspace(examId, problemId));
+    return request(Urls.projectWorkspace(examId, problemId), { timeout: 12000 });
 }
 
 export function saveProjectWorkspace(examId: number, problemId: number, files: Record<string, string>,
                                      source: WorkspaceSource): Promise<ProjectWorkspace> {
-    return request(Urls.projectWorkspace(examId, problemId), { method: "PUT", body: { bundleChanges: files, ...source } });
+    return request(Urls.projectWorkspace(examId, problemId), { method: "PUT", timeout: 12000, body: { bundleChanges: files, ...source } });
 }
 
 export interface SampleRunCase {
@@ -799,7 +818,7 @@ export function fetchSampleRun(
 }
 
 export function terminalRequest(url: string, method: string, body?: SubmissionSource | object): Promise<any> {
-    return request(url, { method, body: typeof body === "string" ? submissionBody(body) : body });
+    return request(url, { method, timeout: 18000, body: typeof body === "string" ? submissionBody(body) : body });
 }
 
 /** 单条提交详情（含用例结果） */
@@ -824,63 +843,56 @@ export interface SubmissionDetail extends MySubmission {
 }
 
 /** 我的考试列表 */
-export function fetchMyExams(): Promise<{ exams: MyExamSummary[] }> {
-    return request(Urls.myExams);
+export function fetchMyExams(signal?: AbortSignal): Promise<{ exams: MyExamSummary[] }> {
+    return request(Urls.myExams, { timeout: 12000, signal });
 }
 
 /** 考试详情（题面 + 样例 + 初始代码） */
-export function fetchMyExam(examId: number): Promise<StudentExamDetail> {
-    return request(Urls.myExamDetail(examId));
-}
-
-/** 我在本场考试的提交记录 */
-export function fetchMyExamSubmissions(examId: number): Promise<{ submissions: MySubmission[] }> {
-    return request(Urls.myExamSubmissions(examId));
-}
-
-/** 我对某题的提交历史 */
-export function fetchMyProblemSubmissions(
-    examId: number,
-    problemId: number
-): Promise<{ submissions: MySubmission[] }> {
-    return request(Urls.mySubmission(examId, problemId));
+export function fetchMyExam(examId: number, signal?: AbortSignal): Promise<StudentExamDetail> {
+    return request(Urls.myExamDetail(examId), { timeout: 12000, signal });
 }
 
 function submissionBody(code: SubmissionSource, language?: string) {
     return typeof code === "string" ? { code, language } : code;
 }
 
-/** 提交代码（立即返回 pending，判题结果通过 fetchSubmission 轮询） */
+/** 正式提交使用调用方生成的请求编号。 */
 export function submitCode(
     examId: number,
     problemId: number,
     code: SubmissionSource,
-    language?: string
+    language: string,
+    requestId: string
 ): Promise<{ submission: { id: number; problemId: number; status: string; created: string }; used: number; remaining: number }> {
     return request(Urls.mySubmission(examId, problemId), {
         method: "POST",
-        body: submissionBody(code, language),
+        timeout: 15000, body: { ...submissionBody(code, language), requestId },
     });
 }
 
 /** 单条提交详情（判题结果轮询） */
-export function fetchSubmission(submissionId: number): Promise<SubmissionDetail> {
-    return request(Urls.submissionDetail(submissionId));
+export function fetchSubmission(submissionId: number, signal?: AbortSignal): Promise<SubmissionDetail> {
+    return request(Urls.submissionDetail(submissionId), { signal, timeout: 12000 });
 }
 
 /** 当前令牌 */
+let activeToken = localStorage.getItem("token");
 export function getToken(): string | null {
-    return localStorage.getItem("token");
+    return activeToken === localStorage.getItem("token") ? activeToken : null;
 }
 
 /** 保存令牌 */
 export function setToken(token: string) {
+    localStorage.removeItem("offlineStudent");
     localStorage.setItem("token", token);
+    activeToken = token;
 }
 
 /** 清除令牌 */
 export function removeToken() {
-    localStorage.removeItem("token");
+    localStorage.removeItem("offlineStudent");
+    if (activeToken === localStorage.getItem("token")) localStorage.removeItem("token");
+    activeToken = null;
 }
 
 
@@ -911,4 +923,32 @@ async function downloadFile(url: string, filename: string): Promise<void> {
     link.download = filename;
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(href), 1000);
+}
+
+export interface ExamStatus {
+    answers: Record<number, NonNullable<StudentProblem["progress"]>>;
+    status: StudentExamDetail["status"];
+    studentFinished: boolean;
+    endTime: string | null;
+    serverTime: string;
+    submitLimit: number;
+    submissions: MySubmission[];
+}
+
+export function fetchExamStatus(id: number, signal?: AbortSignal, preview = false): Promise<ExamStatus> {
+    return request(Urls.myExamSubmissions(id), { query: { summary: preview ? "preview" : "1" }, signal, timeout: 10000 });
+}
+
+export function finishExam(id: number) {
+    return request(Urls.myExamDetail(id) + "/finish", { method: "POST", body: {}, timeout: 12000 });
+}
+
+export function savePosition(id: number, problemId: number, path: string) {
+    return request(Urls.myExamDetail(id), { method: "PATCH", body: { problemId, path }, timeout: 8000 });
+}
+
+export function examDraft(exam: number, id: number, body?: { code: string; language: string; version: number }) {
+    return request<{ draft: { code: string; version: number } | null }>(
+        Urls.myExamDetail(exam) + "/problems/" + id + "/draft",
+        { method: body ? "PUT" : "GET", body, timeout: 12000 });
 }

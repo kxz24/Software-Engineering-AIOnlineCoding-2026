@@ -2,6 +2,7 @@ import logging
 from uuid import uuid4
 
 from django.conf import settings
+from django.db import transaction
 from django.core.cache import caches
 from django.http import HttpResponse
 from django.utils import timezone
@@ -26,7 +27,7 @@ from user.models import CourseClass, User
 from utils.jwt import login_required, role_required
 
 from . import controllers
-from .models import Exam
+from .models import Exam, ExamPosition
 
 logger = logging.getLogger(__name__)
 
@@ -488,6 +489,25 @@ class MyExamDetailView(APIView):
             return Response({"message": detail}, status=status.HTTP_403_FORBIDDEN)
         return Response(detail, status=status.HTTP_200_OK)
 
+    @login_required
+    @transaction.atomic
+    def patch(self, request, exam_id):
+        try:
+            controllers.lock_exam(exam_id)
+        except Exam.DoesNotExist:
+            return Response({"message": "考试不存在"}, status=404)
+        exam, error = _draft_exam(request, exam_id)
+        if error:
+            return error
+        pid = request.data.get("problemId")
+        path = request.data.get("path", "")
+        if (type(pid) is not int or not exam.exam_problems.filter(problem_id=pid).exists()
+                or not isinstance(path, str) or len(path) > 512):
+            return Response({"message": "无效的编辑位置"}, status=400)
+        ExamPosition.objects.update_or_create(
+            exam=exam, student=request.user, defaults={"problem_id": pid, "path": path})
+        return Response({"ok": True})
+
 
 class MyExamSubmissionsView(APIView):
     """学生侧：我在本场考试的提交记录"""
@@ -497,6 +517,13 @@ class MyExamSubmissionsView(APIView):
         exam, ok = _load_exam(kwargs.get("exam_id"))
         if not ok:
             return Response({"message": "考试不存在"}, status=status.HTTP_404_NOT_FOUND)
+        if request.query_params.get("summary"):
+            if exam.status == Exam.STATUS_DRAFT or not controllers.is_candidate(exam, request.user):
+                return Response({"message": "无法访问考试"}, status=403)
+            with transaction.atomic():
+                data = controllers.answer_status(request.user, exam, request.query_params.get("summary") == "preview")
+                data["submissions"] = controllers.my_submissions(request.user, exam, compact=True)
+            return Response(data)
         return Response(
             {"submissions": controllers.my_submissions(request.user, exam)},
             status=status.HTTP_200_OK,
@@ -512,7 +539,12 @@ class MyProjectWorkspaceView(APIView):
     def put(self, request, exam_id, problem_id):
         return self._handle(request, exam_id, problem_id, save=True)
 
+    @transaction.atomic
     def _handle(self, request, exam_id, problem_id, *, save=False):
+        try:
+            controllers.lock_exam(exam_id)
+        except Exam.DoesNotExist:
+            return Response({"message": "考试不存在"}, status=404)
         exam, ok = _load_exam(exam_id)
         if not ok or exam.status == Exam.STATUS_DRAFT:
             return Response({"message": "考试不存在"}, status=404)
@@ -599,7 +631,7 @@ class MySampleRunCreateView(APIView):
         if item is None:
             return Response({"message": "本场考试没有这道题"}, status=status.HTTP_404_NOT_FOUND)
         problem = item.problem
-        queued = {"status": "queued"}
+        queued = {"status": "queued", "exam": exam_id, "student": request.user.pk}
         code = None
         if hasattr(problem, "project_bundle"):
             from problem.project_package import bundle_options
@@ -677,10 +709,7 @@ class MySubmissionView(APIView):
         result, ok = controllers.student_exam_detail(request.user, exam)
         if not ok:
             return Response({"message": result}, status=status.HTTP_403_FORBIDDEN)
-        mine = [
-            item for item in controllers.my_submissions(request.user, exam)
-            if item["problemId"] == kwargs.get("problem_id")
-        ]
+        mine = controllers.my_submissions(request.user, exam, problem_id=kwargs.get("problem_id"))
         return Response({"submissions": mine}, status=status.HTTP_200_OK)
 
     @extend_schema(
@@ -709,14 +738,7 @@ class MySubmissionView(APIView):
             return Response({"message": "请提交代码或工程题工作区快照"}, status=400)
         problem = Problem.objects.filter(pk=kwargs.get("problem_id")).first()
         if problem and hasattr(problem, "project_bundle"):
-            import json
-            try:
-                files = bundle_files(exam, problem, request.user, content)
-            except WorkspaceConflict as exc:
-                return Response({"message": str(exc)}, status=409)
-            except ValueError as exc:
-                return Response({"message": str(exc)}, status=400)
-            code = json.dumps({"files": files}, ensure_ascii=False)
+            code = ""
         else:
             code = str(content.get("code") or "")
             if not code.strip():
@@ -727,7 +749,7 @@ class MySubmissionView(APIView):
         submission, code_status, ok = controllers.create_submission(
             request.user, exam, kwargs.get("problem_id"), code,
             str(content.get("language") or ""),
-            request_id=content.get("requestId"),
+            request_id=content.get("requestId"), project=content if not code else None,
         )
         if not ok:
             return Response({"message": submission}, status=code_status)

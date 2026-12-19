@@ -58,7 +58,7 @@ function CallDrawer({ call, load, close }: {
     const evidence = data?.sections?.map(section => section.title + "\n" + section.text).join("\n\n");
     return <div className="replay-overlay" onMouseDown={event => { if (event.target === event.currentTarget) close(); }}>
         <section className="replay-drawer" role="dialog" aria-modal="true" aria-labelledby="replay-call-title">
-            <header><div><h3 id="replay-call-title">{call.code} · {call.summary}</h3><span>{call.kind} · {call.model || "执行证据"}</span></div>
+            <header><div><h3 id="replay-call-title">{call.code}，{call.summary}</h3><span>{call.kind}，{call.model || "执行证据"}</span></div>
                 <button ref={closeButton} type="button" onClick={close} aria-label="关闭调用详情">关闭</button></header>
             <nav aria-label="执行证据">
                 <button type="button" disabled={!evidence} onClick={() => {
@@ -88,7 +88,7 @@ function EditCard({ edit, last }: { edit: ReplayEdit; last: boolean }) {
         </header>
         <p>{edit.brief || "修改概述待生成"}</p>
         <details>
-            <summary>查看代码差异 · {paths.join("、")}</summary>
+            <summary>查看代码差异，{paths.join("、")}</summary>
             {edit.changes.map((change, index) => <section key={index}>
                 <div>{change.path}{change.matchesReply && <span>与此前 AI 答复中的代码块一致</span>}</div>
                 <pre>{change.diff.split("\n").map((line, i) =>
@@ -122,7 +122,7 @@ function TurnCard({ turn, openCall, highlighted }: {
                 {turn.jobResult.reply && <pre>{turn.jobResult.reply}</pre>}
                 {turn.jobResult.error && <p>{turn.jobResult.error}</p>}
             </details>}
-        <details className="replay-calls"><summary><span className="replay-closed-label">展开</span><span className="replay-open-label">收起</span>调用列表 · {turn.calls.length} 条</summary>
+        <details className="replay-calls"><summary><span className="replay-closed-label">展开</span><span className="replay-open-label">收起</span>调用列表，{turn.calls.length} 条</summary>
             <ol>{turn.calls.slice(0, limit).map(call => <li key={call.id}>
                 <button type="button" onClick={() => openCall(call)}>
                     <code>{call.code}</code><span>{call.summary}</span><small>{call.kind}</small>
@@ -158,7 +158,7 @@ export function AgentReplay({ data, loadCall, highlightedTurn, jumpKey, onGenera
             {onGenerate && <button type="button" disabled={generating} onClick={onGenerate}>
                 {generating ? "生成中…" : !data.summaryVersion ? "生成概述" : needsEdits ? "补充修改概述" : "重新生成概述"}
             </button>}</div>
-        {!!data.issues.length && <details className="replay-data-issues"><summary>数据记录问题 · {data.issues.length}</summary>
+        {!!data.issues.length && <details className="replay-data-issues"><summary>数据记录问题，{data.issues.length}</summary>
             <ul>{data.issues.map((issue, index) => <li key={index}>{issue.message || issue.code}</li>)}</ul></details>}
         {!data.turns.length && <p>该会话还没有用户消息。</p>}
         {data.turns.map(turn => {

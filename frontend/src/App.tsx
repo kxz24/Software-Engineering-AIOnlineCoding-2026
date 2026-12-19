@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Link, NavLink, Redirect, Route, Switch, useLocation } from "react-router-dom";
-import { fetchUser, isAuthenticated, logout, removeToken, UserSelf } from "./api/client";
+import { getToken, fetchUser, isAuthenticated, logout, removeToken, UserSelf } from "./api/client";
 import { Role, roleHome, roleLabel } from "./roles";
 import { NoticeCenter, Status, UserContext } from "./ui";
 import { Account, Access } from "./pages/Access";
@@ -49,19 +49,41 @@ export function App() {
     useEffect(() => {
         let active = true;
         if (!isAuthenticated()) return;
+        const token = getToken();
         fetchUser().then(result => {
-            if (!active) return;
-            if (result.success) setUser(result.user);
+            if (!active || token !== getToken()) return;
+            if (result.success) {
+                setUser(result.user);
+                if (result.user.role === "student") {
+                    try { localStorage.setItem("offlineStudent", JSON.stringify(result.user)); } catch { /* 本地空间不足 */ }
+                }
+            }
             else if (result.authorized) setFailure(result.message);
             else removeToken();
-        }).catch(() => { if (active) setFailure("无法读取登录状态。"); })
+        }).catch(() => {
+            if (!active || token !== getToken()) return;
+            if (/^\/exams\/\d+\/workbench$/.test(window.location.pathname)) {
+                try {
+                    const cached = JSON.parse(localStorage.getItem("offlineStudent") || "null");
+                    if (cached?.role === "student") { setUser(cached); return; }
+                } catch { /* 重新验证登录 */ }
+            }
+            setFailure("无法读取登录状态。");
+        })
             .finally(() => { if (active) setLoading(false); });
         return () => { active = false; };
     }, [retry]);
     useEffect(() => {
         function expire() { removeToken(); setUser(null); }
         window.addEventListener("session-expired", expire);
-        return () => window.removeEventListener("session-expired", expire);
+        const changed = (event: StorageEvent) => {
+            if (event.key === "token" && event.oldValue !== event.newValue) window.location.reload();
+        };
+        window.addEventListener("storage", changed);
+        return () => {
+            window.removeEventListener("storage", changed);
+            window.removeEventListener("session-expired", expire);
+        };
     }, []);
     async function leave() {
         try { await logout(); } catch { /* 服务离线时也应退出本地会话。 */ }

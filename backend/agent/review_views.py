@@ -118,7 +118,14 @@ class AssessmentView(GenerationView):
         source = session_assessment_input(session)
         item = session.assessments.filter(model=model, input_hash=source["inputHash"],
             prompt_version=ASSESSMENT_VERSION).exclude(content={}).order_by("-id").first()
+        from exam.controllers import _answer_progress
+        exam = session.exam
+        pid = session.problem_id
+        cap = exam.exam_problems.filter(problem_id=pid).values_list("score", flat=True).first()
+        progress = _answer_progress(exam.submissions.filter(student=session.student, problem_id=pid),
+                                    [exam], {exam.pk: [(pid, cap or 0)]})
         return Response({"assessment": item.content if item else None,
+            "countedScore": progress[exam.pk, pid]["score"],
             "codeScore": source.get("codeScore", {"status": "unsubmitted"}),
             "inputHash": source["inputHash"], "models": MODELS})
 

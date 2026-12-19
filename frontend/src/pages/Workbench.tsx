@@ -1,11 +1,12 @@
 import React, { useContext, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, Redirect, useParams } from "react-router-dom";
 import {
-    fetchMyExam, fetchMyProblemSubmissions, fetchSubmission, StudentExamDetail, StudentProblem, submitCode,
+    fetchMyExam, fetchExamStatus, fetchSubmission, finishExam, savePosition, StudentExamDetail, StudentProblem, ExamStatus,
 } from "../api/client";
 import { BundleMaterials } from "../components/BundleMaterials";
 import { SampleRun } from "../workspace/SampleRun";
-import { useBundleWorkspace } from "../components/useBundleWorkspace";
+import { acknowledge, pendingAttempt, submitOnce } from "../workspace/submission";
+import { draftSlots, stored, useBundleWorkspace } from "../components/useBundleWorkspace";
 import { fetchAgentWorkspace } from "../api/agent";
 import { formatCountdown, formatDateTime, secondsUntil } from "../api/format";
 import { isPending, submissionLabel } from "../api/judge";
@@ -16,7 +17,7 @@ import { Editor } from "../workspace/Editor";
 import { Layout } from "../workspace/Layout";
 import { Terminal } from "../workspace/Terminal";
 import { Assistant } from "../workspace/Assistant";
-import { SubmissionView } from "./Student";
+import { answerLabels, scoringLabel, SubmissionView } from "./Student";
 import "../styles/workbench.css";
 
 const extensions: Record<string, string> = { python: "py", cpp: "cpp", c: "c", java: "java" };
@@ -33,122 +34,219 @@ function readDraft(key: string): Contents {
 export function Workbench() {
     const { examId } = useParams<{ examId: string }>();
     const id = Number(examId);
-    const exam = useResource(() => fetchMyExam(id), [id]);
-    const user = useContext(UserContext);
-    if (exam.error) return <main className="page"><Link to="/exams">返回考试列表</Link><Status error={exam.error} retry={exam.reload}/></main>;
-    if (!exam.data || exam.data.id !== id) return <main className="page"><Status/></main>;
-    if (exam.data.status === "upcoming") return <main className="page"><Status>考试尚未开始</Status><Link to={"/exams/" + id + "/precheck"}>返回考前自检</Link></main>;
-    return <ExamWorkspace key={id + "/" + user?.id} exam={exam.data} account={user!.id}/>;
+    const account = useContext(UserContext)!.id;
+    const cacheKey = "exam:" + account + ":" + id;
+    const exam = useResource(async signal => {
+        const data = await fetchMyExam(id, signal).catch(error => {
+            if (error.status === 403 || error.status === 404) localStorage.removeItem(cacheKey);
+            if (error.status === 0 || error.status >= 500) {
+                const saved = stored<StudentExamDetail | null>(cacheKey, null);
+                if (saved) return { ...saved, serverTime: undefined };
+            }
+            throw error;
+        });
+        if (data.id !== id) throw Error("无法读取考试");
+        try {
+            if (data.status === "ongoing") localStorage.setItem(cacheKey, JSON.stringify(data));
+            else localStorage.removeItem(cacheKey);
+        } catch { /* 草稿优先 */ }
+        return data;
+    }, [id, account]);
+    const data = exam.data;
+    if (!data || data.id !== id) return <main className="page"><Status error={exam.error} retry={exam.reload}/></main>;
+    if (data.status !== "ongoing") return <Redirect to={"/exams/" + id + (data.status === "finished" ? "/result" : "/precheck")}/>;
+    return <ExamWorkspace key={cacheKey} exam={data} account={account}/>;
 }
 
 function ExamWorkspace({ exam, account }: { exam: StudentExamDetail; account: number }) {
-    const [selected, setSelected] = useState(exam.problems[0]?.problemId);
+    const prefix = "draft:" + account + ":" + exam.id + ":";
+    const positionKey = prefix + "position";
+    const [position] = useState(() => {
+        const local = stored<typeof exam.position & { pending?: boolean } | null>(positionKey, null);
+        return local?.pending ? local : exam.position || local;
+    });
+    const [selected, setSelected] = useState(exam.problems.find(p => p.problemId === position?.problem_id)?.problemId || exam.problems[0]?.problemId);
+    const [visited, setVisited] = useState(() => new Set(exam.problems.filter(p =>
+        draftSlots(prefix + p.problemId + "-project-" + p.problemId).length).map(p => p.problemId)));
+    function select(id: number) {
+        setVisited(previous => new Set(previous).add(selected));
+        setSelected(id);
+    }
     const [notice, setNotice] = useState(false);
-    const [remainingTime, setRemainingTime] = useState(() => secondsUntil(exam.endTime));
     const [confirmation, setConfirmation] = useState(false);
-    const problem = exam.problems.find(item => item.problemId === selected);
-    const finished = exam.status === "finished" || remainingTime <= 0;
+    const [preview, setPreview] = useState(false);
+    const [done, setDone] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const [offline, setOffline] = useState(!navigator.onLine);
+    const finish = useAction();
+    const status = useResource(async signal => {
+        const data = await fetchExamStatus(exam.id, signal, preview);
+        if (!data.answers) throw Error("连接异常");
+        return { ...data, preview, offset: Date.parse(data.serverTime) - Date.now() };
+    }, [exam.id, preview], 30000, data => data.submissions.some(s => isPending(s.status)));
+    const { reload } = status;
+    const current = status.data;
+    const [now, setNow] = useState(Date.now);
+    const [offset] = useState(() => exam.serverTime && navigator.onLine ? Date.parse(exam.serverTime) - Date.now() : 0);
+    const remainingTime = secondsUntil(current?.endTime || exam.endTime, now + (current?.offset ?? offset));
+    const finished = done || current?.status === "finished" || remainingTime <= 0;
     useEffect(() => {
-        const timer = window.setInterval(() => setRemainingTime(secondsUntil(exam.endTime)), 1000);
-        return () => clearInterval(timer);
-    }, [exam.endTime]);
+        const timer = window.setInterval(() => setNow(Date.now()), 1000);
+        const network = () => setOffline(!navigator.onLine);
+        const check = (e: StorageEvent) => { if (e.key === prefix + "finished") reload(); };
+        window.addEventListener("online", network);
+        window.addEventListener("offline", network);
+        window.addEventListener("storage", check);
+        return () => {
+            clearInterval(timer);
+            window.removeEventListener("online", network);
+            window.removeEventListener("offline", network);
+            window.removeEventListener("storage", check);
+        };
+    }, [prefix, reload]);
+    const writes = useRef(Promise.resolve());
+    function remember(problem_id: number, path: string) {
+        const value = JSON.stringify({ problem_id, path, pending: true });
+        try { localStorage.setItem(positionKey, value); } catch { return; }
+        writes.current = writes.current.then(async () => {
+            if (!navigator.onLine || localStorage.getItem(positionKey) !== value) return;
+            await savePosition(exam.id, problem_id, path);
+            if (localStorage.getItem(positionKey) === value) localStorage.setItem(positionKey, JSON.stringify({problem_id, path}));
+        }).catch(() => undefined);
+    }
+    useEffect(() => {
+        const pending = stored<{ pending: boolean; problem_id: number; path: string } | null>(positionKey, null);
+        if (current && pending?.pending && !finished) remember(pending.problem_id, pending.path);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [current]);
+    if (finished) return <Redirect to={"/exams/" + exam.id + "/result"}/>;
     return <main className="workbench">
         <header className="work-bar">
             <Link to="/exams" className="work-back" aria-label="返回考试列表">‹</Link>
             <h1>{exam.title}</h1>
+            {(offline || status.error) && <button className="text-button" onClick={status.reload}>{offline ? "离线" : "连接异常"}</button>}
+            {status.timedOut && <button onClick={status.reload}>刷新判题</button>}
             {exam.notice && <button className="text-button" onClick={() => setNotice(true)}>考试须知</button>}
-            {!finished && <Link to={"/exams/" + exam.id + "/precheck"}>答题情况</Link>}
+            <Link to={"/exams/" + exam.id + "/precheck"}>答题情况</Link>
             <Link to={"/exams/" + exam.id + "/result"}>提交记录</Link>
-            <time>{finished ? "考试已结束" : "剩余 " + formatCountdown(remainingTime)}</time>
-            <button className="primary" onClick={() => setConfirmation(true)} disabled={finished || !problem}>提交本题</button>
+            <time>剩余 {formatCountdown(remainingTime)}</time>
+            <button disabled={busy} onClick={() => setPreview(true)}>提前交卷</button>
+            <button className="primary" onClick={() => setConfirmation(true)} disabled={busy || !selected}>提交本题</button>
         </header>
-        {problem ? <ProblemWorkspace key={problem.problemId} exam={exam} problem={problem} account={account} finished={finished}
-            select={setSelected} closeSubmit={() => setConfirmation(false)} submitOpen={confirmation}/> : <Status>本场考试暂无题目</Status>}
+        {exam.problems.filter(p => p.problemId === selected || visited.has(p.problemId)).map(problem => <ProblemWorkspace key={problem.problemId}
+            exam={exam} problem={problem} account={account} finished={finished} visible={selected === problem.problemId}
+            initialPath={position?.problem_id === problem.problemId ? position.path : ""} remember={remember}
+            status={current} reload={status.reload} setBusy={setBusy}
+            select={select} closeSubmit={() => setConfirmation(false)} submitOpen={confirmation}/>)}
         {notice && <Modal title="考试须知" close={() => setNotice(false)}><DocumentText text={exam.notice}/></Modal>}
+        {preview && <Modal title="提前交卷" close={() => { if (!finish.busy) setPreview(false); }}>
+            <h3>{exam.title}</h3><p>剩余 {formatCountdown(remainingTime)}</p>
+            {current?.preview && <Table headings={["题目", "得分 / 满分", "已用 / 剩余", "状态"]}>
+                {exam.problems.map(p => {
+                    const a = current.answers[p.problemId];
+                    if (!a) return null;
+                    const changed = a.changed || draftSlots(prefix + p.problemId + "-project-" + p.problemId).length > 0;
+                    return <tr key={p.problemId}><td>{p.title}</td><td>{a.score ?? "—"} / {p.score}</td>
+                        <td>{a.used} / {Math.max(0, current.submitLimit - a.used)}</td>
+                        <td>{answerLabels[a.state]}{changed && "，修改未提交"}</td></tr>;
+                })}
+            </Table>}
+            {status.error && <button onClick={status.reload}>重新加载</button>}
+            <p>交卷后将无法继续答题，请确认已提交所有需要评分的代码。</p>
+            {finish.feedback}
+            <div className="actions"><button disabled={finish.busy} onClick={() => setPreview(false)}>继续答题</button>
+                <button className="primary" disabled={finish.busy || !current?.preview || !!status.error || offline}
+                    onClick={() => finish.run(async () => {
+                        await finishExam(exam.id);
+                        setDone(true);
+                        localStorage.setItem(prefix + "finished", String(Date.now()));
+                    })}>确认交卷</button></div>
+        </Modal>}
     </main>;
 }
 
-function ProblemWorkspace({ exam, problem, account, finished, select, closeSubmit, submitOpen }: {
+function ProblemWorkspace({ exam, problem, account, finished, select, closeSubmit, submitOpen,
+                            visible, initialPath, remember, status, reload, setBusy }: {
     exam: StudentExamDetail; problem: StudentProblem; account: number; finished: boolean;
     select: (id: number) => void; closeSubmit: () => void; submitOpen: boolean;
+    visible: boolean; initialPath: string; remember: (id: number, file: string) => void;
+    status?: ExamStatus; reload: () => void; setBusy: (busy: boolean) => void;
 }) {
     const id = problem.problemId;
-    const bundle = problem.publicFiles !== undefined && problem.publicFiles !== null;
+    const bundle = problem.publicFiles != null;
     const agentPrefix = bundle ? "p" + id + "/" : "";
-    const submissions = useResource(() => fetchMyProblemSubmissions(exam.id, id), [exam.id, id]);
     const base = "main." + (extensions[problem.language] || "txt");
     const key = "draft:" + account + ":" + exam.id + ":" + id;
     const [draft] = useState(() => readDraft(key));
-    const project = useBundleWorkspace(exam.id, bundle ? id : 0, key, finished, problem.publicFiles, draft);
-    const [local, setLocal] = useState<Contents>(() => ({ [base]: problem.starterCode, ...draft }));
-    const [file, setFile] = useState("");
+    const [initial] = useState(() => problem.publicFiles || { [base]: problem.starterCode });
+    const project = useBundleWorkspace(exam.id, id, key, finished, initial, draft, bundle ? undefined : problem.language, visible);
+    const [file, setFile] = useState(initialPath);
     const [newFileOpen, setNewFileOpen] = useState(false);
-    const [status, setStatus] = useState("");
     const [tab, setTab] = useState<"terminal" | "results">("terminal");
     const [resultId, setResultId] = useState<number>();
-    const result = useResource(() => resultId ? fetchSubmission(resultId) : Promise.resolve(undefined), [resultId], resultId ? 3500 : 0);
+    const records = status?.submissions.filter(s => s.problemId === id);
+    const resultState = records?.find(s => s.id === resultId)?.status;
+    const result = useResource(signal => visible && resultId && resultState && !isPending(resultState)
+        ? fetchSubmission(resultId, signal) : Promise.resolve(undefined), [visible, resultId, resultState]);
     const saveAction = useAction();
     const submitAction = useAction();
     const newFile = useAction();
-    const [confirmed, setConfirmed] = useState<{ id: number; remaining: number }>();
-    const contents = bundle ? project.files : local;
+    const contents = project.files;
     const currentFiles = useRef(contents);
     currentFiles.current = contents;
     const paths = Object.keys(contents).sort();
-    const active = file && Object.prototype.hasOwnProperty.call(contents, file) ? file : paths[0] || base;
-    const records = submissions.data?.submissions;
-    const used = records?.filter(item => item.status !== "failed" && item.verdict !== "system_error").length;
-    const remaining = confirmed && !records?.some(item => item.id === confirmed.id)
-        ? confirmed.remaining : used === undefined ? undefined : Math.max(0, exam.submitLimit - used);
+    const active = file && paths.includes(file) ? file : paths[0] || base;
+    const answer = status?.answers[id] || problem.progress;
+    const remaining = Math.max(0, (status?.submitLimit ?? exam.submitLimit) - (answer?.used || 0));
+    const attemptKey = key + ":submit";
+    const retry = pendingAttempt(attemptKey);
+    const accepted = retry && records?.find(s => s.requestId === retry.requestId);
     useEffect(() => {
-        if (!records?.some(item => isPending(item.status))) return;
-        const timer = window.setTimeout(submissions.reload, 3500);
-        return () => window.clearTimeout(timer);
-    }, [records, submissions.reload]);
-
+        if (accepted && retry && !submitAction.busy) {
+            acknowledge(attemptKey, retry.requestId);
+            setResultId(accepted.id);
+            setTab("results");
+        }
+    }, [accepted, retry, attemptKey, submitAction.busy]);
+    useEffect(() => {
+        if (visible && project.ready) remember(id, active);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [visible, id, active, project.ready]);
+    if (!visible) return null;
     function edit(text: string) {
         if (finished) return;
-        const next = { ...currentFiles.current, [active]: text };
-        currentFiles.current = next;
-        if (bundle) return project.update(next);
-        setLocal(next);
-        try { localStorage.setItem(key, JSON.stringify(next)); setStatus("已保存"); }
-        catch { setStatus("草稿保存失败"); }
+        currentFiles.current = { ...currentFiles.current, [active]: text };
+        project.update(currentFiles.current);
     }
-
     async function terminalSource() {
         return bundle ? project.snapshot() : currentFiles.current[active] || "";
     }
-
     async function submit() {
-        if (finished) throw new Error("考试已结束");
-        const response = await submitCode(exam.id, id, await terminalSource(), problem.language);
-        setConfirmed({ id: response.submission.id, remaining: response.remaining });
-        setResultId(response.submission.id);
-        setTab("results");
-        submissions.reload();
-        closeSubmit();
+        setBusy(true);
+        try {
+            const result = await submitOnce(attemptKey, exam.id, id, problem.language, async () => {
+                const token = await project.snapshot();
+                return bundle ? token : currentFiles.current[active] || "";
+            }, retry);
+            setResultId(result);
+            setTab("results");
+            closeSubmit();
+        } finally { setBusy(false); reload(); }
     }
-
     async function syncAgent() {
-        if (bundle) return project.refresh();
+        if (bundle) {
+            if (project.dirty) await project.snapshot();
+            return project.refresh();
+        }
         const data = await fetchAgentWorkspace(exam.id, id);
-        const incoming = data.files.find(item => item.path === active) || data.files[0];
-        if (incoming) edit(incoming.content);
+        const incoming = data.files.find(item => item.path === active);
+        if (incoming && incoming.content !== currentFiles.current[active] &&
+            window.confirm("用助教版本替换当前代码？")) edit(incoming.content);
     }
-
-    function switchProblem(problemId: number) {
-        if (problemId === id) return;
-        saveAction.run(async () => {
-            if (bundle && project.ready && !finished) await project.snapshot();
-            select(problemId);
-        });
-    }
-
     function saveShortcut(event: React.KeyboardEvent) {
         if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s" || finished) return;
         event.preventDefault();
-        if (bundle) saveAction.run(project.snapshot);
+        project.snapshot().catch(() => undefined);
     }
     return <>
         <Layout resultId={resultId} files={<section className="work-panel file-panel" aria-label="文件工作区">
@@ -156,14 +254,13 @@ function ProblemWorkspace({ exam, problem, account, finished, select, closeSubmi
                 <button className="text-button" onClick={() => setNewFileOpen(true)}>新建文件</button>}</header>
             <div className="panel-scroll">
                 <ul className="file-list">{exam.problems.map(item => <li key={item.problemId}><button
-                    aria-current={item.problemId === id ? "true" : undefined} disabled={saveAction.busy} onClick={() => switchProblem(item.problemId)}>
+                    aria-current={item.problemId === id ? "true" : undefined} disabled={saveAction.busy} onClick={() => select(item.problemId)}>
                     {item.order}. {item.title}</button></li>)}</ul>
                 <FileTree key={id} paths={paths} active={active} select={setFile}/>
-                {saveAction.feedback}
-            </div>
+                </div>
         </section>}
         statement={<section className="work-panel" aria-label="题面">
-            <header className="panel-title"><h2>题面</h2><span>{problem.score} 分</span></header>
+            <header className="panel-title"><h2>题面</h2><span>{answer?.score ?? "—"} / {problem.score} 分{answer?.total ? "，通过 " + answer.passed + "/" + answer.total : ""}</span></header>
             <div className="panel-scroll statement">
                 <h3>{problem.title}</h3>
                 <DocumentText text={problem.description}/>
@@ -174,22 +271,28 @@ function ProblemWorkspace({ exam, problem, account, finished, select, closeSubmi
         editor={<section className="work-panel" aria-label="代码编辑区" onKeyDownCapture={saveShortcut}>
             <header className="panel-title editor-title"><h2 title={active}>{active}</h2>
                 <div className="actions">
-                    <span role="status">{bundle ? project.status : status}</span>
-                    {bundle && <button disabled={finished || saveAction.busy || !project.ready}
+                    <span role="status">{project.status}</span>
+                    {!project.conflict && <button disabled={finished || saveAction.busy || !project.ready}
                         className="text-button" onClick={() => saveAction.run(project.snapshot)}>保存</button>}
                 </div>
             </header>
-            {project.error && <button onClick={project.recover}>重新加载工作区</button>}
+            {project.conflict && <div className="actions">
+                <button onClick={() => project.refresh("local")}>保留本地版本</button>
+                <button onClick={() => project.refresh("server")}>加载服务器版本</button></div>}
+            {!project.ready && project.error && <button onClick={() => project.refresh()}>重试</button>}
             {saveAction.feedback}
             {bundle && !project.ready ? <Status/> :
                 <div className="code-area"><Editor filename={active} language={languages[active.split(".").pop() || ""] || problem.language}
                     text={contents[active] || ""} onChange={edit} readOnly={finished || submitOpen || !paths.length}/></div>}
         </section>}
         assistant={exam.aiMode === "closed" ? <section className="work-panel"><header className="panel-title"><h2>助教</h2></header><Status>本场考试未启用助教</Status></section> :
-            <Assistant exam={exam.id} problem={id} disabled={finished || (bundle && !project.ready)} sync={syncAgent} context={async () => ({
-                activeFile: agentPrefix + active, code: contents[active] || "",
-                ...(bundle ? await project.snapshot() : {}),
-            })}/>}
+            <Assistant exam={exam.id} problem={id} disabled={finished || (bundle && !project.ready)} sync={syncAgent} context={async () => {
+                const token = await project.snapshot();
+                if (bundle) return { activeFile: agentPrefix + active, ...token };
+                const data = await fetchAgentWorkspace(exam.id, id);
+                const row = data.files.find(item => item.path === active);
+                return { activeFile: active, code: currentFiles.current[active] || "", workspaceRevision: row?.revision || 0 };
+            }}/> }
         output={<section className="work-panel output-panel">
             <header className="panel-title output-tabs" aria-label="底部面板">
                 <button aria-pressed={tab === "terminal"} onClick={() => setTab("terminal")}>终端</button>
@@ -204,9 +307,9 @@ function ProblemWorkspace({ exam, problem, account, finished, select, closeSubmi
                     finished={finished || (bundle && !project.ready)}/>}
                 {result.error && <Status error={result.error} retry={result.reload}/>}
                 {result.data && result.data.id === resultId && <SubmissionView submission={result.data}/>}
-                {submissions.error && <Status error={submissions.error} retry={submissions.reload}/>}
+
                 <Table headings={["提交时间", "结果", ""]} empty="暂无提交">
-                    {(submissions.data?.submissions || []).map(item => <tr key={item.id}>
+                    {(records || []).map(item => <tr key={item.id}>
                         <td>{formatDateTime(item.created)}</td><td>{submissionLabel(item).label}</td><td><button onClick={() => setResultId(item.id)}>查看</button></td>
                     </tr>)}
                 </Table>
@@ -221,19 +324,21 @@ function ProblemWorkspace({ exam, problem, account, finished, select, closeSubmi
                         throw new Error("请输入相对于工作区的文件路径");
                     }
                     if (paths.some(name => name.toLowerCase() === path.toLowerCase())) throw new Error("文件已存在");
-                    project.update({ ...contents, [path]: "" }, true);
+                    project.update({ ...contents, [path]: "" });
                     setFile(path); setNewFileOpen(false);
                 });
             }}><Field label="文件路径"><input name="path" maxLength={128} required/></Field>{newFile.feedback}
                 <button className="primary" disabled={newFile.busy}>创建文件</button>
             </form>
         </Modal>}
-        {submitOpen && <Modal title="提交本题" close={closeSubmit}>
-            <p>{problem.title}{remaining === undefined ? "" : " · 剩余 " + remaining + " 次"}</p>
-            {submissions.error && <Status error={submissions.error} retry={submissions.reload}/>}
+        {submitOpen && <Modal title="提交本题" close={() => { if (!submitAction.busy) closeSubmit(); }}>
+            <p>{problem.title}，剩余 {remaining} 次</p>
+            <p>{scoringLabel(exam.scoringMode)}{exam.scoringMode === "last" && answer?.score === problem.score && "，当前已满分，再次提交可能降低成绩"}</p>
+            {retry && !submitAction.busy && <p>将重试上次提交的代码。</p>}
             {submitAction.feedback}
-            <div className="actions"><button className="primary" disabled={finished || submitAction.busy || remaining === 0}
-                onClick={() => submitAction.run(submit)}>确认提交</button><button onClick={closeSubmit}>取消</button></div>
+            <div className="actions"><button className="primary" disabled={finished || submitAction.busy || (!retry && (remaining === 0 || project.conflict))}
+                onClick={() => submitAction.run(submit)}>{retry ? "重试原提交" : "确认提交"}</button>
+                <button disabled={submitAction.busy} onClick={closeSubmit}>取消</button></div>
         </Modal>}
     </>;
 }

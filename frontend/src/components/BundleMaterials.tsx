@@ -12,9 +12,9 @@ export function BundleMaterials({exam, problem}: { exam: number; problem: Studen
         {(["materials", "fixtures"] as const).map(group => {
             const items = problem.bundleOptions![group];
             return items.length ? <section key={group}>
-                <h4>{group === "materials" ? "课程资料" : "只读运行资源 · fixtures/"}</h4>
+                <h4>{group === "materials" ? "课程资料" : "只读运行资源，fixtures/"}</h4>
                 {items.map(item => <div key={item.id} className="bundle-row">
-                    <span>{item.name} · {Math.ceil(item.size / 1024)} KB</span>
+                    <span>{item.name}，{Math.ceil(item.size / 1024)} KB</span>
                     {item.size <= 262144 && /\.(txt|md|csv|json|log|xml|yaml)$/i.test(item.name) &&
                         <button className="link" onClick={() => read(group, item, true)}>预览</button>}
                     <button className="link" onClick={() => read(group, item, false)}>下载</button>

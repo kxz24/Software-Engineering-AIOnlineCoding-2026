@@ -34,7 +34,10 @@ export function verdictMeta(key: string | null | undefined): VerdictMeta {
 export function submissionLabel(submission: {
     status: string;
     verdict?: string;
+    needsReview?: boolean;
 }): VerdictMeta {
+    if (submission.verdict === "system_error") return { label: "判题失败", tone: "red" };
+    if (submission.status === "judged" && submission.needsReview) return { label: "待复核", tone: "gray" };
     if (submission.status === "judged" && submission.verdict) {
         return verdictMeta(submission.verdict);
     }

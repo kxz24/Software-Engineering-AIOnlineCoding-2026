@@ -1,11 +1,13 @@
 """考试业务的底层操作：创建 / 组卷 / 名单 / 发布 / 提交。"""
 
 import hashlib
+import json
 import logging
 from uuid import uuid4
 
 from django.conf import settings
-from django.db import transaction
+from django.db import connection, transaction
+from django.db.models import F
 from django.db.models import Count, Exists, OuterRef, Q
 from django.utils import timezone
 
@@ -16,7 +18,7 @@ from user.controllers import record_audit
 from user.models import ClassMember, CourseClass, User
 
 from .models import (
-    Exam, ExamCandidate, ExamCompletion, ExamDraft, ExamProblem,
+    Exam, ExamCandidate, ExamCompletion, ExamDraft, ExamPosition, ExamProblem,
     Submission,
 )
 
@@ -24,15 +26,18 @@ logger = logging.getLogger(__name__)
 
 
 def _enqueue_judge(submission_id):
-    """把提交交给 Celery；Redis 不可用时保持 pending，由 judge_requeue 兜底。"""
+    """入队失败时只退还尚未被判题进程领取的提交。"""
     if not getattr(settings, "JUDGE_ENQUEUE_ENABLED", True):
         return
     try:
         from judge.tasks import judge_submission
 
         judge_submission.delay(submission_id)
-    except Exception:  # noqa: BLE001 - 入队失败不能影响提交本身
+    except Exception:
         logger.exception("判题任务入队失败 submission=%s", submission_id)
+        Submission.objects.filter(pk=submission_id, status=Submission.STATUS_PENDING).update(
+            status=Submission.STATUS_FAILED, verdict=Submission.VERDICT_SYSTEM_ERROR,
+            judge_error="判题服务暂时不可用", judged_at=timezone.now(), needs_review=True)
 
 
 def _iso(value):
@@ -82,8 +87,19 @@ def is_finished(exam, student):
     return ExamCompletion.objects.filter(exam=exam, student=student).exists()
 
 
+def lock_exam(pk):
+    # SQLite 忽略行锁，先取得写锁再读次数，避免读事务并发升级。
+    if connection.vendor == "sqlite":
+        Exam.objects.filter(pk=pk).update(status=F("status"))
+    return Exam.objects.select_for_update().get(pk=pk)
+
+
+@transaction.atomic
 def finish_exam(student, exam):
-    """学生结束整场考试；重复调用保持幂等。"""
+    exam = lock_exam(exam.pk)
+    previous = ExamCompletion.objects.filter(exam=exam, student=student).first()
+    if previous:
+        return previous, 200, True
     if exam.status != Exam.STATUS_PUBLISHED:
         return "考试未发布或已归档", 403, False
     if not is_candidate(exam, student):
@@ -294,35 +310,44 @@ def _effective_submissions(query):
     return query.exclude(status=Submission.STATUS_FAILED).exclude(verdict=Submission.VERDICT_SYSTEM_ERROR)
 
 
+def _apply_submission(entry, mode, maximum, row):
+    if row.status == Submission.STATUS_FAILED or row.verdict == Submission.VERDICT_SYSTEM_ERROR:
+        entry["state"] = "failed"
+        return
+    entry["used"] += 1
+    entry["state"] = "submitted"
+    if row.status != Submission.STATUS_JUDGED:
+        entry["pending"] = True
+        return
+    score = min(row.score, maximum)
+    if mode == Exam.SCORING_LAST or entry["score"] is None or score >= entry["score"]:
+        entry.update(score=score, passed=row.passed_count, total=row.total_count,
+                     verdict=row.verdict, needsReview=row.needs_review)
+
+
 def _answer_progress(mine, exams, items):
-    """列表和详情共用计分规则，只读取当前考生的判题摘要。"""
     progress = {
         (exam.pk, pid): {"used": 0, "score": None, "state": "unsubmitted"}
         for exam in exams for pid, _ in items[exam.pk]
     }
     modes = {exam.pk: exam.scoring_mode for exam in exams}
-    pending = set()
-    rows = _effective_submissions(mine).order_by("created", "id").values_list(
+    limits = {(eid, pid): cap for eid, pairs in items.items() for pid, cap in pairs}
+    rows = mine.order_by("created", "id").only(
         "exam_id", "problem_id", "status", "score", "verdict", "passed_count", "total_count", "needs_review"
     )
-    for eid, pid, status, score, verdict, passed, total, review in rows:
-        key = (eid, pid)
-        if key not in progress:
-            continue
-        entry = progress[key]
-        entry["used"] += 1
-        if status != Submission.STATUS_JUDGED:
-            pending.add(key)
-            continue
-        if modes[eid] == Exam.SCORING_LAST or entry["score"] is None or score >= entry["score"]:
-            entry.update(score=score, passed=passed, total=total, verdict=verdict, needsReview=review)
+    for row in rows:
+        key = (row.exam_id, row.problem_id)
+        if key in progress:
+            _apply_submission(progress[key], modes[row.exam_id], limits[key], row)
 
     for exam in exams:
         for pid, maximum in items[exam.pk]:
             key = (exam.pk, pid)
             entry = progress[key]
-            if key in pending:
+            if entry.pop("pending", False):
                 entry["state"] = "judging"
+            elif entry["state"] == "failed":
+                continue
             elif entry.get("needsReview"):
                 entry["state"] = "review"
             elif (entry["score"] == maximum and entry.get("verdict") in ("", Submission.VERDICT_ACCEPTED)
@@ -350,7 +375,7 @@ def exam_summaries(query, student=None, reviewer=None):
         problem_counts = _exam_counts(problems)
     else:
         mine = submissions.filter(student=student)
-        attempts = _exam_counts(mine)
+        attempts = _exam_counts(_effective_submissions(mine))
         items = {pk: [] for pk in ids}
         for pk, problem_id, score in problems.values_list("exam_id", "problem_id", "score"):
             items[pk].append((problem_id, score))
@@ -386,7 +411,7 @@ def exam_summaries(query, student=None, reviewer=None):
             row["studentFinished"] = bool(getattr(exam, "student_finished", False))
             if row["studentFinished"]:
                 row["studentStatus"] = "finished"
-            if row["studentStatus"] == "ongoing":
+            if row["studentStatus"] != "upcoming":
                 row["answerStates"] = [answer["state"] for answer in answers]
         result.append(row)
     return result
@@ -555,6 +580,7 @@ def student_exam_detail(student, exam):
                 "problemId": item.problem_id,
                 "order": item.order,
                 "score": item.score,
+                "progress": progress[exam.pk, item.problem_id],
                 "bestScore": progress[exam.pk, item.problem_id]["score"] or 0,
                 "title": item.problem.title,
                 "type": item.problem.type,
@@ -584,6 +610,10 @@ def student_exam_detail(student, exam):
         "problemsAvailable": phase == "ongoing",
         "problems": problems,
     }
+    detail["serverTime"] = _iso(timezone.now())
+    if phase == "ongoing":
+        detail["position"] = ExamPosition.objects.filter(exam=exam, student=student).values(
+            "problem_id", "path").first()
     if detail["status"] == "upcoming":
         detail["problems"] = []
     return detail, True
@@ -638,6 +668,9 @@ def save_exam_draft(student, exam, problem_id, code, language, version):
         return "version 必须是整数", 400, False
     normalized = normalize_language(str(language or ""), problem.language) or problem.language
     with transaction.atomic():
+        exam = lock_exam(exam.pk)
+        if is_finished(exam, student) or _student_status(exam) != "ongoing" or exam.status != Exam.STATUS_PUBLISHED:
+            return "考试已结束", 403, False
         draft = ExamDraft.objects.select_for_update().filter(
             exam=exam, student=student, problem_id=problem_id
         ).first()
@@ -667,28 +700,33 @@ def submission_count(exam, problem_id, student):
     ).count()
 
 
-def create_submission(student, exam, problem_id, code, language, request_id=None):
+def create_submission(student, exam, problem_id, code, language, request_id=None, project=None):
     """
     学生提交代码：校验后落库，并交给 Celery 异步判题。
 
     request_id 用于网络重试幂等；同一学生同一题同一请求编号只生成一条提交。
     返回 (submission, True) 或 (reason, http_status, False)。
     """
-    now = timezone.now()
     request_id = str(request_id or "").strip()
     if len(request_id) > 64:
         return "requestId 过长", 400, False
     if not request_id:
         request_id = uuid4().hex
     digest = hashlib.sha256()
-    digest.update(b"code\0")
-    digest.update(code.encode("utf-8"))
+    if project is not None:
+        digest.update(b"project\0")
+        digest.update(json.dumps({k: v for k, v in project.items() if k != "requestId"},
+                                 sort_keys=True, ensure_ascii=False).encode())
+    else:
+        digest.update(b"code\0")
+        digest.update(code.encode("utf-8"))
     digest.update(b"\0")
     digest.update(str(language or "").encode("utf-8"))
     request_hash = digest.hexdigest()
     with transaction.atomic():
         # 锁住考试行，避免并发提交同时通过「次数上限」检查
-        locked_exam = Exam.objects.select_for_update().get(pk=exam.pk)
+        locked_exam = lock_exam(exam.pk)
+        now = timezone.now()
         # 幂等重试：在检查时间 / 次数前先返回原提交，避免重复扣次数。
         existing = Submission.objects.filter(
             student=student,
@@ -697,7 +735,9 @@ def create_submission(student, exam, problem_id, code, language, request_id=None
             request_id=request_id,
         ).first()
         if existing is not None:
-            if existing.request_hash and existing.request_hash != request_hash:
+            if (existing.request_hash != request_hash and
+                    (existing.request_hash or project is not None or existing.code != code
+                     or (language and existing.language != language))):
                 return "同一请求编号对应的提交内容不一致，请重新确认提交", 409, False
             return existing, 200, True
         if ExamCompletion.objects.filter(exam=locked_exam, student=student).exists():
@@ -731,6 +771,17 @@ def create_submission(student, exam, problem_id, code, language, request_id=None
         if item.problem.type == Problem.TYPE_ENGINEERING and bundle is None:
             return "请联系教师重新导入工程题 ZIP", 400, False
 
+        if bundle is not None and project is not None:
+            from .project_workspace import bundle_files, WorkspaceConflict
+            try:
+                files = bundle_files(locked_exam, item.problem, student, project)
+            except WorkspaceConflict as exc:
+                return str(exc), 409, False
+            except ValueError as exc:
+                return str(exc), 400, False
+            code = json.dumps({"files": files}, ensure_ascii=False, sort_keys=True)
+            if len(code.encode()) > 200_000:
+                return "代码过长（上限 200 KB）", 400, False
         submission = Submission.objects.create(
             exam=locked_exam, problem=item.problem, student=student,
             code=code, language=language or item.problem.language,
@@ -741,6 +792,7 @@ def create_submission(student, exam, problem_id, code, language, request_id=None
             lambda sid=submission.id: _enqueue_judge(sid)
         )
 
+    submission.refresh_from_db(fields=["status"])
     record_audit(student, "submission.create",
                  f"{exam.id}#{problem_id} 第 {used + 1} 次")
     return submission, 200, True
@@ -767,6 +819,7 @@ def _submission_brief(submission, with_code=False):
         "created": _iso(submission.created),
     }
     if with_code:
+        brief["requestId"] = submission.request_id
         brief["code"] = submission.code
     return brief
 
@@ -776,12 +829,60 @@ def exam_submissions(exam, problem_id=None):
     queryset = exam.submissions.select_related("student", "problem", "project").defer("project__archive")
     if problem_id:
         queryset = queryset.filter(problem_id=problem_id)
-    return [_submission_brief(s) for s in queryset]
+    limits = dict(exam.exam_problems.values_list("problem_id", "score"))
+    totals = {}
+    rows = list(queryset.order_by("created", "id"))
+    for row in rows:
+        entry = totals.setdefault((row.student_id, row.problem_id), {"used": 0, "score": None})
+        row.score = min(row.score, limits.get(row.problem_id, row.score))
+        _apply_submission(entry, exam.scoring_mode, limits.get(row.problem_id, row.score), row)
+    return [dict(_submission_brief(row), countedScore=totals[row.student_id, row.problem_id]["score"])
+            for row in reversed(rows)]
 
 
-def my_submissions(student, exam):
+def answer_status(student, exam, preview=False):
+    mine = exam.submissions.filter(student=student)
+    items = list(exam.exam_problems.values_list("problem_id", "score"))
+    progress = _answer_progress(mine, [exam], {exam.pk: items})
+    answers = {pid: progress[exam.pk, pid] for pid, _ in items}
+    finished = is_finished(exam, student)
+    phase = "finished" if finished or exam.status != Exam.STATUS_PUBLISHED else _student_status(exam)
+    if preview and phase == "ongoing":
+        from agent.models import WorkspaceFile
+        latest = {}
+        for row in _effective_submissions(mine).order_by("created", "id").only("problem_id", "code"):
+            latest[row.problem_id] = row.code
+        for draft in ExamDraft.objects.filter(exam=exam, student=student):
+            if draft.problem_id in answers:
+                answers[draft.problem_id]["changed"] = latest.get(draft.problem_id, draft.problem.starter_code) != draft.code
+        for item in exam.exam_problems.filter(problem__type=Problem.TYPE_ENGINEERING).select_related("problem__project_bundle"):
+            pid = item.problem_id
+            bundle = getattr(item.problem, "project_bundle", None)
+            if bundle is None:
+                continue
+            prefix = f"p{pid}/"
+            files = {path[len(prefix):]: text for path, text in WorkspaceFile.objects.filter(
+                exam=exam, student=student, problem_id=pid, path__startswith=prefix).values_list("path", "content")}
+            if files:
+                try:
+                    submitted = json.loads(latest.get(pid, "{}")).get("files", {})
+                    answers[pid]["changed"] = files != {**bundle.public_files, **submitted}
+                except (ValueError, TypeError, AttributeError):
+                    answers[pid]["changed"] = True
+    return {"answers": answers, "status": phase, "studentFinished": finished,
+            "serverTime": _iso(timezone.now()), "endTime": _iso(exam.end_time), "submitLimit": exam.submit_limit}
+
+
+def my_submissions(student, exam, compact=False, problem_id=None):
     """学生侧：我在本场考试的提交记录（含代码正文）"""
+    rows = exam.submissions.filter(student=student).select_related("student", "problem", "project").defer("project__archive")
+    if problem_id:
+        rows = rows.filter(problem_id=problem_id)
+    if compact:
+        rows = rows.defer("code")
+    limits = dict(exam.exam_problems.values_list("problem_id", "score"))
     return [
-        _submission_brief(s, with_code=True)
-        for s in exam.submissions.filter(student=student).select_related("student", "problem", "project").defer("project__archive")
+        dict(_submission_brief(s, with_code=not compact), requestId=s.request_id,
+             score=min(s.score, limits.get(s.problem_id, s.score)))
+        for s in rows
     ]

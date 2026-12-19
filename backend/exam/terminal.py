@@ -116,8 +116,14 @@ def serve_terminal(key, lock, image, files, deadline):
         return
     client = container = stream = volume = None
     total = 0
+
+    def submitted():
+        from exam.models import ExamCompletion
+        _, student_id, exam_id, *_ = key.split(":")
+        return ExamCompletion.objects.filter(exam_id=exam_id, student_id=student_id).exists()
+
     try:
-        if time.time() >= deadline or not store.exists(key + ":alive"):
+        if submitted() or time.time() >= deadline or not store.exists(key + ":alive"):
             return
         client = _docker_client(timeout=5)
         container_options = {}
@@ -152,10 +158,13 @@ def serve_terminal(key, lock, image, files, deadline):
         while time.time() < deadline:
             now = time.monotonic()
             if now >= next_alive_check:
-                if not store.exists(key + ":alive"):
+                if submitted() or not store.exists(key + ":alive"):
                     break
                 next_alive_check = now + 1
-            for raw in store.lpop(key + ":input", 32) or []:
+            events = store.lpop(key + ":input", 32) or []
+            if events and submitted():
+                break
+            for raw in events:
                 event = json.loads(raw)
                 if "data" in event:
                     sock.sendall(event["data"].encode("utf-8"))

@@ -6,38 +6,62 @@ import { formatDateTime } from "./api/format";
 
 export const UserContext = React.createContext<UserSelf | null>(null);
 
-export function useResource<T>(load: () => Promise<T>, dependencies: React.DependencyList, interval = 0) {
+export function useResource<T>(load: (signal: AbortSignal) => Promise<T>, dependencies: React.DependencyList,
+                               interval = 0, pending?: (data: T) => boolean) {
     const [data, setData] = useState<T>();
     const [error, setError] = useState("");
+    const [timedOut, setTimedOut] = useState(false);
     const [revision, setRevision] = useState(0);
     const reload = React.useCallback(() => setRevision(value => value + 1), []);
     useEffect(() => {
         let active = true;
         let timer: number;
+        let failures = 0;
+        let since = 0;
+        const controller = new AbortController();
         async function read() {
+            let delay = interval;
             try {
-                const next = await load();
-                if (active) {
-                    setData(next);
-                    setError("");
+                const next = await load(controller.signal);
+                if (!active) return;
+                failures = 0;
+                setData(next);
+                setError("");
+                if (pending && pending(next)) {
+                    if (!since) since = Date.now();
+                    const expired = Date.now() - since >= 120000;
+                    setTimedOut(expired);
+                    delay = expired ? (interval ? Math.max(60000, interval) : 0) : 3000;
+                } else {
+                    since = 0;
+                    setTimedOut(false);
                 }
             } catch (failure) {
-                if (active) {
-                    setError(errorText(failure));
-                    if (failure instanceof ApiError && failure.status === 401) {
-                        window.dispatchEvent(new Event("session-expired"));
-                    }
+                if (!active) return;
+                setError(errorText(failure));
+                if (failure instanceof ApiError && failure.status === 401) {
+                    window.dispatchEvent(new Event("session-expired"));
+                    return;
                 }
-            } finally {
-                if (active && interval) timer = window.setTimeout(read, interval);
+                if (pending || interval) delay = Math.min(60000, 3000 * Math.pow(2, failures++));
             }
+            if (active && delay) timer = window.setTimeout(read, document.hidden ? Math.max(15000, delay) : delay);
         }
         read();
-        return () => { active = false; clearTimeout(timer); };
-        // 调用方用依赖数组指定资源身份。
+        if (pending) {
+            window.addEventListener("focus", reload);
+            window.addEventListener("online", reload);
+        }
+        return () => {
+            active = false;
+            controller.abort();
+            clearTimeout(timer);
+            window.removeEventListener("focus", reload);
+            window.removeEventListener("online", reload);
+        };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [...dependencies, revision, interval]);
-    return { data, error, reload };
+    return { data, error, reload, timedOut };
 }
 
 export function errorText(error: unknown) {

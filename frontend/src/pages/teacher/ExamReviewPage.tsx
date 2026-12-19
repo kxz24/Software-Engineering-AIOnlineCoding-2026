@@ -50,13 +50,13 @@ function ReviewList({ examId, sessionId }: { examId: number; sessionId?: string 
                 {current ? <AgentReviewPanel key={sessionId} sessionId={current.sessionId}/>
                     : <p role="alert">本场考试没有对应的交互记录。</p>}
             </> : <>
-                <PageHead title={"考生结算 · " + data.title}>
+                <PageHead title={"考生结算，" + data.title}>
                     <Link className="button" to="/manage">返回考试管理</Link>
                 </PageHead>
                 <div className="actions filters">
                     <input type="search" placeholder="搜索考生姓名、账号或题目" aria-label="搜索考生或题目" value={query}
                         onChange={event => setQuery(event.target.value)}/>
-                    <span>{new Set(rows.map(row => row.student)).size} 名考生 · {rows.length} 条会话</span>
+                    <span>{new Set(rows.map(row => row.student)).size} 名考生，{rows.length} 条会话</span>
                 </div>
                 <Table headings={["考生", "题目", "AI 模式", "对话轮数", "操作"]}
                     empty={data.sessions.length ? "没有匹配的记录" : "本场考试暂无 AI 交互记录"}>

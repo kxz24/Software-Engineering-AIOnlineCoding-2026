@@ -237,7 +237,7 @@ function Audit({ close }: { close: () => void }) {
     const audit = useResource(fetchAuditLogs, []);
     return <Modal title="操作记录" close={close}>{audit.data ?
         <Table headings={["时间", "账号", "操作"]}>{audit.data.logs.map(item => <tr key={item.id}>
-            <td>{formatDateTime(item.created)}</td><td>{item.username}</td><td>{item.action} · {item.detail}</td></tr>)}</Table> :
+            <td>{formatDateTime(item.created)}</td><td>{item.username}</td><td>{item.action}，{item.detail}</td></tr>)}</Table> :
         <Status error={audit.error} retry={audit.reload}/>}</Modal>;
 }
 
@@ -260,7 +260,7 @@ export function ReportsQueue() {
             <Pager page={page} previous={list.data.pagination.hasPrevious} next={list.data.pagination.hasNext} change={setPage}/>
         </> : !list.error && <Status/>}
         {selected && <Modal title="举报详情" close={() => setSelected(undefined)}>
-            <p>{selected.reasonLabel}{selected.detail && " · " + selected.detail}</p>
+            <p>{selected.reasonLabel}{selected.detail && "，" + selected.detail}</p>
             <p className="prose">{selected.content}</p>{selected.code && <pre>{selected.code}</pre>}
             {selected.status === "pending" ? <form className="form" onSubmit={event => {
                 event.preventDefault();

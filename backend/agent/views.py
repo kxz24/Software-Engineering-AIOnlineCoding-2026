@@ -19,7 +19,7 @@ from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from exam.controllers import is_candidate
+from exam.controllers import is_candidate, is_finished, lock_exam
 from exam.models import Exam
 from user.models import User
 from utils.jwt import login_required, role_required
@@ -69,6 +69,10 @@ def _window_error(exam):
 
 
 def _student_exam_error(user, exam, problem_id=None, require_window=True):
+    if require_window:
+        exam = lock_exam(exam.pk)
+        if is_finished(exam, user):
+            return "考试已结束"
     if not is_candidate(exam, user):
         return "不在本场考试的名单中"
     if problem_id is not None:
@@ -210,6 +214,7 @@ class AgentSessionView(APIView):
         summary="创建 AI 会话",
     )
     @login_required
+    @transaction.atomic
     def post(self, request, *args, **kwargs):
         content = request.data or {}
         exam = _load_exam(content.get("examId"))
@@ -293,6 +298,7 @@ class AgentMessageCreateView(APIView):
     )
     @login_required
     @capture_request
+    @transaction.atomic
     def post(self, request, session_id, *args, **kwargs):
         session = _session_for_user(session_id, request.user)
         if session is None:
@@ -349,7 +355,7 @@ class AgentMessageCreateView(APIView):
                 if "workspaceFiles" in content:
                     return Response({"message": "请只提供一个工作区版本"}, status=400)
                 try:
-                    saved = bundle_files(session.exam, session.problem, request.user, content)
+                    saved = bundle_files(session.exam, session.problem, request.user, {"bundleSnapshot": token})
                 except WorkspaceConflict as exc:
                     return Response({"message": str(exc)}, status=409)
                 except ValueError as exc:
@@ -371,7 +377,7 @@ class AgentMessageCreateView(APIView):
                     return Response({"message": str(exc)}, status=400)
             if active_file and active_file not in project_paths:
                 return Response({"message": "工作区文件路径无效"}, status=400)
-        if active_file and isinstance(code, str):
+        if active_file and isinstance(code, str) and token is None:
             revision = content.get("workspaceRevision")
             try:
                 revision = int(revision) if revision is not None else None

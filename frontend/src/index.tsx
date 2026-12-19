@@ -5,3 +5,7 @@ import { App } from "./App";
 import "./styles/app.css";
 
 ReactDOM.render(<BrowserRouter><App/></BrowserRouter>, document.getElementById("root"));
+
+if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/exam-offline.js").catch(() => undefined);
+}

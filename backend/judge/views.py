@@ -36,6 +36,8 @@ def _serialize_case(case, *, project=False, staff=False):
 
 
 def _serialize_submission(submission, *, staff=False):
+    from exam.models import ExamProblem
+    cap = ExamProblem.objects.filter(exam_id=submission.exam_id, problem_id=submission.problem_id).values_list("score", flat=True).first()
     project = ProjectSubmission.objects.filter(submission=submission).exists()
     return {
         "id": submission.id,
@@ -47,7 +49,7 @@ def _serialize_submission(submission, *, staff=False):
         "language": submission.language,
         "status": submission.status,
         "verdict": submission.verdict,
-        "score": submission.score,
+        "score": min(submission.score, cap) if cap is not None else submission.score,
         "passedCount": submission.passed_count,
         "totalCount": submission.total_count,
         "samplePassed": submission.sample_passed,

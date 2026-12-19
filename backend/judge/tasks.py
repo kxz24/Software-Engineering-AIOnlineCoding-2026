@@ -297,6 +297,11 @@ def run_sample_tests(run_key, lock_key, problem_id, code):
     if not queued:
         return
 
+    from exam.models import ExamCompletion
+    if "exam" in queued and ExamCompletion.objects.filter(
+            exam_id=queued["exam"], student_id=queued["student"]).exists():
+        cache.delete_many([run_key, lock_key])
+        return
     cache.touch(lock_key, SAMPLE_RUN_EXECUTION_TTL)
     cache.set(run_key, {"status": "running"}, SAMPLE_RUN_EXECUTION_TTL)
     try:

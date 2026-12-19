@@ -12,6 +12,7 @@ export interface ReviewTransport {
 export function useExaminerReview(transport: ReviewTransport) {
     const [data, setData] = useState<ReplayData | null>(null);
     const [assessment, setAssessment] = useState<AssessmentData | null>(null);
+    const [countedScore, setCountedScore] = useState<number | null>();
     const [codeScore, setCodeScore] = useState<CodeScore>();
     const [model, setModel] = useState(REVIEW_MODELS[0]);
     const [error, setError] = useState("");
@@ -28,6 +29,7 @@ export function useExaminerReview(transport: ReviewTransport) {
     }, [transport]);
     const applyResult = useCallback((result: AssessmentResponse) => {
         setAssessment(result.assessment);
+        setCountedScore(result.countedScore);
         setCodeScore(result.codeScore);
     }, []);
     useEffect(() => {
@@ -59,6 +61,6 @@ export function useExaminerReview(transport: ReviewTransport) {
         }).finally(() => { if (current === epoch.current) setSummarizing(false); });
     };
     const onRefresh = () => { setError(""); setRevision(value => value + 1); };
-    return { data, error, assessment, codeScore, onRefresh, model, onModelChange, onAssess, onSummarize,
+    return { data, error, assessment, codeScore, countedScore, onRefresh, model, onModelChange, onAssess, onSummarize,
         assessing, summarizing, assessmentLoading, loadCall: transport.call };
 }
