@@ -79,7 +79,7 @@ export function MarkdownText({ text }: MarkdownTextProps) {
             nodes.push(
                 React.createElement(
                     Tag,
-                    { key: `h-${key}`, style: { ...headingStyle[level], color: "#0f172a", fontWeight: 700 } },
+                    { key: `h-${key}`, style: { ...headingStyle[level], color: "var(--ink)", fontWeight: 700 } },
                     renderInline(heading[2], `h-${key}`)
                 )
             );
@@ -101,8 +101,8 @@ export function MarkdownText({ text }: MarkdownTextProps) {
                      style={{
                          margin: "6px 0 10px",
                          padding: "8px 10px",
-                         background: "#f8fafc",
-                         border: "1px solid #e2e8f0",
+                         background: "var(--paper)",
+                         border: "1px solid var(--line)",
                          borderRadius: 6,
                          fontFamily: "\"SFMono-Regular\", Consolas, Menlo, monospace",
                          fontSize: 11,

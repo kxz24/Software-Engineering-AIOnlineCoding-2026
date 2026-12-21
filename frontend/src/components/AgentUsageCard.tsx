@@ -49,9 +49,9 @@ const ModalStyle: React.CSSProperties = {
 const BubbleUserStyle: React.CSSProperties = {
     alignSelf: "flex-end",
     maxWidth: "88%",
-    background: "#eff6ff",
-    color: "#1e3a8a",
-    border: "1px solid #dbeafe",
+    background: "var(--wash)",
+    color: "var(--accent)",
+    border: "1px solid var(--accent-line)",
     borderRadius: "10px 10px 3px 10px",
     padding: "7px 10px",
     fontSize: 11.5,
@@ -61,22 +61,22 @@ const BubbleUserStyle: React.CSSProperties = {
 };
 
 const BubbleAiStyle: React.CSSProperties = {
-    background: "#fbfbfe",
-    border: "1px solid #ede9fe",
+    background: "var(--paper)",
+    border: "1px solid var(--wash)",
     borderRadius: 9,
     padding: "8px 10px",
     fontSize: 11.5,
     lineHeight: 1.6,
-    color: "#334155",
+    color: "var(--ink)",
     whiteSpace: "pre-wrap",
     marginBottom: 9,
 };
 
 const ToolRowStyle: React.CSSProperties = {
     fontSize: 10.5,
-    color: "#64748b",
-    background: "#f8fafc",
-    borderLeft: "2px solid #ddd6fe",
+    color: "var(--muted)",
+    background: "var(--paper)",
+    borderLeft: "2px solid var(--accent-line)",
     padding: "4px 8px",
     marginBottom: 9,
     whiteSpace: "pre-wrap",
@@ -87,15 +87,15 @@ const DiffStyle: React.CSSProperties = {
     margin: "4px 0 10px",
     maxHeight: 220,
     overflow: "auto",
-    background: "#f8fafc",
-    border: "1px solid #e2e8f0",
+    background: "var(--paper)",
+    border: "1px solid var(--line)",
     borderRadius: 6,
     padding: "6px 8px",
     fontFamily: "\"SFMono-Regular\", Consolas, Menlo, monospace",
     fontSize: 9.5,
     lineHeight: 1.5,
     whiteSpace: "pre",
-    color: "#334155",
+    color: "var(--ink)",
 };
 
 function formatTime(iso: string | null): string {
@@ -320,7 +320,7 @@ export function AgentUsageCard({ examId, candidates = [], canReview }: {
                                     <div className="muted" style={{ fontSize: 11.5 }}>加载对话…</div>
                                 )}
                                 {transcriptError && (
-                                    <div className="muted" style={{ fontSize: 11.5, color: "#b91c1c" }}>
+                                    <div className="muted" style={{ fontSize: 11.5, color: "var(--danger)" }}>
                                         {transcriptError}
                                     </div>
                                 )}
@@ -343,7 +343,7 @@ export function AgentUsageCard({ examId, candidates = [], canReview }: {
                                     if (message.role === "assistant") {
                                         return (
                                             <div key={message.seq} style={BubbleAiStyle}>
-                                                <div style={{ fontSize: 9.5, color: "#6d28d9", marginBottom: 3 }}>
+                                                <div style={{ fontSize: 9.5, color: "var(--accent)", marginBottom: 3 }}>
                                                     AI · {formatTime(message.created)}
                                                 </div>
                                                 {message.content || "—"}
@@ -376,7 +376,7 @@ export function AgentUsageCard({ examId, candidates = [], canReview }: {
                                 )}
                                 {transcript && transcript.changes.map(change => (
                                     <div key={change.changeId}
-                                         style={{ border: "1px solid #e2e8f0", borderRadius: 7, padding: 8, marginBottom: 8 }}>
+                                         style={{ border: "1px solid var(--line)", borderRadius: 7, padding: 8, marginBottom: 8 }}>
                                         <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
                                             <span className={"badge " + (change.status === "applied" ? "green" : "gray")}>
                                                 {change.status === "applied" ? "已应用" : "已撤销"}

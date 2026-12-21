@@ -24,7 +24,7 @@ import {
     searchStudents,
 } from "../../api/classes";
 
-const inputStyle: React.CSSProperties = { height: 32, fontSize: 12 };
+const inputStyle: React.CSSProperties = { height: 36, fontSize: 14 };
 
 /**
  * 教师课程管理：创建课程、生成邀请码、搜索并加入学生、移除成员。
@@ -50,15 +50,19 @@ export function ClassManagePage() {
 
     const selected = classes.find(item => item.id === selectedId) || classes[0];
 
+    const courseId = selected?.id;
     useEffect(() => {
-        if (!selected) {
+        if (courseId == null) {
             setMaterials([]);
             return;
         }
-        fetchCourseMaterials(selected.id)
-            .then(result => setMaterials(result.materials))
-            .catch(() => setMaterials([]));
-    }, [selected?.id]);
+        let cancelled = false;
+        setMaterials([]);
+        fetchCourseMaterials(courseId)
+            .then(result => { if (!cancelled) setMaterials(result.materials); })
+            .catch(() => { if (!cancelled) setMaterials([]); });
+        return () => { cancelled = true; };
+    }, [courseId]);
 
     const replaceClass = (next: CourseClass) => {
         setClasses(current => current.map(item => item.id === next.id ? next : item));
@@ -72,16 +76,19 @@ export function ClassManagePage() {
     };
 
     const handleCreate = () => {
-        if (busy) {
+        if (busy || loading) return;
+        if (error) {
+            load();
             return;
         }
-        if (!newName.trim()) {
-            toast("请输入课程名称", "warning");
+        const name = newName.trim();
+        if (!name || name.length > 80) {
+            toast(name ? "课程名称不能超过 80 个字符" : "请输入课程名称", "warning");
             newNameRef.current?.focus();
             return;
         }
         setBusy(true);
-        createClass(newName.trim())
+        createClass(name)
             .then(result => {
                 setClasses(current => [result, ...current.filter(item => item.id !== result.id)]);
                 resetSearch();
@@ -235,26 +242,25 @@ export function ClassManagePage() {
                     <div className="page-title">课程管理</div>
                 </div>
                 <div className="page-actions">
-                    <input ref={newNameRef} className="input" style={{ ...inputStyle, width: 190 }}
+                    <input ref={newNameRef} aria-label="课程名称" className="input" style={{ width: 210 }}
                            placeholder="课程名称" disabled={busy}
                            value={newName}
                            onChange={event => setNewName(event.target.value)}
                            onKeyDown={event => {
-                               if (event.key === "Enter") {
+                               if (event.key === "Enter" && !event.nativeEvent.isComposing) {
                                    handleCreate();
                                }
                            }}/>
-                    <button type="button" className="btn btn-primary" disabled={busy}
-                            onClick={error ? load : handleCreate}>
-                        <Icon name="plus" size={13}/>
-                        {error ? "重新加载课程" : busy ? "创建中…" : "新建课程"}
+                    <button type="button" className="btn btn-primary" disabled={busy || loading} onClick={handleCreate}>
+                        {loading ? "加载中…" : error ? "重新加载课程" : busy ? "创建中…" :
+                            <><Icon name="plus" size={15}/>新建课程</>}
                     </button>
                 </div>
             </div>
 
             {error && (
                 <div className="card" style={{ borderColor: "#fecaca", marginBottom: 14 }}>
-                    <div className="card-body" style={{ color: "#b91c1c", fontSize: 12 }}>
+                    <div className="card-body" style={{ color: "var(--danger)", fontSize: 14 }}>
                         <Icon name="alert-triangle" size={13}/> {error}
                         <span className="link" style={{ marginLeft: 10 }} onClick={load}>重试</span>
                     </div>
@@ -272,7 +278,7 @@ export function ClassManagePage() {
             )}
 
             {!loading && !error && classes.length > 0 && (
-                <div className="form-grid two">
+                <div className="form-grid course-management">
                     <div className="card">
                         <div className="card-head">
                             <div className="card-title">课程列表</div>
@@ -294,7 +300,7 @@ export function ClassManagePage() {
                                             {item.statusLabel}
                                         </span>
                                     )}
-                                    <span className="muted" style={{ marginLeft: "auto", fontSize: 11 }}>
+                                    <span className="muted" style={{ marginLeft: "auto", fontSize: 13 }}>
                                         {item.memberCount} 人
                                     </span>
                                 </div>
@@ -319,7 +325,7 @@ export function ClassManagePage() {
                             <div className="card-body">
                                 {selected.status !== "approved" && (
                                     <div className="card" style={{ marginBottom: 12, borderColor: "#fde68a", background: "#fffbeb" }}>
-                                        <div className="card-body" style={{ fontSize: 12, color: "#92400e", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                                        <div className="card-body" style={{ fontSize: 14, color: "#92400e", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                                             <span>
                                                 {selected.status === "pending"
                                                     ? "等待管理员审批，通过后才能添加学生和发布考试。"
@@ -343,7 +349,7 @@ export function ClassManagePage() {
                                     </div>
                                 )}
                                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                                    <span className="muted" style={{ fontSize: 12 }}>邀请码</span>
+                                    <span className="muted" style={{ fontSize: 14 }}>邀请码</span>
                                     <span className="strong" style={{ fontFamily: "Consolas, monospace", letterSpacing: 1 }}>
                                         {selected.inviteCode}
                                     </span>
@@ -372,10 +378,10 @@ export function ClassManagePage() {
                                         {results.map(student => (
                                             <div key={student.id} style={{
                                                 display: "flex", alignItems: "center", gap: 8,
-                                                padding: "6px 0", borderBottom: "1px solid #f1f5f9",
+                                                padding: "6px 0", borderBottom: "1px solid var(--shade)",
                                             }}>
                                                 <span className="strong">{student.nickname}</span>
-                                                <span className="muted" style={{ fontSize: 11 }}>{student.username}</span>
+                                                <span className="muted" style={{ fontSize: 13 }}>{student.username}</span>
                                                 <span className="link" style={{ marginLeft: "auto" }}
                                                       onClick={() => handleAdd(student)}>
                                                     加入课程
@@ -394,7 +400,7 @@ export function ClassManagePage() {
                                         {materials.map(item => (
                                             <div key={item.id} style={{
                                                 display: "flex", alignItems: "center", gap: 8,
-                                                padding: "6px 0", borderBottom: "1px solid #f1f5f9",
+                                                padding: "6px 0", borderBottom: "1px solid var(--shade)",
                                             }}>
                                                 <span className="strong">{item.title}</span>
                                                 {item.url && (
@@ -410,7 +416,7 @@ export function ClassManagePage() {
                                                         {item.fileName}
                                                     </span>
                                                 )}
-                                                <span className="link" style={{ marginLeft: "auto", color: "#dc2626" }}
+                                                <span className="link" style={{ marginLeft: "auto", color: "var(--danger)" }}
                                                       onClick={() => handleDeleteMaterial(item)}>
                                                     删除
                                                 </span>
@@ -427,7 +433,7 @@ export function ClassManagePage() {
                                            placeholder="资料链接（可选，http:// 或 https://）"
                                            value={materialUrl}
                                            onChange={event => setMaterialUrl(event.target.value)}/>
-                                    <textarea className="input" style={{ minHeight: 54, fontSize: 12, padding: "6px 8px" }}
+                                    <textarea className="input" style={{ minHeight: 54, fontSize: 14, padding: "6px 8px" }}
                                               placeholder="资料说明（可选）"
                                               value={materialDescription}
                                               onChange={event => setMaterialDescription(event.target.value)}/>
@@ -435,7 +441,7 @@ export function ClassManagePage() {
                                            accept=".pdf,.ppt,.pptx,.doc,.docx,.xls,.xlsx,.txt,.md,.zip,.rar,.7z,.png,.jpg,.jpeg,.gif"
                                            onChange={event => setMaterialFile(event.target.files ? event.target.files[0] : null)}/>
                                     {materialFile && (
-                                        <div className="muted" style={{ fontSize: 11 }}>
+                                        <div className="muted" style={{ fontSize: 13 }}>
                                             {materialFile.name}
                                         </div>
                                     )}
@@ -466,7 +472,7 @@ export function ClassManagePage() {
                                                 <td>{member.username}</td>
                                                 <td>{member.nickname}</td>
                                                 <td>
-                                                    <span className="link" style={{ color: "#dc2626" }}
+                                                    <span className="link" style={{ color: "var(--danger)" }}
                                                           onClick={() => handleRemove(member.id)}>
                                                         移除
                                                     </span>
@@ -476,7 +482,7 @@ export function ClassManagePage() {
                                         </tbody>
                                     </table>
                                 ) : (
-                                    <div className="muted" style={{ fontSize: 12 }}>暂无学生</div>
+                                    <div className="muted" style={{ fontSize: 14 }}>暂无学生</div>
                                 )}
                             </div>
                         </div>

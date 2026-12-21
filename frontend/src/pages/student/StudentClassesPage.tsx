@@ -8,7 +8,6 @@ import { Routes } from "../../api/urls";
 import { ApiError } from "../../api/client";
 import { joinClass } from "../../api/classes";
 
-const inputStyle: React.CSSProperties = { height: 32, fontSize: 12 };
 
 function courseUrl(base: string, courseId: number) {
     return `${base}?course=${courseId}`;
@@ -44,7 +43,7 @@ export function StudentClassesPage() {
                     <div className="page-title">我的课程</div>
                 </div>
                 <div className="page-actions">
-                    <input className="input" style={{ ...inputStyle, width: 190 }}
+                    <input className="input" style={{ width: 210 }}
                            placeholder="输入课程邀请码"
                            value={code}
                            onChange={event => setCode(event.target.value.toUpperCase())}

@@ -224,7 +224,7 @@ export function ExamCreatePage() {
 
             {error && (
                 <div className="card" style={{ borderColor: "#fecaca", marginBottom: 14 }}>
-                    <div className="card-body" style={{ color: "#b91c1c", fontSize: 12 }}>
+                    <div className="card-body" style={{ color: "var(--danger)", fontSize: 12 }}>
                         <Icon name="alert-triangle" size={13}/> {error}
                     </div>
                 </div>
@@ -359,7 +359,7 @@ export function ExamCreatePage() {
                                             <div className="rc-head">
                                                 <div className="rc-title">
                                                     <Icon name={option.icon} size={13}
-                                                          stroke={selected ? "#1d4ed8" : "#64748b"}/>
+                                                          stroke={selected ? "var(--accent)" : "var(--muted)"}/>
                                                     {option.title}
                                                 </div>
                                                 <div className="radio-mark">
@@ -388,7 +388,7 @@ export function ExamCreatePage() {
                                 <div className="check-line" key={check.text}>
                                 <span className={check.ok ? "ok" : "warn"}>
                                     <Icon name={check.ok ? "check-circle" : "alert-triangle"} size={13}
-                                          stroke={check.ok ? "#059669" : "#d97706"}/>
+                                          stroke={check.ok ? "var(--success)" : "#d97706"}/>
                                 </span>
                                     {check.text}
                                 </div>

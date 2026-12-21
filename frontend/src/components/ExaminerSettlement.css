@@ -1,17 +1,17 @@
 .settlement-controls select {
     max-width: 100%;
     background: white;
-    border: 1px solid #d7dfe7;
+    border: 1px solid var(--line);
     border-radius: 6px;
     padding: 7px 10px;
-    color: #233750;
+    color: var(--ink);
     font-size: 13px;
 }
 .examiner-settlement {
-    --ink: #192f44;
-    --muted: #607388;
-    --accent: #2563eb;
-    --line: #e2e8ed;
+    --ink: var(--ink);
+    --muted: var(--muted);
+    --accent: var(--accent);
+    --line: var(--line);
     color: var(--ink);
     font-size: 14px;
     line-height: 1.75;
@@ -39,7 +39,7 @@
 .settlement-heading { margin-bottom: 20px; }
 .settlement-heading p { color: var(--muted); font-size: 14px; }
 .settlement-heading strong { color: var(--ink); }
-.settlement-heading p span { border-left: 1px solid #cfd8df; padding-left: 12px; line-height: 1.2; }
+.settlement-heading p span { border-left: 1px solid var(--line); padding-left: 12px; line-height: 1.2; }
 
 .settlement-score {
     display: flex;
@@ -51,7 +51,7 @@
     color: var(--muted);
     background: white;
     border: 1px solid var(--line);
-    border-radius: 12px;
+    border-radius: 5px;
 }
 .settlement-score h2 { color: var(--ink); }
 .settlement-score strong { color: var(--accent); font-size: 26px; line-height: 1.4; font-variant-numeric: tabular-nums; }
@@ -77,7 +77,7 @@
 }
 .settlement-assessment, .settlement-metrics, .settlement-nav, .settlement-main .agent-replay {
     background: white;
-    border-radius: 12px;
+    border-radius: 5px;
     border: 1px solid var(--line);
     box-shadow: 0 2px 4px #182d4004;
 }
@@ -90,16 +90,16 @@
     padding: 7px 12px;
 }
 .settlement-controls button { background: var(--accent); border-color: var(--accent); color: white; }
-.settlement-controls button:hover { background: #1d4ed8; }
+.settlement-controls button:hover { background: var(--accent); }
 .settlement-assessment .settlement-overview, .settlement-alert {
-    background: #eff6ff;
-    border-left: 3px solid #3b82f6;
+    background: var(--wash);
+    border-left: 3px solid var(--accent);
     border-radius: 0 7px 7px 0;
     padding: 16px 20px;
     margin: 20px 0 4px;
     font-size: 15px;
     line-height: 1.8;
-    color: #1e3659;
+    color: var(--ink);
 }
 .settlement-points { list-style: none; margin: 0; padding: 0; counter-reset: observation; }
 .settlement-points li { counter-increment: observation; padding: 18px 0 18px 36px; position: relative; }
@@ -113,15 +113,15 @@
 }
 .settlement-refs { gap: 5px; }
 .settlement-refs button {
-    font-size: 12px;
+    font-size: 14px;
     color: var(--accent);
     border: 0;
-    background: #eff6ff;
+    background: var(--wash);
     padding: 3px 7px;
     border-radius: 4px;
 }
-.settlement-points p { margin-top: 7px; color: #3b5064; font-size: 15px; line-height: 1.85; }
-.settlement-assessment footer { font-size: 12px; color: var(--muted); padding-top: 14px; }
+.settlement-points p { margin-top: 7px; color: var(--muted); font-size: 15px; line-height: 1.85; }
+.settlement-assessment footer { font-size: 14px; color: var(--muted); padding-top: 14px; }
 .settlement-assessment .settlement-error { color: #963c24; }
 .settlement-alert { background: #fff5f0; border-color: #c05237; color: #772d1c; margin-bottom: 18px; }
 .settlement-alert p { padding: 8px 0; }
@@ -130,24 +130,24 @@
 .settlement-metrics .metrics-help {
     color: var(--muted);
     background: white;
-    border: 1px solid #bdcbd4;
+    border: 1px solid var(--line);
     border-radius: 50%;
     height: 19px;
     width: 19px;
     padding: 0;
     line-height: 1;
 }
-.settlement-metrics #metrics-explanation { padding: 10px; background: #eff6ff; margin-top: 10px; }
+.settlement-metrics #metrics-explanation { padding: 10px; background: var(--wash); margin-top: 10px; }
 .settlement-metrics dl { margin: 6px 0 12px; }
 .settlement-metrics dl > div { padding: 13px 0; border-bottom: 1px solid var(--line); }
 .settlement-metrics dt, .settlement-metrics small, .settlement-metrics details { color: var(--muted); }
 .settlement-metrics dd { font-weight: 600; font-size: 23px; line-height: 1.45; font-variant-numeric: tabular-nums; }
-.settlement-metrics small { font-weight: 400; font-size: 12px; }
+.settlement-metrics small { font-weight: 400; font-size: 14px; }
 .settlement-metrics summary { cursor: pointer; }
 .settlement-nav { margin-top: 16px; }
 .settlement-nav div { display: grid; grid-template-columns: repeat(auto-fill,minmax(32px,1fr)); gap: 7px; margin: 14px 0; }
 .settlement-nav button { border: none; padding: 0; background: transparent; color: var(--accent); }
-.settlement-nav div button { border-radius: 5px; background: #f2f5f8; color: #42566d; height: 32px; font-size: 13px; }
+.settlement-nav div button { border-radius: 5px; background: var(--paper); color: var(--muted); height: 32px; font-size: 13px; }
 .settlement-nav div button[aria-current=step], .settlement-nav div button:hover, .settlement-refs button:hover { background: var(--accent); color: white; }
 @container settlement (max-width: 860px) {
     .settlement-layout { display: flex; flex-direction: column; align-items: stretch; gap: 14px; }

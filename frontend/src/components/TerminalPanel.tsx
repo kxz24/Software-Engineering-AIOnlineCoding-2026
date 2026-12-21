@@ -153,6 +153,6 @@ export function TerminalPanel({ examId, problem, code, prepareSource, finished }
         {busy && <p className="terminal-note">修改代码后需重新载入，终端改动不会保存。</p>}
         {command && <p className="terminal-note">运行命令：<code>{command}</code></p>}
         {error && <p className="terminal-error" role="alert">{error}</p>}
-        <div className="terminal-screen" ref={host}/>
+        <div className="terminal-screen" ref={host} hidden={state === "idle" || !!error}/>
     </section>;
 }

@@ -1,74 +1,76 @@
-/* ============================================================
- * 应用层布局修正
- * 原型是 1440×900 的静态画布，接入真实路由后改为自适应视口：
- * 宽度跟随窗口、高度撑满一屏、内容区自行滚动。
- * ============================================================ */
-
-html, body, #root {
-  height: 100%;
+/* Student and management navigation */
+.student-page { min-height: 100vh; }
+.student-nav, .teacher-topbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 18px;
+  min-height: 65px; padding: 0 max(24px, (100vw - 1320px) / 2);
+  border-bottom: 1px solid var(--line); background: var(--surface);
+  position: sticky; top: 0; z-index: 10;
 }
-
-body {
-  background: #eef2f7;
+.student-nav-left, .nav-links, .student-nav-right, .topbar-actions {
+  display: flex; align-items: center; gap: 16px;
 }
-
-/* 页面根容器：去掉固定画布尺寸 */
-.app,
-.student-page,
-.teacher-shell,
-.login-page {
-  width: auto;
-  height: 100%;
-  overflow: visible;
+.student-nav-left { gap: clamp(24px, 4vw, 50px); }
+.nav-links { gap: clamp(16px, 2vw, 28px); }
+.nav-link {
+  display: flex; align-items: center; height: 64px; white-space: nowrap;
+  border-bottom: 2px solid transparent; color: var(--muted);
 }
-
-/* ---------- 学生端 ---------- */
-.student-page {
-  display: flex;
-  flex-direction: column;
-  min-height: 100vh;
-}
-
-.student-content {
-  width: 1180px;
-  max-width: calc(100vw - 48px);
-  margin: 0 auto;
-  padding: 22px 0 40px;
-  flex: 1;
-}
-
-.student-nav {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-}
-
-/* ---------- 教师端 ---------- */
+.nav-link.active { color: var(--accent); font-weight: 700; border-bottom-color: var(--accent); }
+.nav-link:hover, .side-link:hover, .tab:hover { color: var(--accent); }
 .teacher-shell {
-  display: flex;
-  height: 100vh;
-  overflow: hidden;
+  display: grid; grid-template-columns: 210px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr); height: 100vh; height: 100dvh;
 }
-
-.teacher-sidebar {
-  display: flex;
-  flex-direction: column;
+.teacher-topbar { grid-column: 1 / -1; padding: 0 24px; }
+.teacher-sidebar { border-right: 1px solid var(--line); background: var(--surface); overflow: auto; }
+.side-nav { display: grid; gap: 3px; padding: 27px 15px; }
+.side-label { padding: 0 13px 10px; font-weight: 650; }
+.side-link + .side-label { margin-top: 26px; }
+.side-link { display: flex; align-items: center; gap: 10px; min-height: 43px; padding: 8px 13px; color: var(--muted); }
+.side-link:hover { background: var(--paper); }
+.side-link.active { color: var(--accent); background: var(--wash); box-shadow: inset 3px 0 var(--accent); font-weight: 700; }
+.student-content, .teacher-content {
+  width: 100%; min-width: 0; max-width: 1320px;
+  margin: 0 auto; padding: 22px clamp(20px, 3vw, 48px) 60px;
 }
+.teacher-content { overflow: auto; max-width: 1440px; }
+.page-path, .breadcrumb { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+.page-path { margin: 0 0 15px -10px; }
+.breadcrumb { min-width: 0; }
+.breadcrumb::before { content: ""; height: 14px; border-left: 1px solid var(--rule); margin-right: 6px; }
+.breadcrumb .current { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-box { display: flex; align-items: center; gap: 6px; height: 36px; width: 200px; border: 1px solid var(--rule); border-radius: 4px; padding: 0 9px; font-size: 14px; color: var(--muted); background: var(--surface); }
 
-.teacher-main {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.teacher-content {
-  overflow: auto;
-}
-
-/* ---------- 登录页 ---------- */
+/* Account access */
 .login-page {
-  min-height: 100vh;
+  min-height: 100vh; display: grid;
+  grid-template-columns: minmax(260px, 38%) minmax(0, 1fr);
 }
+.login-top {
+  display: grid; align-content: center; justify-content: center; gap: 10px;
+  padding: 32px; background: var(--wash); border-right: 1px solid var(--line); color: var(--muted);
+}
+.login-top .brand-name { font-size: clamp(30px, 5vw, 48px); }
+.login-top .logo { width: 42px; height: 42px; font-size: 20px; }
+.login-wrap { align-self: center; padding: 40px 20px; }
+.login-card { max-width: 370px; margin: 0 auto; }
+.login-title { font-size: 32px; margin: 0 0 22px; line-height: 1.25; }
+.login-sub { color: var(--muted); font-size: 14px; margin-bottom: 20px; }
+.role-tabs { display: flex; gap: 26px; border-bottom: 1px solid var(--line); margin-bottom: 22px; }
+.role-tab {
+  cursor: pointer; background: transparent; border: none; border-bottom: 2px solid transparent;
+  font-size: 15px; padding: 8px 2px 10px; color: var(--muted);
+}
+.role-tab[aria-pressed=true] { color: var(--accent); font-weight: 700; border-bottom-color: currentColor; }
+.login-card .field { margin-bottom: 17px; }
+.login-card .label { color: var(--ink); }
+.login-card .input, .login-card .btn-block { height: 43px; font-size: 15px; }
+.login-row { display: flex; align-items: center; justify-content: space-between; margin: 0 0 20px; }
+.login-row .check-row { align-items: center; font-size: 14px; }
+.login-row input { width: 16px; height: 16px; margin: 0; }
+.login-note { margin-top: 19px; font-size: 14px; }
+.login-card .link { font-size: 14px; cursor: pointer; background: none; border: none; padding: 0; }
+.login-foot { margin-top: 12px; font-size: 12px; color: var(--muted); }
 
 /* ---------- 交互与表单细节 ---------- */
 a.btn,
@@ -85,25 +87,10 @@ a.nav-link,
   user-select: none;
 }
 
-input,
-select,
-textarea {
-  font-family: inherit;
-  color: #334155;
-  background: #fff;
-  outline: none;
+.input:focus, .select:focus, .search-box:focus-within {
+  outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent);
 }
-
-input:focus,
-select:focus,
-textarea:focus {
-  border-color: #93b4f8;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, .08);
-}
-
-input::placeholder {
-  color: #a8b3c2;
-}
+input::placeholder, textarea::placeholder { color: #737671; }
 
 /* ---------- 滚动条 ---------- */
 .teacher-content::-webkit-scrollbar,
@@ -114,7 +101,7 @@ input::placeholder {
 
 .teacher-content::-webkit-scrollbar-thumb,
 .student-page::-webkit-scrollbar-thumb {
-  background: #d7dee8;
+  background: var(--rule);
   border-radius: 4px;
 }
 
@@ -125,20 +112,11 @@ input::placeholder {
   gap: 6px;
   background: #fef2f2;
   border: 1px solid #fecaca;
-  color: #b91c1c;
-  border-radius: 7px;
+  color: var(--danger);
+  border-radius: 5px;
   padding: 7px 10px;
-  font-size: 10.5px;
+  font-size: 13px;
   margin-bottom: 12px;
-}
-
-.login-card input.input {
-  width: 100%;
-}
-
-.login-card button.btn-block {
-  width: 100%;
-  border: none;
 }
 
 .check-row {
@@ -170,8 +148,8 @@ input::placeholder {
 
 .practice-editor {
     position: relative;
-    border-top: 1px solid #eef2f7;
-    border-bottom: 1px solid #eef2f7;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
     overflow: hidden;
 }
 
@@ -186,20 +164,20 @@ input::placeholder {
     align-items: center;
     justify-content: center;
     height: 100%;
-    color: #94a3b8;
-    font-size: 11.5px;
+    color: var(--muted);
+    font-size: 14px;
 }
 
 /* ---------- Markdown 题面 ---------- */
 .md-body code {
     font-family: "SFMono-Regular", Consolas, Menlo, monospace;
-    font-size: 11px;
-    background: #f1f5f9;
-    color: #334155;
+    font-size: 13px;
+    background: var(--shade);
+    color: var(--ink);
     padding: 1px 4px;
     border-radius: 3px;
 }
-.md-body strong { color: #334155; }
+.md-body strong { color: var(--ink); }
 
 /* ---------- 分页 / 通知 / 评论与举报 ---------- */
 .pagination-bar {
@@ -209,44 +187,44 @@ input::placeholder {
     gap: 10px;
     margin-top: 10px;
     padding-top: 10px;
-    border-top: 1px solid #eef2f7;
+    border-top: 1px solid var(--line);
 }
 .pagination-info {
-    color: #64748b;
-    font-size: 10.5px;
+    color: var(--muted);
+    font-size: 13px;
 }
 .pagination-bar.compact { margin-top: 8px; padding-top: 8px; }
 .pagination-bar .pager { display: flex; align-items: center; gap: 4px; }
 .pagination-bar .page-btn { cursor: pointer; background: #fff; }
 .pagination-bar .page-btn:disabled { opacity: .45; cursor: default; }
-.page-ellipsis { color: #94a3b8; font-size: 10px; padding: 0 2px; }
+.page-ellipsis { color: var(--muted); font-size: 12px; padding: 0 2px; }
 
 .comment-action {
-    color: #64748b;
+    color: var(--muted);
     cursor: pointer;
-    font-size: 10px;
+    font-size: 12px;
     user-select: none;
 }
-.comment-action:hover { color: #1d4ed8; }
-.comment-action.danger { color: #dc2626; }
-.comment-action.danger:hover { color: #b91c1c; }
+.comment-action:hover { color: var(--accent); }
+.comment-action.danger { color: var(--danger); }
+.comment-action.danger:hover { color: var(--danger); }
 
 .code-highlight {
     margin: 6px 0 0;
     max-height: 260px;
     overflow: auto;
     padding: 8px 10px;
-    background: #f8fafc;
-    border: 1px solid #e2e8f0;
+    background: var(--paper);
+    border: 1px solid var(--line);
     border-radius: 6px;
     font-family: "SFMono-Regular", Consolas, Menlo, monospace;
-    font-size: 10.5px;
+    font-size: 13px;
     line-height: 1.55;
     white-space: pre;
 }
-.code-keyword { color: #7c3aed; font-weight: 600; }
-.code-string { color: #047857; }
-.code-comment { color: #94a3b8; font-style: italic; }
+.code-keyword { color: var(--accent); font-weight: 600; }
+.code-string { color: var(--success); }
+.code-comment { color: var(--muted); font-style: italic; }
 .code-number { color: #b45309; }
 
 .submission-history-item {
@@ -259,17 +237,17 @@ input::placeholder {
     cursor: pointer;
     margin-bottom: 4px;
 }
-.submission-history-item:hover { background: #f8fafc; }
+.submission-history-item:hover { background: var(--paper); }
 .submission-history-item.active {
-    background: #eff6ff;
-    border-color: #bfdbfe;
+    background: var(--wash);
+    border-color: var(--accent-line);
 }
 
 .report-comment-box {
     padding: 9px 10px;
-    background: #f8fafc;
-    border: 1px solid #e2e8f0;
-    border-radius: 7px;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 5px;
 }
 
 .preview-cell {
@@ -277,10 +255,10 @@ input::placeholder {
     padding: 3px 5px;
     max-height: 90px;
     overflow: auto;
-    background: #f8fafc;
+    background: var(--paper);
     border-radius: 4px;
     font-family: "SFMono-Regular", Consolas, Menlo, monospace;
-    font-size: 10px;
+    font-size: 12px;
     line-height: 1.45;
     white-space: pre-wrap;
     word-break: break-all;
@@ -295,10 +273,10 @@ input::placeholder {
     min-width: 15px;
     height: 15px;
     padding: 0 3px;
-    border-radius: 8px;
+    border-radius: 5px;
     background: #ef4444;
     color: #fff;
-    font-size: 9px;
+    font-size: 12px;
     line-height: 15px;
     text-align: center;
     font-weight: 600;
@@ -307,12 +285,12 @@ input::placeholder {
     position: absolute;
     top: 38px;
     right: 0;
-    width: 330px;
+    width: min(330px, 92vw);
     max-height: 430px;
     overflow-y: auto;
     background: #fff;
-    border: 1px solid #e2e8f0;
-    border-radius: 9px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
     box-shadow: 0 16px 40px rgba(15, 23, 42, .16);
     z-index: 1500;
 }
@@ -321,38 +299,38 @@ input::placeholder {
     align-items: center;
     gap: 8px;
     padding: 10px 12px;
-    border-bottom: 1px solid #eef2f7;
+    border-bottom: 1px solid var(--line);
     position: sticky;
     top: 0;
     background: #fff;
     z-index: 1;
 }
-.notification-empty { padding: 20px 12px; text-align: center; font-size: 11px; }
+.notification-empty { padding: 20px 12px; text-align: center; font-size: 13px; }
 .notification-item {
     padding: 9px 12px;
-    border-bottom: 1px solid #f1f5f9;
+    border-bottom: 1px solid var(--shade);
     cursor: pointer;
 }
-.notification-item:hover { background: #f8fafc; }
+.notification-item:hover { background: var(--paper); }
 .notification-item.read { opacity: .72; }
 .notification-item-title {
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 11px;
+    font-size: 13px;
     line-height: 1.4;
 }
 .notification-content {
     margin-top: 3px;
-    color: #475569;
-    font-size: 10.5px;
+    color: var(--muted);
+    font-size: 13px;
     line-height: 1.5;
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
 }
-.notification-time { margin-top: 3px; color: #94a3b8; font-size: 9.5px; }
+.notification-time { margin-top: 3px; color: var(--muted); font-size: 12px; }
 
 .modal-backdrop {
     position: fixed;
@@ -370,7 +348,7 @@ input::placeholder {
     max-height: 88vh;
     overflow: hidden;
     background: #fff;
-    border-radius: 10px;
+    border-radius: 5px;
     box-shadow: 0 24px 70px rgba(15, 23, 42, .28);
     display: flex;
     flex-direction: column;
@@ -382,7 +360,7 @@ input::placeholder {
     justify-content: space-between;
     gap: 12px;
     padding: 13px 16px;
-    border-bottom: 1px solid #eef2f7;
+    border-bottom: 1px solid var(--line);
 }
 .modal-body { padding: 14px 16px; overflow-y: auto; }
 .modal-foot {
@@ -391,8 +369,8 @@ input::placeholder {
     justify-content: flex-end;
     gap: 8px;
     padding: 11px 16px;
-    border-top: 1px solid #eef2f7;
-    background: #fbfdff;
+    border-top: 1px solid var(--line);
+    background: var(--paper);
 }
 
 /* ---------- 学生课程首页 ---------- */
@@ -402,10 +380,10 @@ input::placeholder {
     gap: 12px;
 }
 .course-card {
-    padding: 14px 18px 12px;
+    padding: 20px 24px;
     background: #fff;
-    border: 1px solid #e2e8f0;
-    border-radius: 12px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
 }
 .course-card-head {
     display: flex;
@@ -414,20 +392,22 @@ input::placeholder {
     gap: 16px;
 }
 .course-card-title {
+    flex-wrap: wrap;
     display: flex;
     align-items: baseline;
     gap: 18px;
     min-width: 0;
 }
 .course-name {
-    color: #2563eb;
-    font-size: 15px;
+    overflow-wrap: anywhere;
+    color: var(--accent);
+    font-size: 19px;
     font-weight: 600;
     text-decoration: none;
 }
 .course-name:hover { text-decoration: underline; }
-.course-teacher { color: #64748b; font-size: 12px; }
-.course-count { color: #94a3b8; font-size: 11.5px; white-space: nowrap; }
+.course-teacher { color: var(--muted); font-size: 14px; }
+.course-count { color: var(--muted); font-size: 14px; white-space: nowrap; }
 .course-shortcuts {
     display: flex;
     align-items: center;
@@ -435,17 +415,91 @@ input::placeholder {
     gap: 12px 34px;
     margin-top: 12px;
     padding-top: 10px;
-    border-top: 1px solid #eef2f7;
+    border-top: 1px solid var(--line);
 }
 .course-shortcut {
     display: inline-flex;
     align-items: baseline;
     gap: 6px;
-    color: #475569;
-    font-size: 12px;
+    color: var(--muted);
+    font-size: 14px;
     text-decoration: none;
 }
-.course-shortcut .label { color: #475569; }
-.course-shortcut:hover .label { color: #2563eb; }
-.course-shortcut .count { color: #f59e0b; font-size: 13px; font-weight: 600; }
-.course-shortcut .extra { color: #94a3b8; font-size: 11px; }
+.course-shortcut .label { color: var(--ink); font-weight: 500; }
+.course-shortcut:hover .label { color: var(--accent); }
+.course-shortcut .count { color: var(--accent); font-size: 13px; font-weight: 600; }
+.course-shortcut .extra { color: var(--muted); font-size: 13px; }
+
+.course-management { grid-template-columns: minmax(250px, 1fr) minmax(0, 2fr); align-items: start; }
+.course-management .submission-history-item { padding: 11px 12px; flex-wrap: wrap; }
+.course-management .submission-history-item.active { box-shadow: inset 3px 0 var(--accent); border-color: transparent; }
+.course-management .strong { overflow-wrap: anywhere; }
+.course-management input[type=file] { max-width: 100%; font-size: 14px; color: var(--muted); }
+.course-management input::file-selector-button {
+  border: 1px solid var(--rule); border-radius: 4px; padding: 6px 10px; margin-right: 10px;
+  background: var(--paper); color: var(--ink); cursor: pointer;
+}
+.course-shortcut .count { font-variant-numeric: tabular-nums; }
+.course-shortcut:hover { text-decoration: underline; }
+.course-card-title { row-gap: 4px; }
+.pagination-bar, .pagination-bar .pager, .table-footer, .hero-meta { flex-wrap: wrap; }
+.card:has(> .table), .card-body:has(> .table) { overflow-x: auto; }
+.table .link { white-space: nowrap; }
+
+@media (max-width: 1180px) {
+  .create-main, .problem-main, .proctor-main { flex-direction: column; }
+  .create-side, .problem-side, .alert-side { width: 100%; }
+  .teacher-shell { grid-template-columns: 176px minmax(0, 1fr); }
+  .side-nav { padding-inline: 10px; }
+  .teacher-content { padding-inline: 22px; }
+}
+@media (max-width: 980px) {
+  .student-nav { display: grid; grid-template-columns: auto 1fr; gap: 0; padding: 12px 20px 0; }
+  .student-nav-left { display: contents; }
+  .student-nav-right { grid-row: 1; grid-column: 2; justify-self: end; }
+  .nav-links { grid-column: 1 / -1; overflow-x: auto; gap: 24px; }
+  .nav-link { height: 46px; font-size: 14px; }
+  .exam-main, .precheck-main, .result-main, .report-main { flex-direction: column; }
+  .side-col, .precheck-side, .result-side, .report-side { width: 100%; }
+  .course-management { grid-template-columns: minmax(0, 1fr); }
+  .course-management > .card:first-child .card-body { max-height: 240px; overflow-y: auto; }
+  .notification-panel { position: fixed; top: 58px; right: 12px; }
+}
+@media (max-width: 800px) {
+  .teacher-shell { display: block; height: auto; min-height: 100vh; }
+  .teacher-topbar { padding-inline: 18px; }
+  .teacher-sidebar { border: 0; border-bottom: 1px solid var(--line); }
+  .side-nav { display: flex; padding: 0 12px; overflow-x: auto; }
+  .side-label { display: none; }
+  .side-link { white-space: nowrap; font-size: 14px; padding-inline: 10px; }
+  .side-link.active { box-shadow: inset 0 -2px var(--accent); }
+  .teacher-content, .student-content { padding: 14px 16px 40px; }
+  .result-summary, .score-metrics, .report-summary, .exam-hero, .precheck-actions { flex-wrap: wrap; }
+  .form-grid.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .page-actions { flex-shrink: 1; justify-content: flex-start; }
+  .table { display: block; overflow-x: auto; }
+  .table td { min-width: 78px; }
+  .manage-card .table td:first-child, .exam-list-card .table td:first-child { min-width: 155px; }
+}
+@media (max-width: 660px) {
+  .login-page { grid-template-columns: 1fr; align-content: start; }
+  .login-top { padding: 20px; border: 0; border-bottom: 1px solid var(--line); justify-content: start; }
+  .login-top > span, .user-inline .avatar, .side-link svg { display: none; }
+  .login-top .logo { width: 34px; height: 34px; font-size: 16px; }
+  .login-title { font-size: 27px; }
+  .student-nav, .teacher-topbar { padding-inline: 14px; }
+  .student-nav-right, .topbar-actions, .user-inline { gap: 5px; }
+  .nav-links { justify-content: space-between; gap: 10px; }
+  .nav-link { font-size: 13px; }
+  .side-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; padding: 0 8px; }
+  .side-link { min-height: 38px; justify-content: center; font-size: 13px; padding: 6px 2px; }
+  .user-name, .user-role { max-width: 24vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .page-head { margin-bottom: 16px; }
+  .page-actions > .input { flex: 1 1 135px; }
+  .page-actions { width: 100%; }
+  .course-card, .card-head, .card-body { padding: 14px; }
+  .course-shortcuts { gap: 12px 20px; }
+  .form-grid.two, .form-grid.four { grid-template-columns: minmax(0, 1fr); }
+  .stepper, .report-tabs { overflow-x: auto; }
+  .step { flex-shrink: 0; }
+}

@@ -107,14 +107,14 @@ export function ExamManagePage() {
     const submissionTotal = exams.reduce((sum, e) => sum + e.submissionCount, 0);
 
     const stats = [
-        { icon: "play" as const, tone: "green", value: ongoingCount, label: "进行中", trend: `${ongoingCount} 场` },
-        { icon: "file-text" as const, tone: "amber", value: draftCount, label: "待发布", trend: "草稿" },
-        { icon: "check-circle" as const, tone: "", value: archivedCount, label: "已归档", trend: "本学期" },
-        { icon: "arrow-up" as const, tone: "purple", value: submissionTotal, label: "提交总数", trend: "全部考试" },
+        { icon: "play" as const, tone: "green", value: ongoingCount, label: "进行中" },
+        { icon: "file-text" as const, tone: "amber", value: draftCount, label: "待发布" },
+        { icon: "check-circle" as const, tone: "", value: archivedCount, label: "已归档" },
+        { icon: "arrow-up" as const, tone: "purple", value: submissionTotal, label: "提交总数" },
     ];
 
     return (
-        <TeacherLayout breadcrumb={["工作台", "软件工程 · 2026 秋", "考试管理"]}>
+        <TeacherLayout breadcrumb={["工作台", "考试管理"]}>
             <div className="page-head">
                 <div>
                     <div className="page-title">考试管理</div>
@@ -139,7 +139,6 @@ export function ExamManagePage() {
                             <div className="stat-value">{stat.value}</div>
                             <div className="stat-label">{stat.label}</div>
                         </div>
-                        <span className="stat-trend">{stat.trend}</span>
                     </div>
                 ))}
             </div>

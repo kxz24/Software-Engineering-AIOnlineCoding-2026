@@ -1,5 +1,5 @@
 import React, { FormEvent, useState } from "react";
-import { useHistory } from "react-router-dom";
+import { Link, useHistory } from "react-router-dom";
 import { Brand } from "../components/Brand";
 import { Icon } from "../components/Icon";
 import { toast } from "../components/Toast";
@@ -79,10 +79,11 @@ export function ForgotPasswordPage() {
         <div className="login-page">
             <div className="login-top">
                 <Brand/>
+                <span>在线编程考试平台</span>
             </div>
             <div className="login-wrap">
                 <form className="login-card" onSubmit={step === 1 ? requestCode : submitReset}>
-                    <div className="login-title">找回密码</div>
+                    <h1 className="login-title">找回密码</h1>
                     <div className="login-sub">
                         {step === 1
                             ? "验证账号绑定的邮箱，获取六位重置验证码"
@@ -119,7 +120,7 @@ export function ForgotPasswordPage() {
                             </div>
                             {debugCode && (
                                 <div className="login-error"
-                                     style={{ background: "#eff6ff", borderColor: "#bfdbfe", color: "#1d4ed8" }}>
+                                     style={{ background: "var(--wash)", borderColor: "var(--accent-line)", color: "var(--accent)" }}>
                                     <Icon name="check-circle" size={12}/>
                                     演示环境验证码：{debugCode}（已自动填入）
                                 </div>
@@ -164,16 +165,13 @@ export function ForgotPasswordPage() {
 
                     <div className="login-note">
                         {step === 2 && (
-                            <span className="link" onClick={() => { setStep(1); setError(null); }}>
+                            <button type="button" className="link" onClick={() => { setStep(1); setError(null); }}>
                                 重新获取验证码
-                            </span>
+                            </button>
                         )}
                         {step === 2 && " · "}
-                        <span className="link" onClick={() => history.push(Routes.login)}>
-                            返回登录
-                        </span>
+                        <Link className="link" to={Routes.login}>返回登录</Link>
                     </div>
-                    <div className="login-bottom">清华大学软件学院 · 软件工程课程项目</div>
                 </form>
             </div>
         </div>

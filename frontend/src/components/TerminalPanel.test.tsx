@@ -31,11 +31,15 @@ describe("交互终端", () => {
 
     it("发送键盘输入并在切题时回收会话", async () => {
         act(() => { render(); });
+        const screen = container.querySelector<HTMLDivElement>(".terminal-screen")!;
+        expect(screen.hidden).toBe(true);
         await act(async () => { container.querySelector<HTMLButtonElement>("button")!.click(); });
+        expect(screen.hidden).toBe(false);
         await act(async () => { mockOnInput("12\r"); });
         expect(terminalRequest).toHaveBeenCalledWith(expect.stringContaining("/session-1"), "POST", { data: "12\r" });
         act(() => { render({ ...problem, problemId: 2 }); });
         expect(terminalRequest).toHaveBeenCalledWith(expect.stringContaining("/session-1"), "DELETE");
+        expect(screen.hidden).toBe(true);
         expect(mockDispose).toHaveBeenCalled();
         expect(container.textContent).toContain("未连接");
     });
@@ -71,6 +75,7 @@ describe("交互终端", () => {
         (terminalRequest as jest.Mock).mockRejectedValueOnce(new Error("终端服务暂时不可用"));
         act(() => { render(); });
         await act(async () => { container.querySelector<HTMLButtonElement>("button")!.click(); });
+        expect(container.querySelector<HTMLDivElement>(".terminal-screen")!.hidden).toBe(true);
         expect(container.querySelector('[role="alert"]')!.textContent).toBe("终端服务暂时不可用");
         expect(container.querySelector<HTMLButtonElement>("button")!.disabled).toBe(false);
     });

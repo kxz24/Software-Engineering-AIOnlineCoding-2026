@@ -125,9 +125,9 @@ const FallbackStyle: React.CSSProperties = {
     background: "transparent",
     whiteSpace: "pre",
     overflow: "auto",
-    color: "#334155",
+    color: "var(--ink)",
     fontFamily: "\"SFMono-Regular\", Consolas, \"Liberation Mono\", Menlo, monospace",
-    fontSize: 12,
+    fontSize: 14,
     lineHeight: "20px",
 };
 
@@ -194,7 +194,7 @@ export function CodeEditor({ path, initialValue, language, onChange }: Props) {
                 minimap: { enabled: false },
                 folding: false,
                 glyphMargin: false,
-                fontSize: 12,
+                fontSize: 14,
                 lineHeight: 20,
                 fontFamily: "\"SFMono-Regular\", Consolas, \"Liberation Mono\", Menlo, monospace",
                 scrollBeyondLastLine: false,

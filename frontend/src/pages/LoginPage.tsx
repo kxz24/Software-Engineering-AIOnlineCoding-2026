@@ -1,6 +1,6 @@
 import React, { FormEvent, useState } from "react";
 import { useDispatch } from "react-redux";
-import { useHistory, useLocation } from "react-router-dom";
+import { Link, useHistory, useLocation } from "react-router-dom";
 import { Brand } from "../components/Brand";
 import { Icon } from "../components/Icon";
 import { login } from "../api/client";
@@ -76,20 +76,19 @@ export function LoginPage() {
         <div className="login-page">
             <div className="login-top">
                 <Brand/>
+                <span>在线编程考试平台</span>
             </div>
 
             <div className="login-wrap">
                 <form className="login-card" onSubmit={handleSubmit}>
-                    <div className="login-title">登录</div>
-                    <div className="login-sub">使用课程账号进入考试或工作台</div>
+                    <h1 className="login-title">登录</h1>
 
                     <div className="role-tabs">
                         {IdentityTabs.map(tab => (
-                            <span key={tab}
-                                  className={"role-tab" + (identity === tab ? " active" : "")}
+                            <button type="button" key={tab} className="role-tab" aria-pressed={identity === tab}
                                   onClick={() => setIdentity(tab)}>
                                 {Roles[tab].label}
-                            </span>
+                            </button>
                         ))}
                     </div>
 
@@ -112,19 +111,11 @@ export function LoginPage() {
                     </div>
 
                     <div className="login-row">
-                        <span className="check-row" onClick={() => setRemember(!remember)}>
-                            <span className={"check-box" + (remember ? " checked" : "")}>
-                                {remember &&
-                                <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="#ffffff"
-                                     strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                                    <path d="M20 6L9 17l-5-5"/>
-                                </svg>}
-                            </span>记住我
-                        </span>
-                        <span className="link" style={{ fontSize: 10.5 }}
-                              onClick={() => history.push(Routes.forgotPassword)}>
-                            忘记密码？
-                        </span>
+                        <label className="check-row">
+                            <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)}/>
+                            记住我
+                        </label>
+                        <Link className="link" to={Routes.forgotPassword}>忘记密码？</Link>
                     </div>
 
                     {error && (
@@ -138,13 +129,12 @@ export function LoginPage() {
                     </button>
 
                     <div className="login-note">
-                        没有账号？<span className="link" onClick={() => history.push(Routes.register)}>立即注册</span>
+                        没有账号？<Link className="link" to={Routes.register}>立即注册</Link>
                     </div>
                     <div className="login-foot">登录即表示同意《考试诚信与数据使用说明》</div>
                 </form>
             </div>
 
-            <div className="login-bottom">清华大学软件学院 · 软件工程课程项目</div>
         </div>
     );
 }

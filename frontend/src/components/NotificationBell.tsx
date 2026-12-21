@@ -136,7 +136,7 @@ export function NotificationBell() {
                         <div className="notification-empty muted">加载中…</div>
                     )}
                     {error && (
-                        <div className="notification-empty" style={{ color: "#b91c1c" }}>{error}</div>
+                        <div className="notification-empty" style={{ color: "var(--danger)" }}>{error}</div>
                     )}
                     {!loading && !error && items.length === 0 && (
                         <div className="notification-empty muted">暂无通知</div>

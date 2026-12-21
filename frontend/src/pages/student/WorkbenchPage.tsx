@@ -1,3 +1,4 @@
+import { Brand } from "../../components/Brand";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useHistory, useParams } from "react-router-dom";
 import { useSelector } from "react-redux";
@@ -169,7 +170,7 @@ const AgentInputStyle: React.CSSProperties = {
     outline: "none",
     resize: "none",
     background: "transparent",
-    color: "#334155",
+    color: "var(--ink)",
     fontFamily: "inherit",
     fontSize: 11.5,
     lineHeight: 1.5,
@@ -179,8 +180,8 @@ const AgentInputStyle: React.CSSProperties = {
 const SampleBoxStyle: React.CSSProperties = {
     margin: 0,
     padding: "8px 10px",
-    background: "#f8fafc",
-    border: "1px solid #e2e8f0",
+    background: "var(--paper)",
+    border: "1px solid var(--line)",
     borderRadius: 6,
     fontFamily: "\"SFMono-Regular\", Consolas, Menlo, monospace",
     fontSize: 11,
@@ -1043,12 +1044,7 @@ function ExamWorkspace() {
                 <div className="canvas">
                     <header className="topbar">
                         <div className="topbar-left">
-                            <div className="brand">
-                                <div className="logo">
-                                    <Icon name="code" size={17} stroke="#ffffff" strokeWidth={2.2}/>
-                                </div>
-                                <div className="brand-name">AI Coding 考试平台</div>
-                            </div>
+                            <Brand/>
                             <div className="divider-v"/>
                             <div className="exam-name">加载中…</div>
                         </div>
@@ -1070,12 +1066,7 @@ function ExamWorkspace() {
                 <div className="canvas">
                     <header className="topbar">
                         <div className="topbar-left">
-                            <div className="brand">
-                                <div className="logo">
-                                    <Icon name="code" size={17} stroke="#ffffff" strokeWidth={2.2}/>
-                                </div>
-                                <div className="brand-name">AI Coding 考试平台</div>
-                            </div>
+                            <Brand/>
                             <div className="divider-v"/>
                             <div className="exam-name">无法进入考场</div>
                         </div>
@@ -1085,7 +1076,7 @@ function ExamWorkspace() {
                     </header>
                     <div className="main" style={{ alignItems: "center", justifyContent: "center" }}>
                         <div style={{ textAlign: "center" }}>
-                            <div style={{ color: "#b91c1c", fontSize: 12.5, marginBottom: 10 }}>
+                            <div style={{ color: "var(--danger)", fontSize: 12.5, marginBottom: 10 }}>
                                 <Icon name="alert-triangle" size={14}/> {error || "考试不存在"}
                             </div>
                             <Link className="btn btn-secondary" to={Routes.examList}>返回我的考试</Link>
@@ -1102,18 +1093,12 @@ function ExamWorkspace() {
                 {/* 顶部栏 */}
                 <header className="topbar">
                     <div className="topbar-left">
-                        <div className="brand">
-                            <div className="logo">
-                                <Icon name="code" size={17} stroke="#ffffff" strokeWidth={2.2}/>
-                            </div>
-                            <div className="brand-name">AI Coding 考试平台</div>
-                        </div>
+                        <Brand/>
                         <div className="divider-v"/>
-                        <div className="exam-name">{detail.title}</div>
-                        <div style={{ display: "flex", alignItems: "center", gap: 12, marginLeft: 14 }}>
+                        <div className="exam-name" title={detail.title}>{detail.title}</div>
+                        <div className="exam-links">
                             <button type="button"
-                                    style={{ background: "none", border: "none", padding: 0,
-                                             color: "#cbd5e1", fontSize: 11, cursor: "pointer" }}
+                                    className="link"
                                     onClick={() => {
                                         if (window.history.length > 1) {
                                             history.goBack();
@@ -1124,8 +1109,7 @@ function ExamWorkspace() {
                                 返回
                             </button>
                             <button type="button"
-                                    style={{ background: "none", border: "none", padding: 0,
-                                             color: "#93c5fd", fontSize: 11, cursor: "pointer" }}
+                                    className="link"
                                     onClick={() => history.push(Routes.examResult(detail.id))}>
                                 提交记录
                             </button>
@@ -1199,7 +1183,6 @@ function ExamWorkspace() {
                             <div className="panel-title">工作区</div>
                             <button type="button"
                                     className="link"
-                                    style={{ fontSize: 11 }}
                                     title="立即把当前代码写入本地草稿"
                                     disabled={projectProblem} onClick={handleSaveDraft}>
                                 保存草稿
@@ -1388,7 +1371,7 @@ function ExamWorkspace() {
                             ) : <>
                             <div className="editor-tabs">
                                 <div className={"editor-tab active"}>
-                                    <Icon name="file" size={12} stroke="#2563eb"/>
+                                    <Icon name="file" size={12} stroke="var(--accent)"/>
                                     {currentFileLabel || "—"}
                                     {modified[currentPath] && <span className="modified-dot"/>}
                                 </div>
@@ -1621,7 +1604,7 @@ function ExamWorkspace() {
                                     <div className="label">本机版本</div>
                                     <pre style={{
                                         margin: "6px 0 0", maxHeight: 300, overflow: "auto",
-                                        padding: 10, background: "#f8fafc", border: "1px solid #e2e8f0",
+                                        padding: 10, background: "var(--paper)", border: "1px solid var(--line)",
                                         borderRadius: 6, fontSize: 10.5, lineHeight: 1.5,
                                     }}>{draftConflict.localCode || "（空）"}</pre>
                                 </div>
@@ -1629,7 +1612,7 @@ function ExamWorkspace() {
                                     <div className="label">服务器版本</div>
                                     <pre style={{
                                         margin: "6px 0 0", maxHeight: 300, overflow: "auto",
-                                        padding: 10, background: "#f8fafc", border: "1px solid #e2e8f0",
+                                        padding: 10, background: "var(--paper)", border: "1px solid var(--line)",
                                         borderRadius: 6, fontSize: 10.5, lineHeight: 1.5,
                                     }}>{draftConflict.serverCode || "（空）"}</pre>
                                 </div>
@@ -1666,7 +1649,7 @@ function ExamWorkspace() {
                                 return (
                                     <div key={item.problemId} style={{
                                         display: "flex", alignItems: "center", gap: 8,
-                                        padding: "8px 0", borderBottom: "1px solid #eef2f7",
+                                        padding: "8px 0", borderBottom: "1px solid var(--line)",
                                     }}>
                                         <span className="strong">任务 {item.order + 1} · {item.title}</span>
                                         <span className="muted" style={{ marginLeft: "auto", fontSize: 11 }}>

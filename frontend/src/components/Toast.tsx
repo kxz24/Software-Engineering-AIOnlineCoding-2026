@@ -18,8 +18,8 @@ export function toast(text: string, kind: ToastKind = "info") {
 }
 
 const KindColor: Record<ToastKind, string> = {
-    info: "#2563eb",
-    success: "#047857",
+    info: "var(--accent)",
+    success: "var(--success)",
     warning: "#b45309",
 };
 
@@ -65,13 +65,13 @@ export function ToastHost() {
                      className="fade-in"
                      style={{
                          background: "#fff",
-                         border: "1px solid #e2e8f0",
+                         border: "1px solid var(--line)",
                          borderLeft: `3px solid ${KindColor[message.kind]}`,
                          borderRadius: 8,
                          boxShadow: "0 10px 24px rgba(15,23,42,.10)",
                          padding: "9px 14px",
                          fontSize: 12,
-                         color: "#334155",
+                         color: "var(--ink)",
                      }}>
                     {message.text}
                 </div>

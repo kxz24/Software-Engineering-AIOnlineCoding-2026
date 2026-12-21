@@ -18,10 +18,6 @@ interface Props {
     children: React.ReactNode;
 }
 
-/**
- * 学生端外壳：顶部导航（我的考试 / 成绩报告）+ 1180px 内容区。
- * 对应原型 02、03、05、06 页的 student-page 结构。
- */
 export function StudentLayout({ active, children }: Props) {
     const user = useSelector((s: Store) => s.user);
     const history = useHistory();
@@ -49,13 +45,13 @@ export function StudentLayout({ active, children }: Props) {
         <div className="student-page">
             <header className="student-nav">
                 <div className="student-nav-left">
-                    <BackButton/>
                     <Brand/>
                     <nav className="nav-links">
                         {navItems.map(item => (
                             <NavLink key={item.key}
                                      to={item.to}
-                                     className={"nav-link" + (active === item.key ? " active" : "")}>
+                                     className="nav-link" activeClassName="active"
+                                     isActive={() => active === item.key || (active === "precheck" && item.key === "exams")}>
                                 {item.label}
                             </NavLink>
                         ))}
@@ -71,13 +67,16 @@ export function StudentLayout({ active, children }: Props) {
                                 {user ? `${roleLabel(user.role)} · ${user.username}` : "未登录"}
                             </div>
                         </div>
-                        <span className="icon-btn plain ml-auto" title="退出登录" onClick={handleLogout}>
+                        <button type="button" aria-label="退出登录" className="icon-btn plain" title="退出登录" onClick={handleLogout}>
                             <Icon name="log-out" size={15}/>
-                        </span>
+                        </button>
                     </div>
                 </div>
             </header>
-            <div className="student-content">{children}</div>
+            <main className="student-content">
+                <div className="page-path"><BackButton/></div>
+                {children}
+            </main>
         </div>
     );
 }

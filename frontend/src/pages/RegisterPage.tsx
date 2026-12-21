@@ -1,6 +1,6 @@
 import React, { FormEvent, useState } from "react";
 import { useDispatch } from "react-redux";
-import { useHistory } from "react-router-dom";
+import { Link, useHistory } from "react-router-dom";
 import { Brand } from "../components/Brand";
 import { Icon } from "../components/Icon";
 import { register } from "../api/client";
@@ -85,20 +85,19 @@ export function RegisterPage() {
         <div className="login-page">
             <div className="login-top">
                 <Brand/>
+                <span>在线编程考试平台</span>
             </div>
 
             <div className="login-wrap">
                 <form className="login-card" onSubmit={handleSubmit}>
-                    <div className="login-title">注册</div>
-                    <div className="login-sub">创建课程账号，注册成功后直接进入平台</div>
+                    <h1 className="login-title">注册</h1>
 
                     <div className="role-tabs">
                         {RegisterTabs.map(tab => (
-                            <span key={tab}
-                                  className={"role-tab" + (role === tab ? " active" : "")}
+                            <button type="button" key={tab} className="role-tab" aria-pressed={role === tab}
                                   onClick={() => setRole(tab)}>
                                 {Roles[tab].label}
-                            </span>
+                            </button>
                         ))}
                     </div>
 
@@ -156,13 +155,12 @@ export function RegisterPage() {
                     </button>
 
                     <div className="login-note">
-                        已有账号？<span className="link" onClick={() => history.push(Routes.login)}>返回登录</span>
+                        已有账号？<Link className="link" to={Routes.login}>返回登录</Link>
                     </div>
                     <div className="login-foot">注册即表示同意《考试诚信与数据使用说明》</div>
                 </form>
             </div>
 
-            <div className="login-bottom">清华大学软件学院 · 软件工程课程项目</div>
         </div>
     );
 }
